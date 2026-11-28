@@ -454,8 +454,9 @@ func (d *Document) closeWeeks(current string) {
 	}
 }
 
-// reconcileGoals replaces the goals, keeping each goal's eligibility history
-// and dropping goals that are gone. It returns each subgoal's goal ID.
+// reconcileGoals replaces the goals, keeping each goal's eligibility history.
+// Goals that are gone are kept and marked dropped. It returns each subgoal's
+// goal ID.
 func (d *Document) reconcileGoals(goals []Goal, today string) map[string]string {
 	next := map[string]Goal{}
 	stepParents := map[string]string{}
@@ -480,7 +481,7 @@ func (d *Document) reconcileGoals(goals []Goal, today string) map[string]string 
 }
 
 // reconcileGoal carries the eligibility history of old (when known) into g,
-// starting it when g stops and adding a pause when g resumes.
+// recording StoppedDate when g stops and adding a pause when g resumes.
 func reconcileGoal(g, old Goal, known bool, today string) Goal {
 	if known {
 		g.EligibleFrom = old.EligibleFrom
@@ -931,7 +932,8 @@ func (d *Document) applyCancel(m Mutation, now time.Time) error {
 	}
 	if m.Scope == "future" && s.RuleID != "" {
 		// endRule keeps started or checked-off occurrences as history, so
-		// remove this one explicitly and stop the rule from today on.
+		// stop the rule from today on; this one is canceled below and kept
+		// as an exception.
 		loc, _ := time.LoadLocation(d.Settings.TimeZone)
 		from := occurrence(s)
 		if today := now.In(loc).Format(dateLayout); from < today {

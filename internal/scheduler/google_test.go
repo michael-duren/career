@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -174,6 +178,75 @@ func TestUserMessage(t *testing.T) {
 	} {
 		if got := UserMessage(tc.err); got != tc.want {
 			t.Errorf("UserMessage(%v) = %q, want %q", tc.err, got, tc.want)
+		}
+	}
+}
+
+// TestEveryGoogleErrorHasUserMessage fails when a Google sentinel error has no
+// userMessages entry. When you add an errGoogle* or ErrGoogle* sentinel, add
+// it to googleSentinels below and to userMessages in google.go.
+func TestEveryGoogleErrorHasUserMessage(t *testing.T) {
+	googleSentinels := map[string]error{
+		"ErrGoogleEventDeleted":    ErrGoogleEventDeleted,
+		"ErrGoogleReconnect":       ErrGoogleReconnect,
+		"errGoogleUnavailable":     errGoogleUnavailable,
+		"errGoogleAuthUnavailable": errGoogleAuthUnavailable,
+		"errGoogleInvalidAuth":     errGoogleInvalidAuth,
+		"errGoogleNoIdentity":      errGoogleNoIdentity,
+		"errGoogleTooManyCals":     errGoogleTooManyCals,
+		"errGoogleNoCalendar":      errGoogleNoCalendar,
+		"errGoogleIncomplete":      errGoogleIncomplete,
+		"errGoogleInvalidBusy":     errGoogleInvalidBusy,
+	}
+	declared := map[string]bool{}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, parseErr := parser.ParseFile(fset, name, nil, 0)
+		if parseErr != nil {
+			t.Fatal(parseErr)
+		}
+		for _, decl := range f.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				value, isValue := spec.(*ast.ValueSpec)
+				if !isValue {
+					continue
+				}
+				for _, ident := range value.Names {
+					if strings.HasPrefix(ident.Name, "errGoogle") || strings.HasPrefix(ident.Name, "ErrGoogle") {
+						declared[ident.Name] = true
+					}
+				}
+			}
+		}
+	}
+	for ident := range declared {
+		if _, ok := googleSentinels[ident]; !ok {
+			t.Errorf("%s is not in googleSentinels; add it there and to userMessages", ident)
+		}
+	}
+	for ident, sentinel := range googleSentinels {
+		if !declared[ident] {
+			t.Errorf("googleSentinels lists %s, which is not declared", ident)
+		}
+		mapped := false
+		for _, m := range userMessages {
+			if errors.Is(m.err, sentinel) {
+				mapped = true
+			}
+		}
+		if !mapped {
+			t.Errorf("%s has no userMessages entry", ident)
 		}
 	}
 }

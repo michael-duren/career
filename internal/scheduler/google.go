@@ -35,11 +35,18 @@ var (
 	errGoogleNoIdentity      = errors.New("google account identity is missing")
 	errGoogleTooManyCals     = errors.New("google calendar list exceeds supported size")
 	errGoogleNoCalendar      = errors.New("google did not return a destination calendar")
-	errTooManyBusyCalendars  = errors.New("select at most 50 busy calendars")
 	errGoogleIncomplete      = errors.New("google availability is incomplete; check selected calendars and retry")
 	errGoogleInvalidBusy     = errors.New("google returned invalid busy times")
-	errSecretKeySize         = errors.New("SCHEDULER_SECRET_KEY must be 32 bytes")
-	errInvalidSealed         = errors.New("invalid encrypted Google credentials")
+)
+
+// errTooManyBusyCalendars rejects a busy calendar selection over the limit;
+// its text is already user-facing.
+var errTooManyBusyCalendars = errors.New("select at most 50 busy calendars")
+
+// Errors from sealing and opening stored Google credentials.
+var (
+	errSecretKeySize = errors.New("SCHEDULER_SECRET_KEY must be 32 bytes")
+	errInvalidSealed = errors.New("invalid encrypted Google credentials")
 )
 
 // userMessages maps each Google error to the text the UI shows for it.

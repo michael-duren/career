@@ -168,7 +168,8 @@ func importArchive(ctx context.Context, db *database.Store, command string) erro
 	return nil
 }
 
-// serve starts the workers and the HTTP server and runs until ctx is done.
+// serve starts the workers and the HTTP server and runs until ctx is done
+// or the server fails.
 func serve(ctx context.Context, c config.Config, db *database.Store) error {
 	// Readiness owns database/schema availability. Keep the process alive
 	// during database outages, including when a pod starts during one.
@@ -240,7 +241,7 @@ func checkLeetgrinderSecret(ctx context.Context, c config.Config, db *database.S
 	return c.RequireLeetgrinderSecret(stored)
 }
 
-// startWorkers runs the background workers until ctx is done.
+// startWorkers starts the background workers as goroutines that stop when ctx is done.
 func startWorkers(ctx context.Context, c config.Config, db *database.Store) {
 	if c.RunningTranscribeEnabled {
 		worker := &running.Worker{Store: db, URL: c.WhisperURL, Model: c.WhisperModel}

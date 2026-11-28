@@ -197,7 +197,8 @@ type NewStep struct {
 	Title string `json:"title"`
 }
 
-// ConflictError is an error for a plan that overlaps other blocks, naming them.
+// ConflictError is an error for a plan or actual work that overlaps other
+// blocks or recorded work, naming them.
 type ConflictError struct {
 	Message string   `json:"error"`
 	IDs     []string `json:"conflictIds"`
