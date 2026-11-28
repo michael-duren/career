@@ -191,8 +191,9 @@ func TestOnlyStruggledProblemsAreQueued(t *testing.T) {
 	if c := byCard["ransom-note"]; c.Struggled || !c.Reviewable() {
 		t.Fatalf("marked card %+v", c)
 	}
-	var got []string
-	for _, c := range DueCards(all, date, loc, nil) {
+	due := DueCards(all, date, loc, nil)
+	got := make([]string, 0, len(due))
+	for _, c := range due {
 		got = append(got, c.Problem.Slug)
 	}
 	slices.Sort(got)

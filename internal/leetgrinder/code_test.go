@@ -7,7 +7,7 @@ import (
 )
 
 func TestHighlightCode(t *testing.T) {
-	html := string(HighlightCode("def f(x):\n    return x < 1  # <b>\n", "python3"))
+	html := HighlightCode("def f(x):\n    return x < 1  # <b>\n", "python3")
 	for _, want := range []string{`<span class="k">def</span>`, `&lt;`, `&lt;b&gt;`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("python highlight missing %q in %s", want, html)
@@ -19,19 +19,19 @@ func TestHighlightCode(t *testing.T) {
 	// Every LeetCode language the app labels gets a lexer, or plain text.
 	// Every web form language but plain text is highlighted.
 	for _, lang := range CodeLanguages {
-		if out := string(HighlightCode("x = 1", lang)); (lang != "text") != strings.Contains(out, "<span class=") {
+		if out := HighlightCode("x = 1", lang); (lang != "text") != strings.Contains(out, "<span class=") {
 			t.Errorf("%s highlighting: %s", lang, out)
 		}
 	}
 	// Every language the app labels is escaped; only span tags are added.
 	spans := regexp.MustCompile(`</?span[^>]*>`)
 	for lang := range languageLabels {
-		out := string(HighlightCode("x <y>", lang))
+		out := HighlightCode("x <y>", lang)
 		if text := spans.ReplaceAllString(out, ""); text != "x &lt;y&gt;" {
 			t.Errorf("%s: %s", lang, out)
 		}
 	}
-	if got := string(HighlightCode("a<b", "brainfuck-ish")); got != "a&lt;b" {
+	if got := HighlightCode("a<b", "brainfuck-ish"); got != "a&lt;b" {
 		t.Fatalf("unknown language: %s", got)
 	}
 }
@@ -41,7 +41,7 @@ func TestDiffLines(t *testing.T) {
 	if !ok {
 		t.Fatal("too large")
 	}
-	var got []string
+	got := make([]string, 0, len(lines))
 	for _, l := range lines {
 		got = append(got, string(l.Op)+l.Text)
 	}

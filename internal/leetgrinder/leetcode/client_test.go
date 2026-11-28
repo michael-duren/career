@@ -3,6 +3,7 @@ package leetcode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
@@ -20,12 +22,14 @@ import (
 // fakeLeetCode answers GraphQL requests with handler's reply for the slug.
 type fakeLeetCode struct {
 	*httptest.Server
+
 	mu    sync.Mutex
 	slugs []string
 	reply func(slug string) (int, string)
 }
 
 func newFake(t *testing.T, reply func(slug string) (int, string)) *fakeLeetCode {
+	t.Helper()
 	f := &fakeLeetCode{reply: reply}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -40,7 +44,7 @@ func newFake(t *testing.T, reply func(slug string) (int, string)) *fakeLeetCode 
 		reply := f.reply
 		f.mu.Unlock()
 		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" || !strings.Contains(req.Query, "questionFrontendId") {
-			w.WriteHeader(400)
+			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		status, text := reply(slug)
@@ -83,7 +87,7 @@ func TestFetch(t *testing.T) {
 	if err != nil || m == nil || m.Number != 1 || m.Title != "Two Sum" || m.Difficulty != "Easy" || strings.Join(m.TopicSlugs(), ",") != "array,hash-table" {
 		t.Fatalf("two-sum: %+v %v", m, err)
 	}
-	if m, err = c.Fetch(ctx, "missing"); m != nil || err != nil {
+	if m, err = c.Fetch(ctx, "missing"); m != nil || !errors.Is(err, ErrProblemNotFound) {
 		t.Fatalf("missing problem: %+v %v", m, err)
 	}
 	for _, slug := range []string{"bad-tags", "blocked", "garbage", "server-error"} {
@@ -97,7 +101,7 @@ func TestFetch(t *testing.T) {
 
 func TestFetchTimesOut(t *testing.T) {
 	release := make(chan struct{})
-	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		select {
 		case <-release:
 		case <-r.Context().Done():
@@ -129,7 +133,11 @@ func testStore(t *testing.T) *database.Store {
 	if _, err = base.DB.Exec("CREATE SCHEMA " + schema); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { base.DB.Exec("DROP SCHEMA " + schema + " CASCADE") })
+	t.Cleanup(func() {
+		if _, dropErr := base.DB.Exec("DROP SCHEMA " + schema + " CASCADE"); dropErr != nil {
+			t.Error(dropErr)
+		}
+	})
 	sep := "?"
 	if strings.Contains(dsn, "?") {
 		sep = "&"
@@ -190,23 +198,38 @@ func TestWorker(t *testing.T) {
 	if p, _ := db.LeetgrinderProblem(ctx, "no-such-problem"); !p.NotFound || p.Fetching() {
 		t.Fatalf("not-found problem: %+v", p)
 	}
+	checkBackoff(t, db, step, &now)
+	checkSeedTagFetch(t, db, step)
+}
+
+// checkBackoff checks that the failing "flaky" fetch is retried after 1, 10
+// and 60 minutes and then given up. step runs the worker; now is its clock.
+func checkBackoff(t *testing.T, db *database.Store, step func() []string, now *time.Time) {
+	t.Helper()
 	for i, wait := range []time.Duration{time.Minute, 10 * time.Minute, time.Hour} {
-		now = now.Add(wait - time.Second)
+		*now = now.Add(wait - time.Second)
 		if got := step(); len(got) != 0 {
 			t.Fatalf("retry %d before its backoff: %v", i+1, got)
 		}
-		now = now.Add(time.Second)
+		*now = now.Add(time.Second)
 		if got := step(); len(got) != 1 {
 			t.Fatalf("retry %d: %v", i+1, got)
 		}
 	}
-	now = now.Add(24 * time.Hour)
+	*now = now.Add(24 * time.Hour)
 	if got := step(); len(got) != 0 {
 		t.Fatalf("fetched past the attempt cap: %v", got)
 	}
-	if p, _ := db.LeetgrinderProblem(ctx, "flaky"); p.Known() || p.Fetching() || p.FetchAttempts != leetgrinder.MaxFetchAttempts {
+	if p, _ := db.LeetgrinderProblem(context.Background(), "flaky"); p.Known() || p.Fetching() || p.FetchAttempts != leetgrinder.MaxFetchAttempts {
 		t.Fatalf("gave-up problem: %+v", p)
 	}
+}
+
+// checkSeedTagFetch checks that a seeded problem with an attempt gets its
+// tags while its curated optimum stays.
+func checkSeedTagFetch(t *testing.T, db *database.Store, step func() []string) {
+	t.Helper()
+	ctx := context.Background()
 	// A seeded problem with an attempt but no tags gets its tags; curated
 	// optimal values stay.
 	if _, err := db.SaveLeetgrinderAttempt(ctx, leetgrinder.Attempt{ID: uuid.NewString(), ProblemSlug: "two-sum", Outcome: "unfinished", Minutes: 5}, ""); err != nil {

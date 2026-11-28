@@ -7,10 +7,14 @@ import (
 	"unicode/utf8"
 )
 
+// MaxCorrectnessAnswer caps each correctness answer, in characters.
 const MaxCorrectnessAnswer = 2000
 
+// ErrCorrectnessInvalid means a correctness answer is too long or not valid text.
 var ErrCorrectnessInvalid = errors.New("each correctness answer must be valid text of 2,000 characters or fewer")
 
+// Correctness is the learner's argument that an attempt's algorithm is
+// correct, one answer per step of the proof.
 type Correctness struct {
 	Claim       string `json:"claim"`
 	Invariant   string `json:"invariant"`
@@ -20,8 +24,10 @@ type Correctness struct {
 	Termination string `json:"termination"`
 }
 
+// CorrectnessField is one correctness answer with its form name, label and hint.
 type CorrectnessField struct{ Name, Label, Hint, Value string }
 
+// Fields lists the answers in proof order.
 func (c Correctness) Fields() []CorrectnessField {
 	return []CorrectnessField{
 		{"claim", "Claim", "What exactly does my algorithm guarantee?", c.Claim},
@@ -33,6 +39,7 @@ func (c Correctness) Fields() []CorrectnessField {
 	}
 }
 
+// Validate checks that every answer is valid text within MaxCorrectnessAnswer.
 func (c Correctness) Validate() error {
 	for _, f := range c.Fields() {
 		if !utf8.ValidString(f.Value) || strings.ContainsRune(f.Value, 0) || utf8.RuneCountInString(f.Value) > MaxCorrectnessAnswer {
@@ -99,7 +106,7 @@ var codeFeedbackLabel = regexp.MustCompile(`^(?:[-•*]\s+)?([A-Z][A-Za-z'/-]*(?
 func CodeFeedbackSections(text string) []FeedbackSection {
 	var sections []FeedbackSection
 	labeled := false
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if m := codeFeedbackLabel.FindStringSubmatchIndex(line); m != nil {
 			sections = append(sections, FeedbackSection{Label: line[m[2]:m[3]], Body: line[m[1]:]})
 			labeled = true

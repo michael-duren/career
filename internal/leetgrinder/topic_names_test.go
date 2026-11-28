@@ -74,8 +74,9 @@ func TestStoredTopicNamesDriveLabels(t *testing.T) {
 	}
 
 	// Todo set summaries use it too.
-	var todoLabels []string
-	for _, tally := range (TodoSet{Items: []TodoItem{{Problem: dfsProblem()}}}).Summary().Topics {
+	tallies := (TodoSet{Items: []TodoItem{{Problem: dfsProblem()}}}).Summary().Topics
+	todoLabels := make([]string, 0, len(tallies))
+	for _, tally := range tallies {
 		todoLabels = append(todoLabels, tally.Label)
 	}
 	if !slices.Contains(todoLabels, "Depth-First Search") || !slices.Contains(todoLabels, "Tree") {

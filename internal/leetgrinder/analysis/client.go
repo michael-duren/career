@@ -15,6 +15,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -96,7 +97,7 @@ func (c *Client) Analyze(ctx context.Context, in Input) (leetgrinder.AnalysisRes
 	}
 	adaptive := anthropic.ThinkingConfigAdaptiveParam{}
 	msg, err := c.api.Messages.New(ctx, anthropic.MessageNewParams{
-		Model:     anthropic.Model(c.model),
+		Model:     c.model,
 		MaxTokens: MaxTokens,
 		System:    []anthropic.TextBlockParam{{Text: systemPrompt}},
 		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(userPrompt(in, boundary)))},
@@ -134,8 +135,7 @@ func (c *Client) Analyze(ctx context.Context, in Input) (leetgrinder.AnalysisRes
 // requestError maps an SDK error onto a safe summary. Only the status code
 // and error type of an API error are kept, never its body or request.
 func (c *Client) requestError(err error) *Error {
-	var apiErr *anthropic.Error
-	if errors.As(err, &apiErr) {
+	if apiErr, ok := errors.AsType[*anthropic.Error](err); ok {
 		msg := fmt.Sprintf("Anthropic API returned %d", apiErr.StatusCode)
 		if t := safeWord(string(apiErr.Type())); t != "" {
 			msg += " " + t
@@ -164,8 +164,7 @@ func (c *Client) requestError(err error) *Error {
 	if errors.Is(err, context.Canceled) {
 		return &Error{Message: "Anthropic API request was cancelled", Retry: true}
 	}
-	var urlErr *url.Error
-	if errors.As(err, &urlErr) {
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
 		if urlErr.Timeout() {
 			return &Error{Message: "Anthropic API request timed out", Retry: true}
 		}

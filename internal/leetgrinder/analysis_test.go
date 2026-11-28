@@ -41,7 +41,7 @@ func TestAnalysisStatedWrong(t *testing.T) {
 			t.Errorf("%s judged wrong", name)
 		}
 	}
-	if (Attempt{Code: "x"}).Analysable() || !(Attempt{Code: "x", SpaceComplexity: "O(1)"}).Analysable() || (Attempt{TimeComplexity: "O(1)"}).Analysable() {
+	if (&Attempt{Code: "x"}).Analysable() || !(&Attempt{Code: "x", SpaceComplexity: "O(1)"}).Analysable() || (&Attempt{TimeComplexity: "O(1)"}).Analysable() {
 		t.Error("Analysable")
 	}
 }

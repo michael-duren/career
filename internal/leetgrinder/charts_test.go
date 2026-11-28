@@ -95,11 +95,12 @@ func TestRateChartBreaksAtMissingWeeks(t *testing.T) {
 func TestWeekLabelsThinAndKeepTheLatest(t *testing.T) {
 	start := time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC)
 	var weeks []TrendWeek
-	for i := 0; i < 7; i++ {
+	for i := range 7 {
 		weeks = append(weeks, TrendWeek{Start: start.AddDate(0, 0, 7*i)})
 	}
-	var got []string
-	for _, l := range (Trends{Weeks: weeks}).SolvedChart().Labels {
+	labels := (Trends{Weeks: weeks}).SolvedChart().Labels
+	got := make([]string, 0, len(labels))
+	for _, l := range labels {
 		got = append(got, l.Label)
 	}
 	if want := "7 Sep 21 Sep 5 Oct 19 Oct"; strings.Join(got, " ") != want {
@@ -110,8 +111,9 @@ func TestWeekLabelsThinAndKeepTheLatest(t *testing.T) {
 	}
 	// Twelve weeks label every other week back from the latest, so the
 	// oldest has none.
-	got = nil
-	for _, l := range (Trends{Weeks: weeks}).SolvedChart().Labels {
+	labels = (Trends{Weeks: weeks}).SolvedChart().Labels
+	got = make([]string, 0, len(labels))
+	for _, l := range labels {
 		got = append(got, l.Label)
 	}
 	if want := "14 Sep 28 Sep 12 Oct 26 Oct 9 Nov 23 Nov"; strings.Join(got, " ") != want {

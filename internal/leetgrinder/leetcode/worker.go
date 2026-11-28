@@ -2,6 +2,7 @@ package leetcode
 
 import (
 	"context"
+	"errors"
 	"log"
 	"time"
 
@@ -15,13 +16,6 @@ type Worker struct {
 	Client *Client
 	// Now is overridden in tests.
 	Now func() time.Time
-}
-
-func (w *Worker) now() time.Time {
-	if w.Now != nil {
-		return w.Now()
-	}
-	return time.Now()
 }
 
 // Run ticks every minute until ctx ends.
@@ -47,6 +41,10 @@ func (w *Worker) Step(ctx context.Context) error {
 		return err
 	}
 	meta, fetchErr := w.Client.Fetch(ctx, slug)
+	if errors.Is(fetchErr, ErrProblemNotFound) {
+		// The store records no metadata and no error as not found.
+		fetchErr = nil
+	}
 	if fetchErr != nil && ctx.Err() != nil {
 		return nil
 	}
@@ -56,4 +54,11 @@ func (w *Worker) Step(ctx context.Context) error {
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	return w.Store.FinishLeetgrinderFetch(finish, slug, meta, fetchErr, w.now())
+}
+
+func (w *Worker) now() time.Time {
+	if w.Now != nil {
+		return w.Now()
+	}
+	return time.Now()
 }

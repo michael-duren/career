@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func problemFixture(now time.Time) (State, []ProblemRow) {
+func problemFixture(now time.Time) []ProblemRow {
 	state := State{Problems: testProblems, Attempts: []Attempt{
 		attempt("ransom-note", "solved", 20, true, now),
 		attempt("two-sum", "solved", 15, false, now.AddDate(0, 0, -1)),
@@ -17,12 +17,12 @@ func problemFixture(now time.Time) (State, []ProblemRow) {
 		attempt("two-sum", "struggled", 30, false, now.AddDate(0, 0, -3)),
 		attempt("binary-search", "struggled", 30, false, now.AddDate(0, 0, -40)),
 	}}
-	return state, ProblemRows(state, BuildCards(state, time.UTC), now, time.UTC)
+	return ProblemRows(state, BuildCards(state, time.UTC), now, time.UTC)
 }
 
 func TestProblemRowsAndFilters(t *testing.T) {
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
-	_, rows := problemFixture(now)
+	rows := problemFixture(now)
 	if len(rows) != 4 || rows[0].Problem.Slug != "ransom-note" || rows[1].Problem.Slug != "two-sum" || rows[1].Attempts != 2 || !rows[1].Last.CreatedAt.Equal(now.AddDate(0, 0, -1)) || rows[1].Card.Reviews != 2 {
 		t.Fatalf("rows: %d %+v", len(rows), rows)
 	}
@@ -55,6 +55,21 @@ func TestProblemRowsAndFilters(t *testing.T) {
 	if got := filter("q=1"); len(got) != 1 || got[0].Problem.Number != 1 {
 		t.Fatalf("number search should match exactly: %d rows", len(got))
 	}
+	checkProblemSorts(t, filter)
+	long, _ := url.ParseQuery("q=" + strings.Repeat("é", 150))
+	if f := ParseProblemFilter(long); len([]rune(f.Query)) != 100 || !strings.HasSuffix(f.Query, "é") {
+		t.Fatal("query truncation split a character")
+	}
+	topics := ProblemTopics(rows)
+	if len(topics) != 4 || topics[0].Label != "Array" || topics[len(topics)-1].Key != "untagged" {
+		t.Fatalf("topics: %+v", topics)
+	}
+}
+
+// checkProblemSorts checks each sort of the problemFixture rows; filter
+// applies a query string to them.
+func checkProblemSorts(t *testing.T, filter func(string) []ProblemRow) {
+	t.Helper()
 	if got := filter("sort=number"); got[0].Problem.Number != 1 || got[len(got)-1].Problem.Slug != "mystery-problem" {
 		t.Fatal("number sort should put unknown numbers last")
 	}
@@ -67,19 +82,11 @@ func TestProblemRowsAndFilters(t *testing.T) {
 	if got := filter("sort=due"); got[0].Card.Due.After(got[1].Card.Due) {
 		t.Fatal("due sort")
 	}
-	long, _ := url.ParseQuery("q=" + strings.Repeat("é", 150))
-	if f := ParseProblemFilter(long); len([]rune(f.Query)) != 100 || !strings.HasSuffix(f.Query, "é") {
-		t.Fatal("query truncation split a character")
-	}
-	topics := ProblemTopics(rows)
-	if len(topics) != 4 || topics[0].Label != "Array" || topics[len(topics)-1].Key != "untagged" {
-		t.Fatalf("topics: %+v", topics)
-	}
 }
 
 func TestProblemsPageRenders(t *testing.T) {
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
-	_, rows := problemFixture(now)
+	rows := problemFixture(now)
 	q, _ := url.ParseQuery("difficulty=Easy&topic=hash-table&status=solved")
 	filter := ParseProblemFilter(q)
 	var out bytes.Buffer
@@ -206,8 +213,9 @@ func TestStatusFiltersUseLatestResult(t *testing.T) {
 	rows := ProblemRows(state, BuildCards(state, time.UTC), now, time.UTC)
 	slugs := func(query string) []string {
 		q, _ := url.ParseQuery(query)
-		var out []string
-		for _, r := range FilterProblems(rows, ParseProblemFilter(q)) {
+		filtered := FilterProblems(rows, ParseProblemFilter(q))
+		out := make([]string, 0, len(filtered))
+		for _, r := range filtered {
 			out = append(out, r.Problem.Slug)
 		}
 		return out

@@ -9,11 +9,16 @@ import (
 	"github.com/michael-duren/career-strategy/internal/timefmt"
 )
 
+// Styles is the Leetgrinder stylesheet.
+//
 //go:embed style.css
 var Styles string
 
+// AttemptForm is the attempt form's submitted or saved values, kept as text
+// so a rejected save can be retried.
 type AttemptForm struct {
 	Correctness
+
 	ID       string
 	Revision string
 	Outcome  string
@@ -44,13 +49,16 @@ type ComplexityInput struct {
 	Choice, Other string
 }
 
+// complexityOther is the Choice for a complexity typed as text.
+const complexityOther = "other"
+
 // NewComplexityInput selects a saved value in the control.
 func NewComplexityInput(value string) ComplexityInput {
 	switch {
 	case value == "" || IsCanonicalComplexity(value):
 		return ComplexityInput{Choice: value}
 	default:
-		return ComplexityInput{Choice: "other", Other: value}
+		return ComplexityInput{Choice: complexityOther, Other: value}
 	}
 }
 
@@ -58,12 +66,13 @@ func NewComplexityInput(value string) ComplexityInput {
 // the text field is always submitted, so it also counts when nothing is
 // selected; the page script disables it unless "Other" is chosen.
 func (c ComplexityInput) Value() string {
-	if c.Choice == "" || c.Choice == "other" {
+	if c.Choice == "" || c.Choice == complexityOther {
 		return c.Other
 	}
 	return c.Choice
 }
 
+// OverviewPage is the dashboard. IDs are fresh attempt IDs for its forms.
 type OverviewPage struct {
 	Today     Today
 	IDs       map[string]string
@@ -73,12 +82,14 @@ type OverviewPage struct {
 // LogPage is the LOG tab. Ref and Error keep a rejected problem reference.
 type LogPage struct {
 	OverviewPage
+
 	Ref, Error string
 }
 
 // LogRecent is how many recent attempts the LOG tab lists.
 const LogRecent = 10
 
+// ReviewsPage is the REVIEWS tab. IDs are fresh attempt IDs for its forms.
 type ReviewsPage struct {
 	Today Today
 	IDs   map[string]string
@@ -91,6 +102,7 @@ type GeneralForm struct {
 	SpotCheckRate                           string
 }
 
+// NewGeneralForm fills the general section from saved settings.
 func NewGeneralForm(s Settings) GeneralForm {
 	return GeneralForm{Timezone: s.Timezone, GoalNew: strconv.Itoa(s.Goal.New), GoalReview: strconv.Itoa(s.Goal.Review), Revision: s.Revision, NewFromTodos: s.NewFromTodos, SpotCheckRate: strconv.Itoa(s.SpotCheckRate)}
 }
@@ -136,6 +148,18 @@ type ProblemReview struct {
 	Kinds func(Attempt) string
 }
 
+// NewProblemReview reads slug's review state from today.
+func NewProblemReview(today Today, slug string) ProblemReview {
+	r := ProblemReview{Location: today.Settings.Location(), Pick: today.Picked(slug), Kinds: today.KindOf}
+	if c, ok := today.Card(slug); ok {
+		r.Card, r.Due, r.Recall = c, today.Due(c), c.Retrievability(today.Now)
+		if c.Flag != nil {
+			r.FlagReason = c.Flag.Reason(today.Now, r.Location)
+		}
+	}
+	return r
+}
+
 // AttemptTime is when a was logged, in the settings time zone (UTC when the
 // settings are unavailable).
 func (r ProblemReview) AttemptTime(a Attempt) time.Time {
@@ -157,20 +181,9 @@ func (r ProblemReview) AttemptKind(a Attempt) string {
 	return ""
 }
 
-// NewProblemReview reads slug's review state from today.
-func NewProblemReview(today Today, slug string) ProblemReview {
-	r := ProblemReview{Location: today.Settings.Location(), Pick: today.Picked(slug), Kinds: today.KindOf}
-	if c, ok := today.Card(slug); ok {
-		r.Card, r.Due, r.Recall = c, today.Due(c), c.Retrievability(today.Now)
-		if c.Flag != nil {
-			r.FlagReason = c.Flag.Reason(today.Now, r.Location)
-		}
-	}
-	return r
-}
-
 var timezoneSuggestions = []string{"America/Chicago", "America/New_York", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu", "Europe/London", "Europe/Berlin", "Asia/Kolkata", "Asia/Tokyo", "Australia/Sydney", "UTC"}
 
+// SettingsPage is the settings page.
 type SettingsPage struct {
 	Settings Settings
 	Now      time.Time
@@ -191,7 +204,10 @@ type SettingsPage struct {
 	Analysis AnalysisPanel
 }
 
+// ReviewKey is the IDs key of slug's review form.
 func ReviewKey(slug string) string { return "review-" + slug }
+
+// DateLabel formats a date as "Mon 2 Jan 2006".
 func DateLabel(t time.Time) string { return t.Format("Mon 2 Jan 2006") }
 
 // CompactDate drops the weekday, for dense tables.
@@ -203,10 +219,14 @@ func AttemptStamp(t time.Time) string {
 	return t.Format("2 Jan 2006") + " · " + timefmt.Time(t) + " " + t.Format("MST")
 }
 
+// Percent formats a fraction as a whole percentage.
 func Percent(f float64) string { return strconv.Itoa(int(f*100+0.5)) + "%" }
 
+// ProblemURL is the path of slug's problem page.
 func ProblemURL(slug string) string { return "/leetgrinder/problem/" + slug }
-func Count(n int) string            { return strconv.Itoa(n) }
+
+// Count formats n.
+func Count(n int) string { return strconv.Itoa(n) }
 
 // NumberLabel is "LEETCODE 1" style text, or "" while the number is unknown.
 func NumberLabel(n int) string {
@@ -215,17 +235,24 @@ func NumberLabel(n int) string {
 	}
 	return "LEETCODE " + strconv.Itoa(n)
 }
+
+// NewForm is an empty attempt form for a new attempt with id.
 func NewForm(id string) AttemptForm {
-	return AttemptForm{ID: id, Outcome: "unfinished", Minutes: "25"}
+	return AttemptForm{ID: id, Outcome: outcomeUnfinished, Minutes: "25"}
 }
+
+// NewReviewForm is NewForm for a review card; ret picks the page to go back to.
 func NewReviewForm(id string, ret string) AttemptForm {
 	f := NewForm(id)
 	f.Review, f.Return = true, ret
 	return f
 }
+
+// EditForm fills the attempt form for correcting a.
 func EditForm(a Attempt) AttemptForm {
 	return AttemptForm{Correctness: a.Correctness, ID: a.ID, Revision: a.Revision, Outcome: a.Outcome, Minutes: Count(a.Minutes), Assisted: a.Assisted, Notes: a.Notes, WantsReview: a.WantsReview, Approach: a.Approach, Time: NewComplexityInput(a.TimeComplexity), Space: NewComplexityInput(a.SpaceComplexity)}
 }
+
 func orDash(s string) string {
 	if s == "" {
 		return "—"
@@ -250,11 +277,12 @@ func AttemptLabel(a Attempt) string {
 	return OutcomeLabel(a.Outcome)
 }
 
+// OutcomeLabel names a stored outcome.
 func OutcomeLabel(s string) string {
 	switch s {
-	case "solved":
+	case outcomeSolved:
 		return "Solved"
-	case "struggled":
+	case outcomeStruggled:
 		return "Struggled"
 	case QuickRecalled:
 		return "Recalled"

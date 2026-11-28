@@ -53,23 +53,39 @@ func (in Input) schema() map[string]any {
 
 func schema(estimate bool) map[string]any {
 	properties := map[string]any{
-		"actualTime":          map[string]any{"type": "string", "description": "Actual time complexity in big-O notation."},
-		"actualSpace":         map[string]any{"type": "string", "description": "Actual auxiliary space complexity in big-O notation."},
-		"timeMatches":         map[string]any{"type": "boolean"},
-		"spaceMatches":        map[string]any{"type": "boolean"},
-		"optimal":             map[string]any{"type": "boolean"},
-		"explanation":         map[string]any{"type": "string"},
-		"correctnessFeedback": map[string]any{"type": "string"},
-		"codeFeedback":        map[string]any{"type": "string"},
+		"actualTime":          describedString("Actual time complexity in big-O notation."),
+		"actualSpace":         describedString("Actual auxiliary space complexity in big-O notation."),
+		"timeMatches":         property(jsonBoolean),
+		"spaceMatches":        property(jsonBoolean),
+		"optimal":             property(jsonBoolean),
+		"explanation":         property(jsonString),
+		"correctnessFeedback": property(jsonString),
+		"codeFeedback":        property(jsonString),
 	}
 	required := []string{"actualTime", "actualSpace", "timeMatches", "spaceMatches", "optimal", "explanation", "correctnessFeedback", "codeFeedback"}
 	if estimate {
-		properties["optimalTime"] = map[string]any{"type": "string", "description": "Best-known time complexity for the problem in big-O notation."}
-		properties["optimalSpace"] = map[string]any{"type": "string", "description": "Best-known auxiliary space complexity for the problem in big-O notation."}
-		properties["optimalNote"] = map[string]any{"type": "string"}
+		properties["optimalTime"] = describedString("Best-known time complexity for the problem in big-O notation.")
+		properties["optimalSpace"] = describedString("Best-known auxiliary space complexity for the problem in big-O notation.")
+		properties["optimalNote"] = property(jsonString)
 		required = append(required, "optimalTime", "optimalSpace", "optimalNote")
 	}
 	return map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
+}
+
+// JSON Schema type names used by the result schema.
+const (
+	jsonString  = "string"
+	jsonBoolean = "boolean"
+)
+
+// property is the schema of a property of type kind.
+func property(kind string) map[string]any {
+	return map[string]any{"type": kind}
+}
+
+// describedString is the schema of a string property with a description.
+func describedString(description string) map[string]any {
+	return map[string]any{"type": jsonString, "description": description}
 }
 
 func orNone(s string) string {
@@ -131,6 +147,21 @@ type rawResult struct {
 	OptimalNote         *string `json:"optimalNote"`
 }
 
+// Errors ParseResult returns. They never quote the response.
+var (
+	errResponseTooLong          = errors.New("too long")
+	errNotJSONObject            = errors.New("not the expected JSON object")
+	errTextAfterJSON            = errors.New("unexpected text after the JSON object")
+	errRequiredFieldMissing     = errors.New("a required field is missing")
+	errActualTimeFormat         = errors.New("actualTime is not big-O notation")
+	errActualSpaceFormat        = errors.New("actualSpace is not big-O notation")
+	errCorrectnessFeedbackEmpty = errors.New("correctness feedback is missing")
+	errCodeFeedbackEmpty        = errors.New("code feedback is missing")
+	errOptimalMissing           = errors.New("the optimal estimate is missing")
+	errOptimalTimeFormat        = errors.New("optimalTime is not big-O notation")
+	errOptimalSpaceFormat       = errors.New("optimalSpace is not big-O notation")
+)
+
 // ParseResult validates the model's JSON and normalises it. Only the schema
 // fields are accepted; the optimal estimate is required when in has no
 // reference and ignored otherwise. Complexities must pass NormalizeComplexity. A
@@ -140,42 +171,31 @@ type rawResult struct {
 func ParseResult(text string, in Input) (leetgrinder.AnalysisResult, error) {
 	var out leetgrinder.AnalysisResult
 	if len(text) > maxResponseBytes {
-		return out, errors.New("too long")
+		return out, errResponseTooLong
 	}
 	dec := json.NewDecoder(strings.NewReader(strings.TrimSpace(text)))
 	dec.DisallowUnknownFields()
 	var raw rawResult
 	if err := dec.Decode(&raw); err != nil {
-		return out, errors.New("not the expected JSON object")
+		return out, errNotJSONObject
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return out, errors.New("unexpected text after the JSON object")
+		return out, errTextAfterJSON
 	}
 	if raw.ActualTime == nil || raw.ActualSpace == nil || raw.TimeMatches == nil || raw.SpaceMatches == nil || raw.Optimal == nil || raw.Explanation == nil {
-		return out, errors.New("a required field is missing")
+		return out, errRequiredFieldMissing
 	}
 	var err error
 	if out.ActualTime, err = normalizeActual(*raw.ActualTime); err != nil {
-		return out, errors.New("actualTime is not big-O notation")
+		return out, errActualTimeFormat
 	}
 	if out.ActualSpace, err = normalizeActual(*raw.ActualSpace); err != nil {
-		return out, errors.New("actualSpace is not big-O notation")
+		return out, errActualSpaceFormat
 	}
 	out.TimeMatches = matches(in.StatedTime, out.ActualTime, *raw.TimeMatches)
 	out.SpaceMatches = matches(in.StatedSpace, out.ActualSpace, *raw.SpaceMatches)
-	if raw.CorrectnessFeedback == nil || strings.TrimSpace(*raw.CorrectnessFeedback) == "" {
-		return out, errors.New("correctness feedback is missing")
-	}
-	out.CorrectnessFeedback = leetgrinder.CleanAnalysisText(*raw.CorrectnessFeedback, leetgrinder.MaxCorrectnessFeedback)
-	if out.CorrectnessFeedback == "" {
-		return out, errors.New("correctness feedback is missing")
-	}
-	if raw.CodeFeedback == nil {
-		return out, errors.New("code feedback is missing")
-	}
-	out.CodeFeedback = leetgrinder.CleanAnalysisText(*raw.CodeFeedback, leetgrinder.MaxCodeFeedback)
-	if out.CodeFeedback == "" {
-		return out, errors.New("code feedback is missing")
+	if err = parseFeedback(raw, &out); err != nil {
+		return out, err
 	}
 	out.Optimal = *raw.Optimal
 	out.Explanation = leetgrinder.CleanAnalysisText(*raw.Explanation, leetgrinder.MaxAnalysisExplanation)
@@ -183,16 +203,36 @@ func ParseResult(text string, in Input) (leetgrinder.AnalysisResult, error) {
 		return out, nil
 	}
 	if raw.OptimalTime == nil || raw.OptimalSpace == nil || raw.OptimalNote == nil {
-		return out, errors.New("the optimal estimate is missing")
+		return out, errOptimalMissing
 	}
 	if out.OptimalTime, err = normalizeActual(*raw.OptimalTime); err != nil {
-		return out, errors.New("optimalTime is not big-O notation")
+		return out, errOptimalTimeFormat
 	}
 	if out.OptimalSpace, err = normalizeActual(*raw.OptimalSpace); err != nil {
-		return out, errors.New("optimalSpace is not big-O notation")
+		return out, errOptimalSpaceFormat
 	}
 	out.OptimalNote = leetgrinder.CleanAnalysisText(strings.ReplaceAll(*raw.OptimalNote, "\n", " "), leetgrinder.MaxOptimalNote)
 	return out, nil
+}
+
+// parseFeedback cleans the correctness and code feedback into out. Both are
+// required and must not clean to empty.
+func parseFeedback(raw rawResult, out *leetgrinder.AnalysisResult) error {
+	if raw.CorrectnessFeedback == nil || strings.TrimSpace(*raw.CorrectnessFeedback) == "" {
+		return errCorrectnessFeedbackEmpty
+	}
+	out.CorrectnessFeedback = leetgrinder.CleanAnalysisText(*raw.CorrectnessFeedback, leetgrinder.MaxCorrectnessFeedback)
+	if out.CorrectnessFeedback == "" {
+		return errCorrectnessFeedbackEmpty
+	}
+	if raw.CodeFeedback == nil {
+		return errCodeFeedbackEmpty
+	}
+	out.CodeFeedback = leetgrinder.CleanAnalysisText(*raw.CodeFeedback, leetgrinder.MaxCodeFeedback)
+	if out.CodeFeedback == "" {
+		return errCodeFeedbackEmpty
+	}
+	return nil
 }
 
 func normalizeActual(s string) (string, error) {

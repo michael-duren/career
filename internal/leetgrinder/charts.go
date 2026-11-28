@@ -45,6 +45,7 @@ func (p StatsPage) Headline() StatsHeadline {
 // segment starts at OpenX; see openSegment for when a gap precedes it.
 type DifficultyBar struct {
 	DifficultyStat
+
 	SolvedWidth, OpenX, OpenWidth string
 }
 
@@ -69,7 +70,7 @@ const segmentGap = 0.5
 // openSegment places the attempted-but-unsolved segment: after the solved
 // one with a segmentGap gap when both show, trimmed so the two never pass
 // 100 after BarWidth's rounding and minimum.
-func openSegment(d DifficultyStat, most int) (x, width string) {
+func openSegment(d DifficultyStat, most int) (string, string) {
 	solved := barWidth(float64(d.Solved), float64(most))
 	open := barWidth(float64(d.Attempted-d.Solved), float64(most))
 	if open == 0 {
@@ -233,7 +234,7 @@ func (t Trends) SolvedChart() SolvedChart {
 			HitW:   num(band(n)),
 			Value:  week.Solved,
 			LabelX: num(centre(i, n)),
-			Title:  "Week of " + week.Start.Format("2 Jan") + ": " + Count(week.Solved) + " " + plural(week.Solved, "problem", "problems") + " solved",
+			Title:  "Week of " + week.Start.Format("2 Jan") + ": " + Count(week.Solved) + " " + problemUnit(week.Solved) + " solved",
 		}
 		if week.Solved > 0 {
 			y := scale(week.Solved)
@@ -302,27 +303,8 @@ func (t Trends) RateChart() RateChart {
 		cs.Path = path.String()
 		c.Series = append(c.Series, cs)
 	}
-	// Only the latest week is labelled, in the gutter beside its point.
-	// Labels closer than endLabelGap are pushed apart around their middle,
-	// then kept between the plot's top and baseline.
 	if len(c.Series) == 2 {
-		a, b := &c.Series[0], &c.Series[1]
-		if a.EndLabel != "" && b.EndLabel != "" {
-			upper, lower := a, b
-			if a.labelY > b.labelY {
-				upper, lower = b, a
-			}
-			if gap := lower.labelY - upper.labelY; gap < endLabelGap {
-				mid := (upper.labelY + lower.labelY) / 2
-				upper.labelY, lower.labelY = mid-endLabelGap/2.0, mid+endLabelGap/2.0
-			}
-			if shift := lower.labelY - chartBaseY; shift > 0 {
-				upper.labelY, lower.labelY = upper.labelY-shift, lower.labelY-shift
-			}
-			if shift := chartTop - upper.labelY; shift > 0 {
-				upper.labelY, lower.labelY = upper.labelY+shift, lower.labelY+shift
-			}
-		}
+		spaceEndLabels(&c.Series[0], &c.Series[1])
 	}
 	for i := range c.Series {
 		c.Series[i].LabelY = num(c.Series[i].labelY)
@@ -337,6 +319,30 @@ func (t Trends) RateChart() RateChart {
 	return c
 }
 
+// spaceEndLabels places the two series' end labels. Only the latest week is
+// labelled, in the gutter beside its point. Labels closer than endLabelGap
+// are pushed apart around their middle, then kept between the plot's top and
+// baseline.
+func spaceEndLabels(a, b *ChartSeries) {
+	if a.EndLabel == "" || b.EndLabel == "" {
+		return
+	}
+	upper, lower := a, b
+	if a.labelY > b.labelY {
+		upper, lower = b, a
+	}
+	if gap := lower.labelY - upper.labelY; gap < endLabelGap {
+		mid := (upper.labelY + lower.labelY) / 2
+		upper.labelY, lower.labelY = mid-endLabelGap/2.0, mid+endLabelGap/2.0
+	}
+	if shift := lower.labelY - chartBaseY; shift > 0 {
+		upper.labelY, lower.labelY = upper.labelY-shift, lower.labelY-shift
+	}
+	if shift := chartTop - upper.labelY; shift > 0 {
+		upper.labelY, lower.labelY = upper.labelY+shift, lower.labelY+shift
+	}
+}
+
 func plural(n int, one, many string) string {
 	if n == 1 {
 		return one
@@ -344,12 +350,26 @@ func plural(n int, one, many string) string {
 	return many
 }
 
-// Chart frame values for templates.
-func ChartViewBox() string    { return "0 0 " + Count(chartWidth) + " " + Count(chartHeight) }
-func ChartLeft() string       { return Count(chartLeft) }
-func ChartRight() string      { return Count(chartWidth - chartRight) }
-func ChartGutterX() string    { return Count(chartWidth - chartRight + 10) }
-func ChartBaseY() string      { return Count(chartBaseY) }
+// ChartViewBox is the weekly charts' SVG viewBox.
+func ChartViewBox() string { return "0 0 " + Count(chartWidth) + " " + Count(chartHeight) }
+
+// ChartLeft is the x of the plot's left edge.
+func ChartLeft() string { return Count(chartLeft) }
+
+// ChartRight is the x of the plot's right edge.
+func ChartRight() string { return Count(chartWidth - chartRight) }
+
+// ChartGutterX is the x where end labels start, in the right gutter.
+func ChartGutterX() string { return Count(chartWidth - chartRight + 10) }
+
+// ChartBaseY is the y of the plot's baseline.
+func ChartBaseY() string { return Count(chartBaseY) }
+
+// ChartAxisLabelY is the y of the week labels below the baseline.
 func ChartAxisLabelY() string { return Count(chartBaseY + 18) }
-func ChartTop() string        { return Count(chartTop) }
-func ChartPlotH() string      { return Count(chartPlotH) }
+
+// ChartTop is the y of the plot's top edge.
+func ChartTop() string { return Count(chartTop) }
+
+// ChartPlotH is the plot's height.
+func ChartPlotH() string { return Count(chartPlotH) }

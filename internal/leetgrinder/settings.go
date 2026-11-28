@@ -9,9 +9,12 @@ import (
 	"time"
 )
 
+// Settings defaults and limits.
 const (
+	// DefaultTimezone is the zone for a new install.
 	DefaultTimezone = "America/Chicago"
-	DefaultNtfyURL  = "https://ntfy.sh"
+	// DefaultNtfyURL is the public ntfy server.
+	DefaultNtfyURL = "https://ntfy.sh"
 	// ReviewSlotMinutes is the time an unassisted solve may take to rate Easy.
 	ReviewSlotMinutes = 25
 	// MaxGoal caps each daily target.
@@ -49,6 +52,7 @@ type Settings struct {
 	Revision      string
 }
 
+// DefaultSettings are the settings before the learner changes any.
 func DefaultSettings() Settings {
 	return Settings{Timezone: DefaultTimezone, Goal: DefaultGoal, NtfyURL: DefaultNtfyURL, Notifications: map[string]NotificationPref{}, AnalysisEnabled: true, SpotCheckRate: DefaultSpotCheckRate}
 }
@@ -56,7 +60,7 @@ func DefaultSettings() Settings {
 // LoadTimezone accepts IANA names only; "Local" would depend on the host.
 func LoadTimezone(name string) (*time.Location, error) {
 	if name == "" || name == "Local" || strings.EqualFold(name, "local") {
-		return nil, errors.New("choose an IANA time zone such as America/Chicago")
+		return nil, errTimezone
 	}
 	return time.LoadLocation(name)
 }
@@ -70,18 +74,20 @@ func (s Settings) Location() *time.Location {
 	return loc
 }
 
-// zone is the name of the zone Location loads.
-func (s Settings) zone() string {
-	if _, err := LoadTimezone(s.Timezone); err == nil {
-		return s.Timezone
-	}
-	return DefaultTimezone
-}
-
+// TokenSet reports whether an ntfy token is stored.
 func (s Settings) TokenSet() bool { return len(s.NtfyTokenCiphertext) > 0 }
 
 var ntfyTopic = regexp.MustCompile(`^[A-Za-z0-9_-]{0,64}$`)
 
+// Errors for invalid settings.
+var (
+	errTimezone      = errors.New("choose an IANA time zone such as America/Chicago")
+	errSpotCheckRate = errors.New("spot-check rate must be 0 to 25%")
+	errNtfyURL       = errors.New("ntfy server must be an absolute http(s) URL")
+	errNtfyTopic     = errors.New("ntfy topic may use up to 64 letters, digits, - and _")
+)
+
+// Validate checks every setting; its errors are shown on the settings page.
 func (s Settings) Validate() error {
 	if _, err := LoadTimezone(s.Timezone); err != nil {
 		return fmt.Errorf("time zone: %w", err)
@@ -90,13 +96,21 @@ func (s Settings) Validate() error {
 		return err
 	}
 	if s.SpotCheckRate < 0 || s.SpotCheckRate > MaxSpotCheckRate {
-		return errors.New("spot-check rate must be 0 to 25%")
+		return errSpotCheckRate
 	}
 	if u, err := url.Parse(s.NtfyURL); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("ntfy server must be an absolute http(s) URL")
+		return errNtfyURL
 	}
 	if !ntfyTopic.MatchString(s.NtfyTopic) {
-		return errors.New("ntfy topic may use up to 64 letters, digits, - and _")
+		return errNtfyTopic
 	}
 	return validNotificationPrefs(s.Notifications)
+}
+
+// zone is the name of the zone Location loads.
+func (s Settings) zone() string {
+	if _, err := LoadTimezone(s.Timezone); err == nil {
+		return s.Timezone
+	}
+	return DefaultTimezone
 }

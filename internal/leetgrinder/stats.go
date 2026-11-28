@@ -50,10 +50,10 @@ type DifficultyStat struct {
 }
 
 var statSorts = []FilterOption{
-	{"recall", "Weakest recall"},
+	{keyRecall, "Weakest recall"},
 	{"struggle", "Struggle rate"},
-	{"due", "Due now"},
-	{"problems", "Problems"},
+	{keyDue, "Due now"},
+	{keyProblems, "Problems"},
 	{"topic", "Topic"},
 }
 
@@ -64,8 +64,9 @@ type StatsFilter struct {
 	All  bool
 }
 
+// ParseStatsFilter reads the stats query, ignoring a sort it does not know.
 func ParseStatsFilter(q url.Values) StatsFilter {
-	f := StatsFilter{Sort: "recall", All: q.Get("all") == "1"}
+	f := StatsFilter{Sort: keyRecall, All: q.Get("all") == "1"}
 	for _, s := range statSorts {
 		if q.Get("sort") == s.Key {
 			f.Sort = s.Key
@@ -74,6 +75,7 @@ func ParseStatsFilter(q url.Values) StatsFilter {
 	return f
 }
 
+// StatSortOptions lists the stats page's sort choices.
 func StatSortOptions() []FilterOption { return statSorts }
 
 // StatsPage is the topic weakness view, difficulty mix and goal calendar.
@@ -99,73 +101,8 @@ type StatsPage struct {
 // weeks-long goal calendar.
 func NewStatsPage(today Today, f StatsFilter, weeks int) StatsPage {
 	state := today.State
-	cards := map[string]Card{}
-	for _, c := range today.Cards {
-		cards[c.Problem.Slug] = c
-	}
-	type problemStat struct {
-		problem             Problem
-		attempts, struggles int
-		solved              bool
-	}
-	var problems []*problemStat
-	bySlug := map[string]*problemStat{}
-	for _, a := range state.Attempts {
-		// Quick reviews are counted on their own, not as attempts.
-		if a.Quick() {
-			continue
-		}
-		p := bySlug[a.ProblemSlug]
-		if p == nil {
-			p = &problemStat{problem: state.Problem(a.ProblemSlug)}
-			bySlug[a.ProblemSlug] = p
-			problems = append(problems, p)
-		}
-		p.attempts++
-		if a.Outcome != "solved" || a.Assisted {
-			p.struggles++
-		}
-		if a.Outcome == "solved" {
-			p.solved = true
-		}
-	}
-	// Count problems per topic first, to fold small topics into "Other".
-	counts := map[string]int{}
-	for _, p := range problems {
-		for _, t := range topicKeys(p.problem) {
-			counts[t]++
-		}
-	}
-	topics := map[string]*TopicStat{}
-	for _, p := range problems {
-		keys := map[string]bool{}
-		for _, t := range topicKeys(p.problem) {
-			if !f.All && t != untaggedTopic && counts[t] < MinTopicProblems {
-				t = otherTopic
-			}
-			keys[t] = true
-		}
-		card, carded := cards[p.problem.Slug]
-		for key := range keys {
-			s := topics[key]
-			if s == nil {
-				s = &TopicStat{Key: key, Label: topicStatLabel(key, p.problem)}
-				topics[key] = s
-			}
-			s.Problems++
-			s.Attempts += p.attempts
-			s.Struggles += p.struggles
-			if p.solved {
-				s.Solved++
-			}
-			if carded {
-				s.RecallSum += card.Retrievability(today.Now)
-				if today.Due(card) {
-					s.Due++
-				}
-			}
-		}
-	}
+	problems := statsProblems(state)
+	topics := topicStats(today, problems, f.All)
 	page := StatsPage{Filter: f, Today: today.Date, Progress: Summarize(state), Streaks: today.Streaks,
 		Quick: CountQuickReviews(state), SpotChecks: SpotChecks(state, today.Settings.SpotCheckRate)}
 	for _, c := range today.Cards {
@@ -181,16 +118,112 @@ func NewStatsPage(today Today, f StatsFilter, weeks int) StatsPage {
 		switch f.Sort {
 		case "struggle":
 			c = cmp.Compare(b.StruggleRate(), a.StruggleRate())
-		case "due":
+		case keyDue:
 			c = cmp.Compare(b.Due, a.Due)
-		case "problems":
+		case keyProblems:
 			c = cmp.Compare(b.Problems, a.Problems)
-		case "recall":
+		case keyRecall:
 			c = cmp.Compare(a.Recall(), b.Recall())
 		}
 		return cmp.Or(c, cmp.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label)))
 	})
-	for _, d := range []string{"Easy", "Medium", "Hard", ""} {
+	page.Difficulties = difficultyStats(problems)
+	page.Calendar = calendarWeeks(today, weeks)
+	page.Trends = WeeklyTrends(today, weeks)
+	return page
+}
+
+// statsProblem is one attempted problem's full attempts, struggles among
+// them, and whether any was a solve.
+type statsProblem struct {
+	problem             Problem
+	attempts, struggles int
+	solved              bool
+}
+
+// statsProblems tallies each attempted problem, in order of its newest
+// attempt. Quick reviews are counted on their own, not as attempts.
+func statsProblems(state State) []*statsProblem {
+	var problems []*statsProblem
+	bySlug := map[string]*statsProblem{}
+	for _, a := range state.Attempts {
+		if a.Quick() {
+			continue
+		}
+		p := bySlug[a.ProblemSlug]
+		if p == nil {
+			p = &statsProblem{problem: state.Problem(a.ProblemSlug)}
+			bySlug[a.ProblemSlug] = p
+			problems = append(problems, p)
+		}
+		p.attempts++
+		if a.Outcome != outcomeSolved || a.Assisted {
+			p.struggles++
+		}
+		if a.Outcome == outcomeSolved {
+			p.solved = true
+		}
+	}
+	return problems
+}
+
+// topicStats sums the problems by topic key. Unless all is set, topics with
+// fewer than MinTopicProblems problems are folded into "Other".
+func topicStats(today Today, problems []*statsProblem, all bool) map[string]*TopicStat {
+	cards := map[string]Card{}
+	for _, c := range today.Cards {
+		cards[c.Problem.Slug] = c
+	}
+	// Count problems per topic first, to fold small topics into "Other".
+	counts := map[string]int{}
+	for _, p := range problems {
+		for _, t := range topicKeys(p.problem) {
+			counts[t]++
+		}
+	}
+	topics := map[string]*TopicStat{}
+	for _, p := range problems {
+		keys := map[string]bool{}
+		for _, t := range topicKeys(p.problem) {
+			if !all && t != untaggedTopic && counts[t] < MinTopicProblems {
+				t = otherTopic
+			}
+			keys[t] = true
+		}
+		card, carded := cards[p.problem.Slug]
+		for key := range keys {
+			s := topics[key]
+			if s == nil {
+				s = &TopicStat{Key: key, Label: topicStatLabel(key, p.problem)}
+				topics[key] = s
+			}
+			countTopicProblem(s, p, card, carded, today)
+		}
+	}
+	return topics
+}
+
+// countTopicProblem counts p in topic t; card is p's review card when carded.
+func countTopicProblem(t *TopicStat, p *statsProblem, card Card, carded bool, today Today) {
+	t.Problems++
+	t.Attempts += p.attempts
+	t.Struggles += p.struggles
+	if p.solved {
+		t.Solved++
+	}
+	if carded {
+		t.RecallSum += card.Retrievability(today.Now)
+		if today.Due(card) {
+			t.Due++
+		}
+	}
+}
+
+// difficultyStats counts the problems at each difficulty; unknown
+// difficulty is listed only when some problem has it.
+func difficultyStats(problems []*statsProblem) []DifficultyStat {
+	var out []DifficultyStat
+	for _, d := range []string{difficultyEasy, difficultyMedium, difficultyHard, ""} {
 		stat := DifficultyStat{Difficulty: d}
 		for _, p := range problems {
 			if p.problem.Difficulty == d {
@@ -201,12 +234,10 @@ func NewStatsPage(today Today, f StatsFilter, weeks int) StatsPage {
 			}
 		}
 		if d != "" || stat.Attempted > 0 {
-			page.Difficulties = append(page.Difficulties, stat)
+			out = append(out, stat)
 		}
 	}
-	page.Calendar = calendarWeeks(today, weeks)
-	page.Trends = WeeklyTrends(today, weeks)
-	return page
+	return out
 }
 
 func topicKeys(p Problem) []string {
@@ -233,8 +264,8 @@ func calendarWeeks(today Today, weeks int) [][]CalendarDay {
 	offset := (int(today.Date.Weekday()) + 6) % 7 // days since Monday
 	days := weeks*7 - (6 - offset)
 	cells := today.Calendar(days)
-	var out [][]CalendarDay
-	for i := 0; i < weeks; i++ {
+	out := make([][]CalendarDay, 0, weeks)
+	for i := range weeks {
 		row := make([]CalendarDay, 7)
 		for j := range row {
 			if k := i*7 + j; k < len(cells) {

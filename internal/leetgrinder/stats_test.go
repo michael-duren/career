@@ -3,6 +3,7 @@ package leetgrinder
 import (
 	"bytes"
 	"context"
+	"maps"
 	"net/url"
 	"strings"
 	"testing"
@@ -14,9 +15,7 @@ func TestStatsPage(t *testing.T) {
 	settings := DefaultSettings()
 	settings.Timezone = "UTC"
 	problems := map[string]Problem{}
-	for slug, p := range testProblems {
-		problems[slug] = p
-	}
+	maps.Copy(problems, testProblems)
 	problems["three-sum"] = Problem{Slug: "three-sum", Title: "3Sum", Difficulty: "Medium", Topics: []string{"array", "two-pointers"}}
 	state := State{Problems: problems, Attempts: []Attempt{
 		attempt("two-sum", "solved", 10, false, now.AddDate(0, 0, -1)),
@@ -27,6 +26,19 @@ func TestStatsPage(t *testing.T) {
 	}}
 	today := NewToday(settings, state, now)
 	page := NewStatsPage(today, ParseStatsFilter(url.Values{}), 12)
+	checkStatsTopics(t, page)
+	all := NewStatsPage(today, ParseStatsFilter(url.Values{"all": {"1"}, "sort": {"problems"}}), 12)
+	if all.Topics[0].Key != "array" || len(all.Topics) != 5 {
+		t.Fatalf("all topics: %+v", all.Topics)
+	}
+	checkStatsTiles(t, page)
+	checkStatsCalendar(t, page.Calendar, now)
+	checkStatsRender(t, page, settings, now)
+}
+
+// checkStatsTopics checks TestStatsPage's topic rows, grouping and order.
+func checkStatsTopics(t *testing.T, page StatsPage) {
+	t.Helper()
 	byKey := map[string]TopicStat{}
 	for _, s := range page.Topics {
 		byKey[s.Key] = s
@@ -45,10 +57,11 @@ func TestStatsPage(t *testing.T) {
 			t.Fatalf("not sorted by recall: %+v", page.Topics)
 		}
 	}
-	all := NewStatsPage(today, ParseStatsFilter(url.Values{"all": {"1"}, "sort": {"problems"}}), 12)
-	if all.Topics[0].Key != "array" || len(all.Topics) != 5 {
-		t.Fatalf("all topics: %+v", all.Topics)
-	}
+}
+
+// checkStatsTiles checks TestStatsPage's difficulty mix and headline tiles.
+func checkStatsTiles(t *testing.T, page StatsPage) {
+	t.Helper()
 	if d := page.Difficulties; len(d) != 4 || d[0].Attempted != 2 || d[0].Solved != 1 || d[1].Attempted != 1 || d[1].Solved != 1 || d[2].Attempted != 0 || d[3].Difficulty != "" || d[3].Attempted != 1 {
 		t.Fatalf("difficulties: %+v", d)
 	}
@@ -56,13 +69,22 @@ func TestStatsPage(t *testing.T) {
 	if page.DueToday != 3 || page.Streaks != (Streaks{Longest: 1, Active: 3}) || page.Progress != (Progress{Attempted: 4, Solved: 2, Independent: 1}) {
 		t.Fatalf("tiles: due %d streaks %+v progress %+v", page.DueToday, page.Streaks, page.Progress)
 	}
-	cal := page.Calendar
+}
+
+// checkStatsCalendar checks the last week of TestStatsPage's calendar.
+func checkStatsCalendar(t *testing.T, cal [][]CalendarDay, now time.Time) {
+	t.Helper()
 	if len(cal) != 12 || cal[11][2].Date != Date(now, time.UTC) || !cal[11][3].Date.IsZero() || cal[11][0].Date.Weekday() != time.Monday {
 		t.Fatalf("calendar last week: %+v", cal[11])
 	}
 	if !cal[11][1].Active || CalendarClass(cal[11][3]) != "cal-day cal-future" {
 		t.Fatalf("calendar cells: %+v", cal[11])
 	}
+}
+
+// checkStatsRender renders TestStatsPage's page, and an empty one.
+func checkStatsRender(t *testing.T, page StatsPage, settings Settings, now time.Time) {
+	t.Helper()
 	var out bytes.Buffer
 	if err := Stats(page).Render(context.Background(), &out); err != nil {
 		t.Fatal(err)

@@ -8,6 +8,23 @@ import (
 	"testing"
 )
 
+// checkSeedProblem checks one seed row's metadata, optimum and note.
+func checkSeedProblem(t *testing.T, p SeedProblem) {
+	t.Helper()
+	m := ProblemMetadata{Number: p.Number, Title: p.Title, Difficulty: p.Difficulty}
+	if m.Normalize() != nil || p.Title == "" || p.Difficulty == "" || p.CurriculumTopic == "" {
+		t.Errorf("%s: invalid metadata %+v", p.Slug, p)
+	}
+	for _, c := range []string{p.OptimalTime, p.OptimalSpace} {
+		if v, err := NormalizeComplexity(c); err != nil || v != c || c == "" {
+			t.Errorf("%s: optimal %q is not canonical", p.Slug, c)
+		}
+	}
+	if len([]rune(p.OptimalNote)) > 400 {
+		t.Errorf("%s: note over 400 characters", p.Slug)
+	}
+}
+
 func TestCatalogSeed(t *testing.T) {
 	seed, err := CatalogSeed()
 	if err != nil {
@@ -27,18 +44,7 @@ func TestCatalogSeed(t *testing.T) {
 			t.Errorf("%s: number %d (also %s)", p.Slug, p.Number, other)
 		}
 		numbers[p.Number] = p.Slug
-		m := ProblemMetadata{Number: p.Number, Title: p.Title, Difficulty: p.Difficulty}
-		if m.Normalize() != nil || p.Title == "" || p.Difficulty == "" || p.CurriculumTopic == "" {
-			t.Errorf("%s: invalid metadata %+v", p.Slug, p)
-		}
-		for _, c := range []string{p.OptimalTime, p.OptimalSpace} {
-			if v, err := NormalizeComplexity(c); err != nil || v != c || c == "" {
-				t.Errorf("%s: optimal %q is not canonical", p.Slug, c)
-			}
-		}
-		if len([]rune(p.OptimalNote)) > 400 {
-			t.Errorf("%s: note over 400 characters", p.Slug)
-		}
+		checkSeedProblem(t, p)
 	}
 	if two := seed[0]; two.Slug != "two-sum" || two.Number != 1 || two.OptimalTime != "O(n)" {
 		t.Fatalf("first seed row %+v", two)

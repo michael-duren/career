@@ -28,9 +28,9 @@ func ReviewRating(a Attempt) fsrs.Rating {
 		return fsrs.Hard
 	case a.Outcome == QuickForgot:
 		return fsrs.Again
-	case a.Outcome == "unfinished":
+	case a.Outcome == outcomeUnfinished:
 		return fsrs.Again
-	case a.Outcome == "struggled" || a.Assisted:
+	case a.Outcome == outcomeStruggled || a.Assisted:
 		return fsrs.Hard
 	case a.Minutes > ReviewSlotMinutes:
 		return fsrs.Good
@@ -133,7 +133,7 @@ func (c Card) RequiredMode() string {
 // says no. A spot check is left out so the hint never gives it away before
 // it is due; callers that show a due spot check suggest ModeFull for it.
 func (c Card) SuggestedMode() string {
-	if c.RequiresFull() || c.LastFull.Outcome == "struggled" || c.LastFull.Outcome == "unfinished" {
+	if c.RequiresFull() || c.LastFull.Outcome == outcomeStruggled || c.LastFull.Outcome == outcomeUnfinished {
 		return ModeFull
 	}
 	return ModeQuick
@@ -519,7 +519,7 @@ func ReviewReason(c Card, now time.Time, loc *time.Location) string {
 		return c.Flag.Reason(now, loc)
 	}
 	label := OutcomeLabel(c.Last.Outcome)
-	if c.Last.Outcome == "solved" && c.Last.Assisted {
+	if c.Last.Outcome == outcomeSolved && c.Last.Assisted {
 		label = "Solved with help"
 	}
 	if c.Last.Quick() {

@@ -1,3 +1,6 @@
+// Package leetgrinder is the LeetCode practice tracker: attempts, spaced
+// review, daily goals, stats, todos and notifications, and the view models
+// and templ views that show them.
 package leetgrinder
 
 import (
@@ -129,6 +132,7 @@ func (p Problem) OptimalRevision() string {
 // Attempt IDs make retries safe; revisions prevent silent overwrites during corrections.
 type Attempt struct {
 	Correctness
+
 	ID          string    `json:"id"`
 	ProblemSlug string    `json:"problemSlug"`
 	Outcome     string    `json:"outcome"`
@@ -170,6 +174,21 @@ type Attempt struct {
 	SpotCheck bool `json:"-"`
 }
 
+// Outcomes of a full attempt. The problem list's status filter uses them as
+// keys too.
+const (
+	outcomeSolved     = "solved"
+	outcomeStruggled  = "struggled"
+	outcomeUnfinished = "unfinished"
+)
+
+// LeetCode difficulties.
+const (
+	difficultyEasy   = "Easy"
+	difficultyMedium = "Medium"
+	difficultyHard   = "Hard"
+)
+
 // Attempt modes.
 const (
 	ModeFull  = "full"
@@ -196,14 +215,14 @@ const (
 )
 
 // Quick reports whether the attempt is a quick review.
-func (a Attempt) Quick() bool { return a.Mode == ModeQuick }
+func (a *Attempt) Quick() bool { return a.Mode == ModeQuick }
 
 // ValidOutcome reports whether outcome is a stored outcome for mode ("" is
 // ModeFull).
 func ValidOutcome(mode, outcome string) bool {
 	switch mode {
 	case "", ModeFull:
-		return outcome == "solved" || outcome == "struggled" || outcome == "unfinished"
+		return outcome == outcomeSolved || outcome == outcomeStruggled || outcome == outcomeUnfinished
 	case ModeQuick:
 		return outcome == QuickRecalled || outcome == QuickPartial || outcome == QuickForgot
 	}
@@ -239,9 +258,9 @@ func MissedLabel(s string) string {
 // help". It is "" for an unassisted solve.
 func Struggle(a Attempt) string {
 	switch {
-	case a.Outcome == "struggled":
+	case a.Outcome == outcomeStruggled:
 		return "Struggled"
-	case a.Outcome == "unfinished":
+	case a.Outcome == outcomeUnfinished:
 		return "Unfinished"
 	case a.Assisted:
 		return "Solved with help"
@@ -251,11 +270,13 @@ func Struggle(a Attempt) string {
 
 // SelfFlagged reports whether the attempt itself flags its problem for
 // review: a struggle, a review request, or a simpler approach.
-func (a Attempt) SelfFlagged() bool {
-	return Struggle(a) != "" || a.WantsReview || a.Approach == ApproachSuboptimal
+func (a *Attempt) SelfFlagged() bool {
+	return Struggle(*a) != "" || a.WantsReview || a.Approach == ApproachSuboptimal
 }
 
+// Approaches the learner can state.
 const (
+	// ApproachOptimal means the optimal solution was reached.
 	ApproachOptimal = "optimal"
 	// ApproachSuboptimal means a simpler solution was taken for time.
 	ApproachSuboptimal = "suboptimal"
@@ -277,6 +298,7 @@ func ApproachLabel(s string) string {
 	return ""
 }
 
+// State is everything Leetgrinder stores, as the pages and the replay read it.
 type State struct {
 	// Attempts are ordered newest first.
 	Attempts []Attempt
@@ -346,7 +368,7 @@ func bestOf(attempts []Attempt) string {
 		if a.Quick() {
 			continue
 		}
-		if a.Outcome == "solved" {
+		if a.Outcome == outcomeSolved {
 			if !a.Assisted {
 				return ResultIndependent
 			}
@@ -365,11 +387,11 @@ func latestOf(attempts []Attempt) string {
 	}
 	a := attempts[i]
 	switch {
-	case a.Outcome == "solved" && a.Assisted:
+	case a.Outcome == outcomeSolved && a.Assisted:
 		return ResultWithHelp
-	case a.Outcome == "solved":
+	case a.Outcome == outcomeSolved:
 		return ResultIndependent
-	case a.Outcome == "struggled":
+	case a.Outcome == outcomeStruggled:
 		return ResultStruggled
 	}
 	return ResultUnfinished
@@ -393,11 +415,13 @@ type Progress struct {
 	Independent int
 }
 
+// Summarize counts the distinct problems attempted, solved, and solved
+// without help.
 func Summarize(state State) Progress {
 	attempted, solved, independent := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, a := range state.Attempts {
 		attempted[a.ProblemSlug] = true
-		if a.Outcome == "solved" {
+		if a.Outcome == outcomeSolved {
 			solved[a.ProblemSlug] = true
 			if !a.Assisted {
 				independent[a.ProblemSlug] = true

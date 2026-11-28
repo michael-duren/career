@@ -11,6 +11,7 @@ import (
 	"unicode"
 )
 
+// TodoItem is one problem to do, alone or in a set.
 type TodoItem struct {
 	ID    string
 	SetID string
@@ -30,8 +31,10 @@ type TodoItem struct {
 	CreatedAt time.Time
 }
 
+// Done reports whether an attempt has completed the item.
 func (i TodoItem) Done() bool { return !i.DoneAt.IsZero() }
 
+// TodoSet is a named, ordered list of todo items.
 type TodoSet struct {
 	ID          string
 	Title       string
@@ -92,12 +95,13 @@ type TodoSummary struct {
 	Topics []TodoTally
 }
 
+// Remaining counts the items still to do.
 func (s TodoSummary) Remaining() int { return s.Total - s.Done }
 
 // Summary tallies the set's progress by difficulty and topic.
 func (s TodoSet) Summary() TodoSummary {
 	sum := TodoSummary{Total: len(s.Items)}
-	difficulties := []TodoTally{{Key: "Easy", Label: "Easy"}, {Key: "Medium", Label: "Medium"}, {Key: "Hard", Label: "Hard"}, {Key: "", Label: "Unknown"}}
+	difficulties := []TodoTally{{Key: difficultyEasy, Label: "Easy"}, {Key: difficultyMedium, Label: "Medium"}, {Key: difficultyHard, Label: "Hard"}, {Key: "", Label: "Unknown"}}
 	topics := map[string]*TodoTally{}
 	count := func(t *TodoTally, done bool) {
 		t.Total++
@@ -149,7 +153,7 @@ type TodoFilter struct {
 func ParseTodoFilter(q url.Values) TodoFilter {
 	p := ParseProblemFilter(q)
 	f := TodoFilter{Query: p.Query, Difficulty: p.Difficulty, Topic: p.Topic}
-	if s := q.Get("status"); s == "todo" || s == "done" {
+	if s := q.Get("status"); s == "todo" || s == keyDone {
 		f.Status = s
 	}
 	return f
@@ -164,7 +168,7 @@ func (f TodoFilter) Active() bool {
 func FilterTodos(items []TodoItem, f TodoFilter) []TodoItem {
 	out := []TodoItem{}
 	for _, item := range items {
-		if matchProblem(item.Problem, f.Query, f.Difficulty, f.Topic) && (f.Status == "" || (f.Status == "done") == item.Done()) {
+		if matchProblem(item.Problem, f.Query, f.Difficulty, f.Topic) && (f.Status == "" || (f.Status == keyDone) == item.Done()) {
 			out = append(out, item)
 		}
 	}
@@ -181,6 +185,7 @@ type TodoSetPage struct {
 	Location *time.Location
 }
 
+// NewTodoSetPage builds a set's page with its items filtered by f.
 func NewTodoSetPage(set TodoSet, f TodoFilter, loc *time.Location) TodoSetPage {
 	problems := make([]Problem, len(set.Items))
 	for i, item := range set.Items {
@@ -189,6 +194,8 @@ func NewTodoSetPage(set TodoSet, f TodoFilter, loc *time.Location) TodoSetPage {
 	return TodoSetPage{Set: set, Summary: set.Summary(), Items: FilterTodos(set.Items, f), Filter: f, Topics: topicOptions(problems), Location: loc}
 }
 
+// TodosPage is the todo list: every set and the individual items. Error and
+// the fields after it keep a rejected add form.
 type TodosPage struct {
 	Sets       []TodoSet
 	Standalone []TodoItem

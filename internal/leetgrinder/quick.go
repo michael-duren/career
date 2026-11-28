@@ -157,22 +157,7 @@ type SpotCheckStatus struct {
 // ElevatedSpotCheckRate until 3 in a row pass, unless base is 0, which turns
 // spot checks off.
 func SpotChecks(state State, base int) SpotCheckStatus {
-	type result struct {
-		at   time.Time
-		id   string
-		pass bool
-	}
-	var results []result
-	for _, list := range attemptsBySlug(state.Attempts) {
-		pending := false
-		for _, a := range list {
-			if pending && !a.Quick() {
-				results = append(results, result{a.CreatedAt, a.ID, a.Outcome == "solved" && !a.Assisted})
-			}
-			pending = a.Quick() && a.Outcome == QuickRecalled && a.SpotCheck
-		}
-	}
-	slices.SortFunc(results, func(a, b result) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.id, b.id)) })
+	results := spotCheckResults(state)
 	s := SpotCheckStatus{}
 	streak := 0
 	for i, r := range results {
@@ -211,6 +196,30 @@ func SpotChecks(state State, base int) SpotCheckStatus {
 		s.Rate = max(base, ElevatedSpotCheckRate)
 	}
 	return s
+}
+
+// spotCheckResult is a resolved spot check: when and by which attempt, and
+// whether it passed.
+type spotCheckResult struct {
+	at   time.Time
+	id   string
+	pass bool
+}
+
+// spotCheckResults lists the resolved spot checks, oldest first.
+func spotCheckResults(state State) []spotCheckResult {
+	var results []spotCheckResult
+	for _, list := range attemptsBySlug(state.Attempts) {
+		pending := false
+		for _, a := range list {
+			if pending && !a.Quick() {
+				results = append(results, spotCheckResult{a.CreatedAt, a.ID, a.Outcome == outcomeSolved && !a.Assisted})
+			}
+			pending = a.Quick() && a.Outcome == QuickRecalled && a.SpotCheck
+		}
+	}
+	slices.SortFunc(results, func(a, b spotCheckResult) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.id, b.id)) })
+	return results
 }
 
 // PickSpotCheck decides whether a recalled quick review becomes a spot

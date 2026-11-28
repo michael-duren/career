@@ -173,7 +173,7 @@ func TestPasteLanguagesHaveLabels(t *testing.T) {
 	if len(langs) == 0 {
 		t.Fatal("PASTE_LANGUAGES is empty")
 	}
-	var js []string
+	js := make([]string, 0, len(langs))
 	for _, m := range langs {
 		js = append(js, string(m[1]))
 	}

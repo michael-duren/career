@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 )
 
+// Errors NormalizeOptimal returns; they are shown to the learner.
 var (
 	ErrOptimalRequired = errors.New("optimal time and space complexity are both required")
 	ErrOptimalNote     = errors.New("the optimal note must be 300 characters or fewer, without control characters")

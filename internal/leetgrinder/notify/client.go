@@ -19,6 +19,22 @@ import (
 // Timeout bounds each ntfy request.
 const Timeout = 10 * time.Second
 
+// Errors from Token and Send. Their text is stored and shown in settings.
+var (
+	errTokenNoKey   = errors.New("the ntfy token cannot be read because LEETGRINDER_SECRET_KEY is not configured")
+	errTokenBadKey  = errors.New("the ntfy token cannot be read: invalid LEETGRINDER_SECRET_KEY")
+	errTokenDecrypt = errors.New("the stored ntfy token cannot be decrypted; re-enter it in settings")
+	errNoTopic      = errors.New("set an ntfy topic first")
+	errBadServerURL = errors.New("the ntfy server URL is invalid")
+	errTimedOut     = errors.New("ntfy request timed out")
+)
+
+// sendError is a failed request or an error response from ntfy. Its text is
+// safe to store and show: it never contains the token.
+type sendError string
+
+func (e sendError) Error() string { return string(e) }
+
 // Message is one ntfy notification. Click is an absolute URL or empty.
 type Message struct {
 	Title    string
@@ -43,13 +59,13 @@ func Token(settings leetgrinder.Settings, key []byte) (string, error) {
 	box, err := leetgrinder.NewSecretBox(key)
 	if err != nil {
 		if errors.Is(err, leetgrinder.ErrNoSecretKey) {
-			return "", errors.New("the ntfy token cannot be read because LEETGRINDER_SECRET_KEY is not configured")
+			return "", errTokenNoKey
 		}
-		return "", errors.New("the ntfy token cannot be read: invalid LEETGRINDER_SECRET_KEY")
+		return "", errTokenBadKey
 	}
 	plain, err := box.Open(settings.NtfyTokenCiphertext)
 	if err != nil {
-		return "", errors.New("the stored ntfy token cannot be decrypted; re-enter it in settings")
+		return "", errTokenDecrypt
 	}
 	return string(plain), nil
 }
@@ -58,7 +74,7 @@ func Token(settings leetgrinder.Settings, key []byte) (string, error) {
 // and show: they never contain the token.
 func Send(ctx context.Context, client *http.Client, settings leetgrinder.Settings, key []byte, m Message) error {
 	if settings.NtfyTopic == "" {
-		return errors.New("set an ntfy topic first")
+		return errNoTopic
 	}
 	token, err := Token(settings, key)
 	if err != nil {
@@ -72,7 +88,7 @@ func Send(ctx context.Context, client *http.Client, settings leetgrinder.Setting
 	target := strings.TrimRight(settings.NtfyURL, "/") + "/" + url.PathEscape(settings.NtfyTopic)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(m.Body))
 	if err != nil {
-		return errors.New("the ntfy server URL is invalid")
+		return errBadServerURL
 	}
 	req.Header.Set("Content-Type", "text/plain; charset=utf-8")
 	req.Header.Set("Title", mime.BEncoding.Encode("utf-8", headerSafe(m.Title)))
@@ -95,9 +111,9 @@ func Send(ctx context.Context, client *http.Client, settings leetgrinder.Setting
 			err = ue.Err
 		}
 		if errors.Is(err, context.DeadlineExceeded) || (ue != nil && ue.Timeout()) {
-			return errors.New("ntfy request timed out")
+			return errTimedOut
 		}
-		return errors.New(redact("ntfy request failed: "+err.Error(), token))
+		return sendError(redact("ntfy request failed: "+err.Error(), token))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -105,7 +121,7 @@ func Send(ctx context.Context, client *http.Client, settings leetgrinder.Setting
 		if text := strings.TrimSpace(headerSafe(errorBody(resp.Body, token))); text != "" {
 			detail += ": " + text
 		}
-		return errors.New(Truncate(detail, 240))
+		return sendError(Truncate(detail, 240))
 	}
 	return nil
 }

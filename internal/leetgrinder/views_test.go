@@ -124,7 +124,7 @@ func TestProblemHistoryReviewState(t *testing.T) {
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 	solve := attempt("two-sum", "solved", 10, false, now.AddDate(0, 0, -3))
 	state := State{Problems: testProblems, Attempts: []Attempt{solve}, Analyses: map[string]Analysis{
-		solve.ID: {Status: AnalysisDone, Current: true, SpaceMatches: boolPtr(false), UpdatedAt: now.AddDate(0, 0, -3)},
+		solve.ID: {Status: AnalysisDone, Current: true, SpaceMatches: new(false), UpdatedAt: now.AddDate(0, 0, -3)},
 	}, Plans: map[time.Time][]string{Date(now, time.UTC): {"two-sum"}}}
 	settings := DefaultSettings()
 	settings.Timezone = "UTC"
@@ -204,6 +204,18 @@ func TestProblemHistoryShowsLatestAndBest(t *testing.T) {
 	}
 }
 
+// checkFailedNewPicks checks that a failed plan says so instead of
+// explaining a shortfall.
+func checkFailedNewPicks(t *testing.T, settings Settings, state State, now time.Time) {
+	t.Helper()
+	var out bytes.Buffer
+	failed := NewToday(settings, state, now)
+	failed.NewPicksFailed = true
+	if err := newPicks(failed).Render(context.Background(), &out); err != nil || !strings.Contains(out.String(), "could not be picked from your todos") || strings.Contains(out.String(), "Fewer todos") {
+		t.Errorf("failed plan: %s %v", out.String(), err)
+	}
+}
+
 func TestGoalCardNewPicks(t *testing.T) {
 	now := time.Date(2026, 10, 2, 17, 0, 0, 0, time.UTC)
 	date := Date(now, time.UTC)
@@ -258,13 +270,7 @@ func TestGoalCardNewPicks(t *testing.T) {
 	if html = render(full); strings.Contains(html, "Fewer todos") || !strings.Contains(html, "Next new problem") {
 		t.Errorf("full plan: %s", html)
 	}
-	// A failed plan says so instead of explaining a shortfall.
-	var out bytes.Buffer
-	failed := NewToday(settings, State{Goals: goals}, now)
-	failed.NewPicksFailed = true
-	if err := newPicks(failed).Render(context.Background(), &out); err != nil || !strings.Contains(out.String(), "could not be picked from your todos") || strings.Contains(out.String(), "Fewer todos") {
-		t.Errorf("failed plan: %s %v", out.String(), err)
-	}
+	checkFailedNewPicks(t, settings, State{Goals: goals}, now)
 	// Off: nothing is shown, whether or not the goal is met.
 	settings.NewFromTodos = false
 	for _, st := range []State{state, {Goals: goals}} {

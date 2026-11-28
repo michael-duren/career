@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-func boolPtr(b bool) *bool { return &b }
-
 func TestClassifyNewReviewPractice(t *testing.T) {
 	chicago, _ := time.LoadLocation("America/Chicago")
 	at := func(day, hour int) time.Time { return time.Date(2026, 10, day, hour, 0, 0, 0, chicago) }
@@ -61,7 +59,7 @@ func TestFlagMakesProblemDueAndCounts(t *testing.T) {
 	now := time.Date(2026, 10, 10, 12, 0, 0, 0, loc)
 	solve := attempt("two-sum", "solved", 5, false, now.AddDate(0, 0, -3))
 	state := State{Problems: testProblems, Attempts: []Attempt{solve}, Analyses: map[string]Analysis{
-		solve.ID: {AttemptID: solve.ID, Status: AnalysisDone, Current: true, TimeMatches: boolPtr(false), SpaceMatches: boolPtr(true), Optimal: boolPtr(true), ActualTime: "O(n²)", UpdatedAt: now.AddDate(0, 0, -3).Add(time.Hour)},
+		solve.ID: {AttemptID: solve.ID, Status: AnalysisDone, Current: true, TimeMatches: new(false), SpaceMatches: new(true), Optimal: new(true), ActualTime: "O(n²)", UpdatedAt: now.AddDate(0, 0, -3).Add(time.Hour)},
 	}}
 	card := BuildCards(state, loc)[0]
 	if card.Flag == nil || !card.Due.Equal(time.Date(2026, 10, 8, 0, 0, 0, 0, loc)) || !card.FSRSDue.After(now) {
@@ -86,19 +84,19 @@ func TestFlagMakesProblemDueAndCounts(t *testing.T) {
 	// A re-analysis that clears the verdict clears the flag.
 	state.Attempts = []Attempt{solve}
 	a := state.Analyses[solve.ID]
-	a.TimeMatches = boolPtr(true)
+	a.TimeMatches = new(true)
 	state.Analyses[solve.ID] = a
 	if c := BuildCards(state, loc)[0]; c.Flag != nil {
 		t.Fatal("flag survived a clean analysis")
 	}
 	// A pending re-analysis has no verdict.
-	a.TimeMatches, a.Status = boolPtr(false), AnalysisPending
+	a.TimeMatches, a.Status = new(false), AnalysisPending
 	state.Analyses[solve.ID] = a
 	if c := BuildCards(state, loc)[0]; c.Flag != nil {
 		t.Fatal("pending analysis flagged")
 	}
 	// Not optimal reads the actual against the optimum.
-	a.Status, a.TimeMatches, a.Optimal = AnalysisDone, boolPtr(true), boolPtr(false)
+	a.Status, a.TimeMatches, a.Optimal = AnalysisDone, new(true), new(false)
 	state.Analyses[solve.ID] = a
 	c := BuildCards(state, loc)[0]
 	if c.Flag == nil || c.Flag.Reason(now, loc) != "Not optimal: O(n²) vs O(n)" || c.Flag.Label() != "Flagged: not optimal" {
@@ -158,7 +156,7 @@ func TestLearnerMarksFlagProblem(t *testing.T) {
 	marked := solve
 	marked.WantsReview = true
 	state.Attempts = []Attempt{marked}
-	state.Analyses = map[string]Analysis{marked.ID: {AttemptID: marked.ID, Status: AnalysisDone, Current: true, TimeMatches: boolPtr(false), SpaceMatches: boolPtr(true), Optimal: boolPtr(true), ActualTime: "O(n²)", UpdatedAt: now.AddDate(0, 0, -1)}}
+	state.Analyses = map[string]Analysis{marked.ID: {AttemptID: marked.ID, Status: AnalysisDone, Current: true, TimeMatches: new(false), SpaceMatches: new(true), Optimal: new(true), ActualTime: "O(n²)", UpdatedAt: now.AddDate(0, 0, -1)}}
 	c := BuildCards(state, loc)[0]
 	if c.Flag == nil || c.Flag.Reason(now, loc) != "Time complexity judged wrong yesterday" || !c.Due.Equal(time.Date(2026, 10, 8, 0, 0, 0, 0, loc)) {
 		t.Fatalf("combined flag %+v due %s", c.Flag, c.Due)
@@ -243,13 +241,22 @@ func TestPlanPutsFlaggedFirst(t *testing.T) {
 		// solve, so it is queued for an earlier struggle and not flagged.
 		attempt("binary-search", "struggled", 40, false, old.AddDate(0, 0, -3)),
 		attempt("binary-search", "solved", 20, false, old),
-	}, Analyses: map[string]Analysis{recent.ID: {Status: AnalysisDone, Current: true, SpaceMatches: boolPtr(false), UpdatedAt: date.AddDate(0, 0, -2)}}}
+	}, Analyses: map[string]Analysis{recent.ID: {Status: AnalysisDone, Current: true, SpaceMatches: new(false), UpdatedAt: date.AddDate(0, 0, -2)}}}
 	all := BuildCards(state, loc)
 	if due := DueCards(all, date, loc, nil); len(due) != 2 {
 		t.Fatalf("both should be due: %d", len(due))
 	}
 	if got := PlanReviews(all, date, loc, 1, nil); !reflect.DeepEqual(got, []string{"two-sum"}) {
 		t.Fatalf("plan %v, want the flagged problem first", got)
+	}
+}
+
+// wantStreaks fails the test unless got has the current, longest and active
+// streaks.
+func wantStreaks(t *testing.T, what string, got Streaks, current, longest, active int) {
+	t.Helper()
+	if got.Current != current || got.Longest != longest || got.Active != active {
+		t.Fatalf("%s %+v", what, got)
 	}
 }
 
@@ -273,25 +280,14 @@ func TestStreaks(t *testing.T) {
 	now := today.Add(9 * time.Hour)
 
 	// Before anything today, the streak through yesterday is still alive.
-	got := NewToday(settings, state, now).Streaks
-	if got.Current != 3 || got.Longest != 3 || got.Active != 3 {
-		t.Fatalf("morning streaks %+v", got)
-	}
+	wantStreaks(t, "morning streaks", NewToday(settings, state, now).Streaks, 3, 3, 3)
 	state.Attempts = append(state.Attempts, attempt("today-problem", "unfinished", 30, false, now))
-	got = NewToday(settings, state, now).Streaks
-	if got.Current != 4 || got.Longest != 4 || got.Active != 4 {
-		t.Fatalf("after today's work %+v", got)
-	}
+	wantStreaks(t, "after today's work", NewToday(settings, state, now).Streaks, 4, 4, 4)
 	// A missed day breaks it: two days later with nothing logged.
-	later := NewToday(settings, state, now.AddDate(0, 0, 2)).Streaks
-	if later.Current != 0 || later.Longest != 4 || later.Active != 0 {
-		t.Fatalf("after a missed day %+v", later)
-	}
+	wantStreaks(t, "after a missed day", NewToday(settings, state, now.AddDate(0, 0, 2)).Streaks, 0, 4, 0)
 	// Pre-feature days use the default 2 + 1, which one solve does not meet.
 	state.Goals = nil
-	if got = NewToday(settings, state, now).Streaks; got.Current != 0 || got.Longest != 0 || got.Active != 4 {
-		t.Fatalf("default goal streaks %+v", got)
-	}
+	wantStreaks(t, "default goal streaks", NewToday(settings, state, now).Streaks, 0, 0, 4)
 	cal := NewToday(settings, State{Problems: testProblems, Attempts: state.Attempts, Goals: goals}, now).Calendar(5)
 	if len(cal) != 5 || !cal[0].Date.Equal(today.AddDate(0, 0, -4)) || cal[0].Met || cal[0].Active || !cal[1].Met || !cal[4].Met || !cal[4].Active {
 		t.Fatalf("calendar %+v", cal)

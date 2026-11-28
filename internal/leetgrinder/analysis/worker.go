@@ -36,18 +36,6 @@ type Worker struct {
 	client *Client
 }
 
-func (w *Worker) now() time.Time {
-	if w.Now != nil {
-		return w.Now()
-	}
-	return time.Now()
-}
-
-func (w *Worker) api() *Client {
-	w.once.Do(func() { w.client = NewClient(w.Key, w.Model, w.BaseURL, w.HTTP) })
-	return w.client
-}
-
 // Run ticks every minute until ctx ends. It returns at once without a key.
 func (w *Worker) Run(ctx context.Context) {
 	if w.Key == "" {
@@ -82,10 +70,7 @@ func (w *Worker) Step(ctx context.Context) error {
 		if err != nil || w.now().Before(pause.Until) {
 			return err
 		}
-		for range maxPerStep {
-			if ctx.Err() != nil {
-				return nil
-			}
+		for i := 0; i < maxPerStep && ctx.Err() == nil; i++ {
 			// Settings are read before every request, so turning analysis
 			// off stops the next one.
 			settings, err := w.Store.LeetgrinderSettings(ctx)
@@ -132,34 +117,57 @@ func (w *Worker) analyse(ctx context.Context, job database.LeetgrinderAnalysisJo
 	tries := job.Tries + 1
 	status, detail := leetgrinder.AnalysisDone, ""
 	if err != nil {
-		message, retry := "the analysis failed", true
-		var e *Error
 		var pause bool
-		if errors.As(err, &e) {
-			message, retry, pause = e.Message, e.Retry, e.Pause
-			if e.Config {
-				tries = job.Tries
-			}
-		}
-		detail = Redact(message, w.Key)
+		status, detail, tries, pause = w.failure(err, job)
 		result = leetgrinder.AnalysisResult{}
-		status = leetgrinder.AnalysisFailed
-		if retry && tries < leetgrinder.AnalysisMaxTries {
-			status = leetgrinder.AnalysisPending
-		}
 		log.Printf("leetgrinder analysis: attempt %s, try %d: %s", a.ID, tries, detail)
 		if pause {
-			defer func() {
-				stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				defer cancel()
-				if err := w.Store.PauseLeetgrinderAnalysis(stop, w.now().Add(ConfigPause), detail); err != nil {
-					log.Printf("leetgrinder analysis: could not record the pause: %v", err)
-				}
-			}()
+			defer w.recordPause(ctx, detail)
 		}
 	}
 	// The request already happened, so record it even if ctx was cancelled.
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	return err == nil, w.Store.FinishLeetgrinderAnalysis(finish, job, status, tries, result, client.Model(), detail, w.now())
+}
+
+// failure reads a failed request's error: it returns the status to record,
+// the redacted detail, the try count, and whether every worker should pause.
+// A configuration error does not count as a try.
+func (w *Worker) failure(err error, job database.LeetgrinderAnalysisJob) (string, string, int, bool) {
+	tries := job.Tries + 1
+	message, retry := "the analysis failed", true
+	var pause bool
+	if e, ok := errors.AsType[*Error](err); ok {
+		message, retry, pause = e.Message, e.Retry, e.Pause
+		if e.Config {
+			tries = job.Tries
+		}
+	}
+	status := leetgrinder.AnalysisFailed
+	if retry && tries < leetgrinder.AnalysisMaxTries {
+		status = leetgrinder.AnalysisPending
+	}
+	return status, Redact(message, w.Key), tries, pause
+}
+
+// recordPause pauses every worker for ConfigPause, even after ctx is cancelled.
+func (w *Worker) recordPause(ctx context.Context, detail string) {
+	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := w.Store.PauseLeetgrinderAnalysis(stop, w.now().Add(ConfigPause), detail); err != nil {
+		log.Printf("leetgrinder analysis: could not record the pause: %v", err)
+	}
+}
+
+func (w *Worker) now() time.Time {
+	if w.Now != nil {
+		return w.Now()
+	}
+	return time.Now()
+}
+
+func (w *Worker) api() *Client {
+	w.once.Do(func() { w.client = NewClient(w.Key, w.Model, w.BaseURL, w.HTTP) })
+	return w.client
 }

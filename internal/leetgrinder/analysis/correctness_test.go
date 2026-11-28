@@ -1,13 +1,23 @@
 package analysis
 
 import (
-	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
+
+// requiredFields returns the schema's required property names.
+func requiredFields(t *testing.T, schema map[string]any) []string {
+	t.Helper()
+	required, ok := schema["required"].([]string)
+	if !ok {
+		t.Fatalf("schema required is %T", schema["required"])
+	}
+	return required
+}
 
 func TestCorrectnessPromptAndFeedback(t *testing.T) {
 	in := twoSumInput()
@@ -24,38 +34,31 @@ func TestCorrectnessPromptAndFeedback(t *testing.T) {
 		}
 	}
 	for _, schema := range []map[string]any{resultSchema, estimateSchema} {
-		required := schema["required"].([]string)
-		found := false
-		for _, field := range required {
-			if field == "correctnessFeedback" {
-				found = true
-			}
-		}
-		if !found {
+		if !slices.Contains(requiredFields(t, schema), "correctnessFeedback") {
 			t.Error("correctness feedback is not required")
 		}
 	}
 	raw := map[string]any{"actualTime": "O(n)", "actualSpace": "O(n)", "timeMatches": true, "spaceMatches": false, "optimal": true, "explanation": "One pass.", "correctnessFeedback": "Claim: Valid.\nTermination: Correct under the stated assumptions.", "codeFeedback": "Clear names."}
-	data, _ := json.Marshal(raw)
+	data := mustJSON(t, raw)
 	got, err := ParseResult(string(data), in)
 	if err != nil || got.CorrectnessFeedback != raw["correctnessFeedback"] {
 		t.Fatalf("feedback: %+v %v", got, err)
 	}
 	raw["correctnessFeedback"] = strings.Repeat("界", 7000)
-	data, _ = json.Marshal(raw)
+	data = mustJSON(t, raw)
 	got, err = ParseResult(string(data), in)
 	if err != nil || utf8.RuneCountInString(got.CorrectnessFeedback) != leetgrinder.MaxCorrectnessFeedback {
 		t.Fatalf("bounded Unicode feedback: %d %v", utf8.RuneCountInString(got.CorrectnessFeedback), err)
 	}
 	for _, invalid := range []any{nil, "", " \n ", "\u0000", 7} {
 		raw["correctnessFeedback"] = invalid
-		data, _ = json.Marshal(raw)
+		data = mustJSON(t, raw)
 		if _, err := ParseResult(string(data), in); err == nil {
 			t.Errorf("accepted invalid feedback: %v", invalid)
 		}
 	}
 	delete(raw, "correctnessFeedback")
-	data, _ = json.Marshal(raw)
+	data = mustJSON(t, raw)
 	if _, err := ParseResult(string(data), in); err == nil {
 		t.Error("accepted missing feedback")
 	}
@@ -67,37 +70,31 @@ func TestCodeFeedback(t *testing.T) {
 		t.Error("system prompt does not ask for code feedback")
 	}
 	for _, schema := range []map[string]any{resultSchema, estimateSchema} {
-		found := false
-		for _, field := range schema["required"].([]string) {
-			if field == "codeFeedback" {
-				found = true
-			}
-		}
-		if !found {
+		if !slices.Contains(requiredFields(t, schema), "codeFeedback") {
 			t.Error("code feedback is not required")
 		}
 	}
 	raw := map[string]any{"actualTime": "O(n)", "actualSpace": "O(n)", "timeMatches": true, "spaceMatches": false, "optimal": true, "explanation": "One pass.", "correctnessFeedback": "Claim: Valid.", "codeFeedback": "Naming: rename m to seen.\nEdge cases: handles an empty array."}
-	data, _ := json.Marshal(raw)
+	data := mustJSON(t, raw)
 	got, err := ParseResult(string(data), in)
 	if err != nil || got.CodeFeedback != raw["codeFeedback"] {
 		t.Fatalf("feedback: %+v %v", got, err)
 	}
 	raw["codeFeedback"] = strings.Repeat("界", 4000)
-	data, _ = json.Marshal(raw)
+	data = mustJSON(t, raw)
 	got, err = ParseResult(string(data), in)
 	if err != nil || utf8.RuneCountInString(got.CodeFeedback) != leetgrinder.MaxCodeFeedback {
 		t.Fatalf("bounded Unicode feedback: %d %v", utf8.RuneCountInString(got.CodeFeedback), err)
 	}
 	for _, invalid := range []any{nil, "", " \n ", "\u0000", 7} {
 		raw["codeFeedback"] = invalid
-		data, _ = json.Marshal(raw)
+		data = mustJSON(t, raw)
 		if _, err := ParseResult(string(data), in); err == nil {
 			t.Errorf("accepted invalid code feedback: %v", invalid)
 		}
 	}
 	delete(raw, "codeFeedback")
-	data, _ = json.Marshal(raw)
+	data = mustJSON(t, raw)
 	if _, err := ParseResult(string(data), in); err == nil {
 		t.Error("accepted missing code feedback")
 	}

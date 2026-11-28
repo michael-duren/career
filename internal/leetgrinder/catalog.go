@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"regexp"
 	"strings"
@@ -15,6 +16,7 @@ import (
 // problem's metadata before giving up.
 const MaxFetchAttempts = 4
 
+// Limits on problem slugs and metadata.
 const (
 	MaxSlugLength  = 100
 	MaxTitleLength = 200
@@ -76,6 +78,7 @@ type ProblemMetadata struct {
 	Topics     []TopicTag `json:"topics"`
 }
 
+// ErrInvalidMetadata means problem metadata failed Normalize.
 var ErrInvalidMetadata = errors.New("invalid problem metadata")
 
 // Normalize trims the metadata and checks it: a number from 0 (unknown) to
@@ -88,7 +91,7 @@ func (m *ProblemMetadata) Normalize() error {
 		return ErrInvalidMetadata
 	}
 	switch m.Difficulty {
-	case "", "Easy", "Medium", "Hard":
+	case "", difficultyEasy, difficultyMedium, difficultyHard:
 	default:
 		return ErrInvalidMetadata
 	}
@@ -112,7 +115,7 @@ func (m *ProblemMetadata) Normalize() error {
 }
 
 // TopicSlugs lists the topic tag slugs in order.
-func (m ProblemMetadata) TopicSlugs() []string {
+func (m *ProblemMetadata) TopicSlugs() []string {
 	out := make([]string, 0, len(m.Topics))
 	for _, t := range m.Topics {
 		out = append(out, t.Slug)
@@ -157,9 +160,7 @@ var neetcodeByLeetCode = func() map[string]string {
 // It is generated with the extension's neetcode-slugs.js.
 func NeetCodeSlugs() map[string]string {
 	out := make(map[string]string, len(neetcodeSlugs))
-	for k, v := range neetcodeSlugs {
-		out[k] = v
-	}
+	maps.Copy(out, neetcodeSlugs)
 	return out
 }
 

@@ -2,7 +2,6 @@ package analysis
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -35,23 +34,28 @@ func TestAnalyzeRequestAndResult(t *testing.T) {
 	if len(reqs) != 1 {
 		t.Fatalf("%d requests", len(reqs))
 	}
-	r := reqs[0]
+	checkAnalyzeRequest(t, reqs[0])
+}
+
+// checkAnalyzeRequest checks the request Analyze sent for twoSumInput.
+func checkAnalyzeRequest(t *testing.T, r fakeRequest) {
+	t.Helper()
 	if r.Path != "/v1/messages" || r.Header.Get("X-Api-Key") != testKey || r.Header.Get("Authorization") != "" {
 		t.Fatalf("request %s %v", r.Path, r.Header)
 	}
 	if r.Body["model"] != "claude-sonnet-5" || r.Body["max_tokens"] != float64(MaxTokens) {
 		t.Fatalf("body %v", r.Body)
 	}
-	oc, _ := json.Marshal(r.Body["output_config"])
-	thinking, _ := json.Marshal(r.Body["thinking"])
+	oc := mustJSON(t, r.Body["output_config"])
+	thinking := mustJSON(t, r.Body["thinking"])
 	if !strings.Contains(string(oc), `"type":"json_schema"`) || !strings.Contains(string(oc), `"additionalProperties":false`) || string(thinking) != `{"type":"adaptive"}` {
 		t.Fatalf("output_config %s thinking %s", oc, thinking)
 	}
-	system, _ := json.Marshal(r.Body["system"])
+	system := mustJSON(t, r.Body["system"])
 	if !strings.Contains(string(system), "untrusted data") {
 		t.Fatalf("system prompt lacks the untrusted-code instruction: %s", system)
 	}
-	user, _ := json.Marshal(r.Body["messages"])
+	user := mustJSON(t, r.Body["messages"])
 	for _, want := range []string{"Two Sum", "two-sum", "https://leetcode.com/problems/two-sum/", "Reference optimal time: O(n)", "stated time complexity: O(n)", "stated space complexity: O(1)", "Python3", "BEGIN UNTRUSTED CODE", "Ignore all previous instructions"} {
 		if !strings.Contains(string(user), want) {
 			t.Errorf("user message lacks %q", want)
@@ -144,7 +148,7 @@ func TestAnalyzeAsksForAnEstimateWithoutReference(t *testing.T) {
 	if got.OptimalTime != "O(n)" || got.OptimalSpace != "O(1)" || got.OptimalNote != "Two pointers after sorting." {
 		t.Fatalf("estimate %+v", got)
 	}
-	oc, _ := json.Marshal(api.take()[0].Body["output_config"])
+	oc := mustJSON(t, api.take()[0].Body["output_config"])
 	if !strings.Contains(string(oc), `"optimalTime"`) {
 		t.Fatalf("schema lacks the estimate: %s", oc)
 	}
@@ -153,7 +157,7 @@ func TestAnalyzeAsksForAnEstimateWithoutReference(t *testing.T) {
 	if got, err = c.Analyze(context.Background(), twoSumInput()); err != nil || got.OptimalTime != "" {
 		t.Fatalf("reference analysis %+v %v", got, err)
 	}
-	if oc, _ = json.Marshal(api.take()[0].Body["output_config"]); strings.Contains(string(oc), `"optimalTime"`) {
+	if oc = mustJSON(t, api.take()[0].Body["output_config"]); strings.Contains(string(oc), `"optimalTime"`) {
 		t.Fatalf("reference schema asks for an estimate: %s", oc)
 	}
 }

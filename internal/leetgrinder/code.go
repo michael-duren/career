@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"html/template"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/formatters/html"
 	"github.com/alecthomas/chroma/v2/lexers"
+
 	"github.com/michael-duren/career-strategy/internal/timefmt"
 )
 
@@ -23,24 +25,24 @@ var codeFormatter = html.New(html.WithClasses(true), html.PreventSurroundingPre(
 // HighlightCode renders code as HTML spans with chroma's token classes (see
 // style.css), for inside a <code> element. Chroma escapes the code; an
 // unknown language or a lexer failure falls back to escaped plain text.
-func HighlightCode(code, lang string) template.HTML {
+func HighlightCode(code, lang string) string {
 	name := lang
 	if n, ok := chromaLexers[lang]; ok {
 		name = n
 	}
 	lexer := lexers.Get(name)
 	if lexer == nil || lang == "" {
-		return template.HTML(template.HTMLEscapeString(code))
+		return template.HTMLEscapeString(code)
 	}
 	tokens, err := chroma.Coalesce(lexer).Tokenise(nil, code)
 	if err != nil {
-		return template.HTML(template.HTMLEscapeString(code))
+		return template.HTMLEscapeString(code)
 	}
 	var out bytes.Buffer
 	if err = codeFormatter.Format(&out, chromaStyle, tokens); err != nil {
-		return template.HTML(template.HTMLEscapeString(code))
+		return template.HTMLEscapeString(code)
 	}
-	return template.HTML(out.String())
+	return out.String()
 }
 
 // chromaStyle only satisfies the formatter: with classes on, colours come
@@ -93,9 +95,9 @@ func DiffLines(a, b string) ([]DiffLine, bool) {
 	for i := range lcs {
 		lcs[i] = make([]int32, len(y)+1)
 	}
-	for i := len(x) - 1; i >= 0; i-- {
+	for i, v := range slices.Backward(x) {
 		for j := len(y) - 1; j >= 0; j-- {
-			if x[i] == y[j] {
+			if v == y[j] {
 				lcs[i][j] = lcs[i+1][j+1] + 1
 			} else {
 				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
@@ -135,7 +137,8 @@ func splitLines(s string) []string {
 }
 
 // DiffCounts are the lines removed and added.
-func DiffCounts(lines []DiffLine) (removed, added int) {
+func DiffCounts(lines []DiffLine) (int, int) {
+	removed, added := 0, 0
 	for _, l := range lines {
 		switch l.Op {
 		case '-':

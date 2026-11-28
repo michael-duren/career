@@ -26,9 +26,12 @@ func TestAPITokens(t *testing.T) {
 			t.Errorf("accepted %q", bad)
 		}
 	}
-	for name, ok := range map[string]bool{"Laptop": true, " Firefox ": true, "": false, strings.Repeat("é", 64): true, strings.Repeat("é", 65): false, "a\nb": false} {
-		if _, err := ValidateAPITokenName(name); (err == nil) != ok {
-			t.Errorf("%q: %v", name, err)
+	for _, test := range []struct {
+		name string
+		ok   bool
+	}{{"Laptop", true}, {" Firefox ", true}, {"", false}, {strings.Repeat("é", 64), true}, {strings.Repeat("é", 65), false}, {"a\nb", false}} {
+		if _, err := ValidateAPITokenName(test.name); (err == nil) != test.ok {
+			t.Errorf("%q: %v", test.name, err)
 		}
 	}
 }

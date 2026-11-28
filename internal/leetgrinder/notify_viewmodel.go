@@ -21,6 +21,7 @@ type NotificationDraft struct {
 	Time, Threshold, Priority string
 }
 
+// NotificationsForm is the notifications section: one draft per kind.
 type NotificationsForm struct {
 	Revision string
 	Items    []NotificationDraft
@@ -40,10 +41,12 @@ type NotifyPanel struct {
 	TopicMissing bool
 }
 
+// NewNtfyForm fills the ntfy section from saved settings.
 func NewNtfyForm(s Settings) NtfyForm {
 	return NtfyForm{URL: s.NtfyURL, Topic: s.NtfyTopic, Revision: s.Revision, TokenSet: s.TokenSet()}
 }
 
+// NewNotificationsForm fills the notifications section from saved settings.
 func NewNotificationsForm(s Settings) NotificationsForm {
 	f := NotificationsForm{Revision: s.Revision}
 	for _, kind := range NotificationKinds {
@@ -57,6 +60,7 @@ func NewNotificationsForm(s Settings) NotificationsForm {
 	return f
 }
 
+// NotificationStatusLabel names a notification log status.
 func NotificationStatusLabel(status string) string {
 	switch status {
 	case NotifySent:
@@ -71,6 +75,7 @@ func NotificationStatusLabel(status string) string {
 	return status
 }
 
+// NotificationTimeLabel formats a log time in loc, or UTC when loc is nil.
 func NotificationTimeLabel(t time.Time, loc *time.Location) string {
 	if loc == nil {
 		loc = time.UTC
@@ -78,6 +83,7 @@ func NotificationTimeLabel(t time.Time, loc *time.Location) string {
 	return timefmt.WeekdayDate(t.In(loc)) + " · " + timefmt.Time(t.In(loc))
 }
 
+// PriorityLabel capitalises an ntfy priority name.
 func PriorityLabel(p string) string {
 	if p == "" {
 		return ""

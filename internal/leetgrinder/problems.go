@@ -28,27 +28,38 @@ type ProblemRow struct {
 	Recall float64
 }
 
+// Sort and filter keys that more than one list's query uses.
+const (
+	keyDue        = "due"
+	keyRecall     = "recall"
+	keyProblems   = "problems"
+	keyNumber     = "number"
+	keyTitle      = "title"
+	keyDifficulty = "difficulty"
+	keyDone       = "done"
+)
+
 // Status filter keys, in the order the filter lists them.
 var problemStatuses = []struct{ Key, Label string }{
-	{"due", "Due for review"},
+	{keyDue, "Due for review"},
 	{"flagged", "Flagged"},
-	{"solved", "Ever solved"},
+	{outcomeSolved, "Ever solved"},
 	{"solved-last", "Solved last time"},
 	{"helped", "Needed help last time"},
-	{"struggled", "Struggled last time"},
-	{"unfinished", "Unfinished last time"},
+	{outcomeStruggled, "Struggled last time"},
+	{outcomeUnfinished, "Unfinished last time"},
 }
 
 var problemSorts = []struct{ Key, Label string }{
 	{"recent", "Last attempt"},
-	{"due", "Next due"},
-	{"number", "LeetCode number"},
-	{"title", "Title"},
-	{"difficulty", "Difficulty"},
-	{"recall", "Recall"},
+	{keyDue, "Next due"},
+	{keyNumber, "LeetCode number"},
+	{keyTitle, "Title"},
+	{keyDifficulty, "Difficulty"},
+	{keyRecall, "Recall"},
 }
 
-var difficultyRank = map[string]int{"Easy": 1, "Medium": 2, "Hard": 3}
+var difficultyRank = map[string]int{difficultyEasy: 1, difficultyMedium: 2, difficultyHard: 3}
 
 // ProblemFilter holds the search form; zero values match everything.
 type ProblemFilter struct {
@@ -65,8 +76,8 @@ func ParseProblemFilter(q url.Values) ProblemFilter {
 	if r := []rune(f.Query); len(r) > 100 {
 		f.Query = string(r[:100])
 	}
-	if _, ok := difficultyRank[q.Get("difficulty")]; ok {
-		f.Difficulty = q.Get("difficulty")
+	if _, ok := difficultyRank[q.Get(keyDifficulty)]; ok {
+		f.Difficulty = q.Get(keyDifficulty)
 	}
 	if topic := q.Get("topic"); topic == untaggedTopic || (len(topic) <= MaxTopicLength && topicPattern.MatchString(topic)) {
 		f.Topic = topic
@@ -97,19 +108,19 @@ func (f ProblemFilter) match(r ProblemRow) bool {
 		return false
 	}
 	switch f.Status {
-	case "due":
+	case keyDue:
 		return r.Due
 	case "flagged":
 		return r.Card.Flagged()
-	case "solved":
+	case outcomeSolved:
 		return isSolve(r.Best)
 	case "solved-last":
 		return isSolve(r.Latest)
 	case "helped":
 		return r.Latest == ResultWithHelp
-	case "struggled":
+	case outcomeStruggled:
 		return r.Latest == ResultStruggled
-	case "unfinished":
+	case outcomeUnfinished:
 		return r.Latest == ResultUnfinished
 	}
 	return true
@@ -118,26 +129,27 @@ func (f ProblemFilter) match(r ProblemRow) bool {
 // matchProblem applies the search text, difficulty and topic filters shared by
 // the problem and todo lists; empty values match everything.
 func matchProblem(p Problem, query, difficulty, topic string) bool {
-	if query != "" {
-		// A bare number is a LeetCode number; anything else searches the text.
-		if n, err := strconv.Atoi(query); err == nil {
-			if p.Number != n {
-				return false
-			}
-		} else {
-			text := p.Title + " " + p.Slug
-			for _, t := range p.Topics {
-				text += " " + t + " " + TopicLabel(t) + " " + p.TopicLabel(t)
-			}
-			if !strings.Contains(strings.ToLower(text), strings.ToLower(query)) {
-				return false
-			}
-		}
+	if query != "" && !matchQuery(p, query) {
+		return false
 	}
 	if difficulty != "" && p.Difficulty != difficulty {
 		return false
 	}
 	return topic != untaggedTopic && (topic == "" || slices.Contains(p.Topics, topic)) || topic == untaggedTopic && len(p.Topics) == 0
+}
+
+// matchQuery reports whether p matches the search text. A bare number is a
+// LeetCode number; anything else searches the title, slug and topics.
+func matchQuery(p Problem, query string) bool {
+	if n, err := strconv.Atoi(query); err == nil {
+		return p.Number == n
+	}
+	var text strings.Builder
+	text.WriteString(p.Title + " " + p.Slug)
+	for _, t := range p.Topics {
+		text.WriteString(" " + t + " " + TopicLabel(t) + " " + p.TopicLabel(t))
+	}
+	return strings.Contains(strings.ToLower(text.String()), strings.ToLower(query))
 }
 
 // ProblemRows lists every attempted problem, newest attempt first.
@@ -180,7 +192,7 @@ func FilterProblems(rows []ProblemRow, f ProblemFilter) []ProblemRow {
 	}
 	slices.SortStableFunc(result, func(a, b ProblemRow) int {
 		switch f.Sort {
-		case "due":
+		case keyDue:
 			// Problems not in the review queue have no due date and sort last.
 			if ra, rb := a.Card.Reviewable(), b.Card.Reviewable(); ra != rb {
 				if ra {
@@ -189,14 +201,14 @@ func FilterProblems(rows []ProblemRow, f ProblemFilter) []ProblemRow {
 				return 1
 			}
 			return a.Card.Due.Compare(b.Card.Due)
-		case "number":
+		case keyNumber:
 			// Unknown numbers sort last.
 			return cmp.Compare(numberKey(a.Problem.Number), numberKey(b.Problem.Number))
-		case "title":
+		case keyTitle:
 			return cmp.Compare(strings.ToLower(a.Problem.DisplayTitle()), strings.ToLower(b.Problem.DisplayTitle()))
-		case "difficulty":
+		case keyDifficulty:
 			return cmp.Compare(difficultyRank[a.Problem.Difficulty], difficultyRank[b.Problem.Difficulty])
-		case "recall":
+		case keyRecall:
 			return cmp.Compare(a.Recall, b.Recall)
 		}
 		return b.Last.CreatedAt.Compare(a.Last.CreatedAt)
@@ -255,16 +267,18 @@ type ProblemsPage struct {
 // FilterOption is one choice in a filter select.
 type FilterOption struct{ Key, Label string }
 
+// ProblemStatusOptions lists the problem status filter's choices.
 func ProblemStatusOptions() []FilterOption {
-	var o []FilterOption
+	o := make([]FilterOption, 0, len(problemStatuses))
 	for _, s := range problemStatuses {
 		o = append(o, FilterOption(s))
 	}
 	return o
 }
 
+// ProblemSortOptions lists the problem list's sort choices.
 func ProblemSortOptions() []FilterOption {
-	var o []FilterOption
+	o := make([]FilterOption, 0, len(problemSorts))
 	for _, s := range problemSorts {
 		o = append(o, FilterOption(s))
 	}

@@ -163,7 +163,7 @@ func (p OverviewPage) Dashboard() Dashboard {
 	for i, w := range shown {
 		d.Weeks = append(d.Weeks, DashWeek{
 			Label:   timefmt.Date(w.Start),
-			Title:   "Week of " + timefmt.Date(w.Start) + ": " + Count(w.Solved) + " " + plural(w.Solved, "problem", "problems") + " solved",
+			Title:   "Week of " + timefmt.Date(w.Start) + ": " + Count(w.Solved) + " " + problemUnit(w.Solved) + " solved",
 			Solved:  w.Solved,
 			Height:  strconv.FormatFloat(float64(w.Solved)*100/float64(d.Scale), 'f', 1, 64) + "%",
 			Current: i == len(shown)-1,
@@ -182,7 +182,7 @@ func (p OverviewPage) Dashboard() Dashboard {
 		d.AvgMedium = Count((mediumMinutes+mediumTimed/2)/mediumTimed) + " min"
 	}
 
-	stats := NewStatsPage(today, StatsFilter{Sort: "recall"}, 1)
+	stats := NewStatsPage(today, StatsFilter{Sort: keyRecall}, 1)
 	for _, s := range stats.Difficulties {
 		if s.Attempted == 0 {
 			continue
@@ -212,7 +212,7 @@ func (p OverviewPage) Dashboard() Dashboard {
 }
 
 // weakFlags marks a topic's recall below 80% and struggle above 55%.
-func weakFlags(recall, struggle float64) (lowRecall, highStruggle bool) {
+func weakFlags(recall, struggle float64) (bool, bool) {
 	return recall < weakRecall, struggle > weakStruggle
 }
 
@@ -253,7 +253,7 @@ func chartScale(most int) int {
 // left out, being partial) with the same number of weeks before them, as a
 // note, the two totals and a full sentence. All are empty until there are
 // enough weeks, or with no solves in either window.
-func paceNote(t Trends) (note, counts, title string) {
+func paceNote(t Trends) (string, string, string) {
 	if len(t.Weeks) < 2*paceWindow+1 {
 		return "", "", ""
 	}
@@ -269,8 +269,8 @@ func paceNote(t Trends) (note, counts, title string) {
 	if before == 0 && last == 0 {
 		return "", "", ""
 	}
-	counts = Count(last) + " vs " + Count(before)
-	title = Count(last) + " solved in the last " + Count(paceWindow) + " full weeks, " + Count(before) + " in the " + Count(paceWindow) + " before"
+	counts := Count(last) + " vs " + Count(before)
+	title := Count(last) + " solved in the last " + Count(paceWindow) + " full weeks, " + Count(before) + " in the " + Count(paceWindow) + " before"
 	switch {
 	case last*10 < before*8:
 		return "pace slipping", counts, title
@@ -316,7 +316,7 @@ func ReviewMeta(item ReviewItem, now time.Time) string {
 	if item.Card.Reviews > 0 {
 		parts = append(parts, "recall "+Percent(item.Card.Retrievability(now)))
 	}
-	var topics []string
+	topics := make([]string, 0, min(3, len(item.Problem.Topics)))
 	for _, t := range item.Problem.Topics[:min(3, len(item.Problem.Topics))] {
 		topics = append(topics, item.Problem.TopicLabel(t))
 	}

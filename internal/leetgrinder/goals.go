@@ -2,6 +2,7 @@ package leetgrinder
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"time"
 )
@@ -16,12 +17,19 @@ type DailyGoal struct {
 // before daily goals existed.
 var DefaultGoal = DailyGoal{New: 2, Review: 1}
 
+// Errors DailyGoal.Validate returns; the settings page shows them.
+var (
+	errGoalRange = errors.New("daily targets must be 0 to 10")
+	errGoalEmpty = errors.New("set at least one daily target above 0")
+)
+
+// Validate checks that each target is 0 to MaxGoal and at least one is above 0.
 func (g DailyGoal) Validate() error {
 	if g.New < 0 || g.New > MaxGoal || g.Review < 0 || g.Review > MaxGoal {
-		return errors.New("daily targets must be 0 to 10")
+		return errGoalRange
 	}
 	if g.New == 0 && g.Review == 0 {
-		return errors.New("set at least one daily target above 0")
+		return errGoalEmpty
 	}
 	return nil
 }
@@ -49,18 +57,13 @@ type DayProgress struct {
 	Available int
 }
 
-func (d DayProgress) count(kind string) int {
-	n := 0
-	for _, k := range d.Kinds {
-		if k == kind {
-			n++
-		}
-	}
-	return n
-}
+// New counts the day's new problems.
+func (d DayProgress) New() int { return d.count(KindNew) }
 
-func (d DayProgress) New() int      { return d.count(KindNew) }
-func (d DayProgress) Reviews() int  { return d.count(KindReview) }
+// Reviews counts the day's goal-counting reviews.
+func (d DayProgress) Reviews() int { return d.count(KindReview) }
+
+// Practice counts the day's practice problems.
 func (d DayProgress) Practice() int { return d.count(KindPractice) }
 
 // ReviewTarget is the day's review target, capped at the reviews that
@@ -78,8 +81,10 @@ func (d DayProgress) Met() bool {
 // Target is the day's goal with the review target capped.
 func (d DayProgress) Target() DailyGoal { return DailyGoal{New: d.Goal.New, Review: d.ReviewTarget()} }
 
-// NewLeft and ReviewsLeft are what the goal still needs.
-func (d DayProgress) NewLeft() int     { return max(0, d.Goal.New-d.New()) }
+// NewLeft is how many new problems the goal still needs.
+func (d DayProgress) NewLeft() int { return max(0, d.Goal.New-d.New()) }
+
+// ReviewsLeft is how many reviews the goal still needs.
 func (d DayProgress) ReviewsLeft() int { return max(0, d.ReviewTarget()-d.Reviews()) }
 
 // Remaining is the work left to meet the goal: at least 1 until the day
@@ -95,6 +100,16 @@ func (d DayProgress) Remaining() int {
 // and practice.
 func (d DayProgress) Bonus() int {
 	return max(0, d.New()-d.Goal.New) + max(0, d.Reviews()-d.ReviewTarget()) + d.Practice()
+}
+
+func (d DayProgress) count(kind string) int {
+	n := 0
+	for _, k := range d.Kinds {
+		if k == kind {
+			n++
+		}
+	}
+	return n
 }
 
 // History classifies every attempt by local day in loc, using the frozen
@@ -129,7 +144,7 @@ func history(replays map[string]*slugReplay, state State, loc *time.Location, ex
 			// the goal, so a day with only quick reviews of a problem
 			// leaves it out.
 			if r.full[i] {
-				day(date).Kinds[slug] = classify(state, slug, r.problem, date, r.befores[i], loc)
+				day(date).Kinds[slug] = classify(state, slug, date, r.befores[i], loc)
 			}
 			after := r.final
 			if i+1 < len(r.befores) {
@@ -183,17 +198,15 @@ func flaggedBy(before Card, state State, date time.Time, loc *time.Location) boo
 // as it stood before that day.
 // A flag counts only when it was raised before date; a later
 // re-analysis moves that date, so a past day can change with it.
-func classify(state State, slug string, problem Problem, date time.Time, before Card, loc *time.Location) string {
+func classify(state State, slug string, date time.Time, before Card, loc *time.Location) string {
 	if before.Reviews == 0 {
 		return KindNew
 	}
 	if dueBy(before, state, date, loc) {
 		return KindReview
 	}
-	for _, pick := range state.Plans[date] {
-		if pick == slug {
-			return KindReview
-		}
+	if slices.Contains(state.Plans[date], slug) {
+		return KindReview
 	}
 	return KindPractice
 }

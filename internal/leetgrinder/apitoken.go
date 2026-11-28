@@ -19,6 +19,12 @@ const APITokenPrefix = "lg_"
 // apiTokenLength is the prefix plus 32 random bytes in unpadded base64url.
 var apiTokenLength = len(APITokenPrefix) + base64.RawURLEncoding.EncodedLen(32)
 
+// Errors ValidateAPITokenName returns; the settings page shows them.
+var (
+	errTokenNameLength  = errors.New("name the token in 1 to 64 characters")
+	errTokenNameControl = errors.New("token names cannot contain control characters")
+)
+
 // APIToken is a stored token's metadata. The token itself is never stored;
 // only its SHA-256 hash is.
 type APIToken struct {
@@ -29,15 +35,16 @@ type APIToken struct {
 	RevokedAt  *time.Time
 }
 
+// Revoked reports whether the token was revoked.
 func (t APIToken) Revoked() bool { return t.RevokedAt != nil }
 
 // NewAPIToken returns a fresh random token and the hash to store for it.
-func NewAPIToken() (token string, hash []byte, err error) {
+func NewAPIToken() (string, []byte, error) {
 	b := make([]byte, 32)
-	if _, err = rand.Read(b); err != nil {
+	if _, err := rand.Read(b); err != nil {
 		return "", nil, err
 	}
-	token = APITokenPrefix + base64.RawURLEncoding.EncodeToString(b)
+	token := APITokenPrefix + base64.RawURLEncoding.EncodeToString(b)
 	return token, HashAPIToken(token), nil
 }
 
@@ -61,11 +68,11 @@ func WellFormedAPIToken(token string) bool {
 func ValidateAPITokenName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 64 {
-		return "", errors.New("name the token in 1 to 64 characters")
+		return "", errTokenNameLength
 	}
 	for _, r := range name {
 		if unicode.IsControl(r) {
-			return "", errors.New("token names cannot contain control characters")
+			return "", errTokenNameControl
 		}
 	}
 	return name, nil
@@ -96,6 +103,7 @@ func (s APITokensSection) ActiveCount() int {
 	return n
 }
 
+// TokenTimeLabel formats a token's created or last-used time in loc, or "Never".
 func TokenTimeLabel(t *time.Time, loc *time.Location) string {
 	if t == nil {
 		return "Never"

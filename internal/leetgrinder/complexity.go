@@ -3,6 +3,7 @@ package leetgrinder
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -13,12 +14,14 @@ import (
 // passes NormalizeComplexity.
 var Complexities = []string{"O(1)", "O(log n)", "O(√n)", "O(n)", "O(n log n)", "O(n²)", "O(n³)", "O(2ⁿ)", "O(n!)"}
 
+// Limits on stated complexities and captured code.
 const (
 	MaxComplexityLen   = 40
 	MaxCodeBytes       = 64 << 10
 	MaxCodeLanguageLen = 32
 )
 
+// Errors NormalizeDetails returns; they are shown to the learner.
 var (
 	ErrComplexityRequired = errors.New("time and space complexity are required for solved and struggled attempts and for recalled or partial quick reviews")
 	ErrComplexityFormat   = errors.New("complexity must start with O( and end with ), in 40 characters or fewer")
@@ -68,18 +71,13 @@ func NormalizeComplexity(s string) (string, error) {
 
 // IsCanonicalComplexity reports whether s is one of Complexities.
 func IsCanonicalComplexity(s string) bool {
-	for _, c := range Complexities {
-		if s == c {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(Complexities, s)
 }
 
 // NeedsComplexity reports whether an outcome requires stated complexity:
 // solved and struggled attempts, and recalled and partial quick reviews.
 func NeedsComplexity(outcome string) bool {
-	return outcome == "solved" || outcome == "struggled" || outcome == QuickRecalled || outcome == QuickPartial
+	return outcome == outcomeSolved || outcome == outcomeStruggled || outcome == QuickRecalled || outcome == QuickPartial
 }
 
 // NormalizeDetails normalises the attempt's stated complexities in place and
@@ -88,19 +86,10 @@ func NeedsComplexity(outcome string) bool {
 // empty mode becomes ModeFull; a quick review must carry only its grade,
 // complexities, notes and, when partial, what it missed.
 func (a *Attempt) NormalizeDetails() error {
-	if a.Mode == "" {
-		a.Mode = ModeFull
+	if err := a.normalizeMode(); err != nil {
+		return err
 	}
-	if !ValidOutcome(a.Mode, a.Outcome) {
-		return ErrOutcomeInvalid
-	}
-	if !ValidMissed(a.Missed) || a.Missed != "" && a.Outcome != QuickPartial || a.SpotCheck && a.Outcome != QuickRecalled {
-		return ErrQuickFields
-	}
-	if a.Quick() && (a.Code != "" || a.CodeLanguage != "" || a.Assisted || a.WantsReview || a.Approach != "" || a.Correctness != (Correctness{})) {
-		return ErrQuickFields
-	}
-	if err := a.Correctness.Validate(); err != nil {
+	if err := a.Validate(); err != nil {
 		return err
 	}
 	var err error
@@ -113,6 +102,36 @@ func (a *Attempt) NormalizeDetails() error {
 	if NeedsComplexity(a.Outcome) && (a.TimeComplexity == "" || a.SpaceComplexity == "") {
 		return ErrComplexityRequired
 	}
+	if err = a.checkCode(); err != nil {
+		return err
+	}
+	if !ValidApproach(a.Approach) {
+		return ErrApproachInvalid
+	}
+	return nil
+}
+
+// normalizeMode defaults an empty mode to ModeFull and checks the outcome and
+// the fields that depend on the mode.
+func (a *Attempt) normalizeMode() error {
+	if a.Mode == "" {
+		a.Mode = ModeFull
+	}
+	if !ValidOutcome(a.Mode, a.Outcome) {
+		return ErrOutcomeInvalid
+	}
+	if !ValidMissed(a.Missed) || a.Missed != "" && a.Outcome != QuickPartial || a.SpotCheck && a.Outcome != QuickRecalled {
+		return ErrQuickFields
+	}
+	if a.Quick() && (a.Code != "" || a.CodeLanguage != "" || a.Assisted || a.WantsReview || a.Approach != "" || a.Correctness != (Correctness{})) {
+		return ErrQuickFields
+	}
+	return nil
+}
+
+// checkCode checks the captured code's size and encoding and that it and its
+// language are both set or both empty.
+func (a *Attempt) checkCode() error {
 	if len(a.Code) > MaxCodeBytes {
 		return ErrCodeTooLarge
 	}
@@ -121,9 +140,6 @@ func (a *Attempt) NormalizeDetails() error {
 	}
 	if a.Code == "" && a.CodeLanguage != "" || a.Code != "" && !codeLanguage.MatchString(a.CodeLanguage) {
 		return ErrCodeInvalid
-	}
-	if !ValidApproach(a.Approach) {
-		return ErrApproachInvalid
 	}
 	return nil
 }

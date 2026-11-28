@@ -64,6 +64,8 @@ type AnalysisResult struct {
 
 // MaxOptimalNote caps a model-estimated optimal note, in characters.
 const MaxOptimalNote = 300
+
+// MaxCorrectnessFeedback caps the model's correctness feedback, in characters.
 const MaxCorrectnessFeedback = 6000
 
 // MaxCodeFeedback caps the model's code review, in characters.
@@ -71,7 +73,7 @@ const MaxCodeFeedback = 3000
 
 // Analysable reports whether an attempt can be analysed: it has code and at
 // least one stated complexity.
-func (a Attempt) Analysable() bool {
+func (a *Attempt) Analysable() bool {
 	return a.Code != "" && (a.TimeComplexity != "" || a.SpaceComplexity != "")
 }
 
@@ -100,8 +102,8 @@ func (s State) StatedWrong(attemptID string) bool {
 }
 
 // CleanAnalysisText keeps printable text and newlines, turns other control
-// characters into spaces, trims the result, and caps it at max characters.
-func CleanAnalysisText(s string, max int) string {
+// characters into spaces, trims the result, and caps it at limit characters.
+func CleanAnalysisText(s string, limit int) string {
 	if !utf8.ValidString(s) {
 		s = strings.ToValidUTF8(s, "�")
 	}
@@ -115,11 +117,11 @@ func CleanAnalysisText(s string, max int) string {
 		return r
 	}, s)
 	s = strings.TrimSpace(s)
-	if utf8.RuneCountInString(s) <= max {
+	if utf8.RuneCountInString(s) <= limit {
 		return s
 	}
 	r := []rune(s)
-	return strings.TrimSpace(string(r[:max-1])) + "…"
+	return strings.TrimSpace(string(r[:limit-1])) + "…"
 }
 
 // AnalysisQueue counts analysable attempts by state. Queued includes

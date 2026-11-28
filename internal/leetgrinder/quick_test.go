@@ -9,7 +9,8 @@ import (
 // quickState is two-sum struggled 20 days before now, then whatever extra
 // attempts follow.
 func quickState(now time.Time, extra ...Attempt) State {
-	attempts := []Attempt{{ID: "full", ProblemSlug: "two-sum", Outcome: "struggled", Minutes: 30, TimeComplexity: "O(n)", SpaceComplexity: "O(n)", CreatedAt: now.AddDate(0, 0, -20), Mode: ModeFull}}
+	attempts := make([]Attempt, 0, 1+len(extra))
+	attempts = append(attempts, Attempt{ID: "full", ProblemSlug: "two-sum", Outcome: "struggled", Minutes: 30, TimeComplexity: "O(n)", SpaceComplexity: "O(n)", CreatedAt: now.AddDate(0, 0, -20), Mode: ModeFull})
 	attempts = append(attempts, extra...)
 	// State keeps attempts newest first.
 	for i, j := 0, len(attempts)-1; i < j; i, j = i+1, j-1 {
@@ -142,7 +143,7 @@ func TestSpotChecksRaiseRateUntilThreePass(t *testing.T) {
 	// Each spot check is a recalled quick review of its own problem,
 	// resolved by the next full attempt.
 	build := func(passes ...bool) State {
-		var attempts []Attempt
+		attempts := make([]Attempt, 0, 2*len(passes))
 		for i, pass := range passes {
 			slug := "p" + string(rune('a'+i))
 			at := base.AddDate(0, 0, 2*i)

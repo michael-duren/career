@@ -15,6 +15,7 @@ const testKey = "sk-ant-test-secret-key-0123456789"
 // and answers with the configured reply.
 type fakeAPI struct {
 	*httptest.Server
+
 	mu       sync.Mutex
 	requests []fakeRequest
 	status   int
@@ -32,7 +33,18 @@ type fakeRequest struct {
 	Body   map[string]any
 }
 
+// mustJSON marshals v, failing the test on error.
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 func newFakeAPI(t *testing.T) *fakeAPI {
+	t.Helper()
 	f := &fakeAPI{status: 200, stop: "end_turn", text: `{"actualTime":"O(n)","actualSpace":"O(n)","timeMatches":true,"spaceMatches":false,"optimal":true,"correctnessFeedback":"Claim: Check the code.","codeFeedback":"Clear names.","explanation":"One pass with a hash map."}`}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)

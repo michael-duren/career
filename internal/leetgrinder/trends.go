@@ -55,7 +55,7 @@ func (w TrendWeek) Accuracy() (float64, bool) {
 }
 
 // TrendDifficulties are the difficulties average minutes are shown for.
-var TrendDifficulties = []string{"Easy", "Medium", "Hard"}
+var TrendDifficulties = []string{difficultyEasy, difficultyMedium, difficultyHard}
 
 // Trends are weekly series over the last weeks, oldest first, ending with
 // the week that holds today. Weeks before the week of the first attempt are
@@ -97,48 +97,62 @@ func WeeklyTrends(today Today, weeks int) Trends {
 		}
 		w := &t.Weeks[i]
 		if a.Quick() {
-			w.QuickReviews++
-			check := CheckQuick(state.Problem(a.ProblemSlug), a.TimeComplexity, a.SpaceComplexity)
-			for _, c := range []ComplexityCheck{check.Time, check.Space} {
-				if c.Known() {
-					w.Checked++
-					if c.Matches() {
-						w.Matched++
-					}
-				}
-			}
+			countQuickReview(w, state, a)
 			continue
 		}
-		if a.Outcome == "solved" {
-			w.Solves++
-			if !a.Assisted {
-				w.Independent++
-			}
+		if a.Outcome == outcomeSolved {
 			if solved[w.Start] == nil {
 				solved[w.Start] = map[string]bool{}
 			}
 			solved[w.Start][a.ProblemSlug] = true
 		}
-		if d := state.Problem(a.ProblemSlug).Difficulty; d != "" {
-			w.Minutes[d] += a.Minutes
-			w.Timed[d]++
-		}
-		if an, ok := state.Analyses[a.ID]; ok && an.Done() {
-			for _, m := range []*bool{an.TimeMatches, an.SpaceMatches} {
-				if m != nil {
-					w.Checked++
-					if *m {
-						w.Matched++
-					}
-				}
-			}
-		}
+		countFullAttempt(w, state, a)
 	}
 	for i := range t.Weeks {
 		t.Weeks[i].Solved = len(solved[t.Weeks[i].Start])
 		t.MaxSolved = max(t.MaxSolved, t.Weeks[i].Solved)
 	}
 	return t
+}
+
+// countQuickReview counts quick review a in week w, with its complexity
+// checks against a known optimum.
+func countQuickReview(w *TrendWeek, state State, a Attempt) {
+	w.QuickReviews++
+	check := CheckQuick(state.Problem(a.ProblemSlug), a.TimeComplexity, a.SpaceComplexity)
+	for _, c := range []ComplexityCheck{check.Time, check.Space} {
+		if c.Known() {
+			w.Checked++
+			if c.Matches() {
+				w.Matched++
+			}
+		}
+	}
+}
+
+// countFullAttempt counts full attempt a in week w: its solve, its minutes by
+// difficulty, and its analysis's complexity verdicts.
+func countFullAttempt(w *TrendWeek, state State, a Attempt) {
+	if a.Outcome == outcomeSolved {
+		w.Solves++
+		if !a.Assisted {
+			w.Independent++
+		}
+	}
+	if d := state.Problem(a.ProblemSlug).Difficulty; d != "" {
+		w.Minutes[d] += a.Minutes
+		w.Timed[d]++
+	}
+	if an, ok := state.Analyses[a.ID]; ok && an.Done() {
+		for _, m := range []*bool{an.TimeMatches, an.SpaceMatches} {
+			if m != nil {
+				w.Checked++
+				if *m {
+					w.Matched++
+				}
+			}
+		}
+	}
 }
 
 // BarWidth is a bar's width out of 100 for value v of most, at least 1 for

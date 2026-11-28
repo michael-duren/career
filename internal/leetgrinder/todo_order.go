@@ -98,7 +98,7 @@ func MoveTodos(setID string, items []TodoItem, moves []TodoMove) ([]string, erro
 	for _, m := range moves {
 		i := slices.Index(order, m.ID)
 		order = slices.Delete(order, i, i+1)
-		at := 0
+		var at int
 		switch {
 		case m.BeforeID != "":
 			at = slices.Index(order, m.BeforeID)
@@ -168,13 +168,13 @@ func (k TodoSortKey) rank(v any, ok bool) int {
 // problem metadata. A missing or empty field reports false.
 func (i TodoItem) Field(name string) (any, bool) {
 	switch name {
-	case "title":
+	case keyTitle:
 		return i.Problem.Title, i.Problem.Title != ""
-	case "number":
+	case keyNumber:
 		return float64(i.Problem.Number), i.Problem.Number != 0
-	case "difficulty":
+	case keyDifficulty:
 		return i.Problem.Difficulty, i.Problem.Difficulty != ""
-	case "done":
+	case keyDone:
 		return i.Done(), true
 	case "slug":
 		return i.Problem.Slug, true
@@ -191,7 +191,7 @@ func (i TodoItem) Field(name string) (any, bool) {
 // TodoSortFieldValid reports whether Field knows the name.
 func TodoSortFieldValid(name string) bool {
 	switch name {
-	case "title", "number", "difficulty", "done", "slug":
+	case keyTitle, keyNumber, keyDifficulty, keyDone, "slug":
 		return true
 	}
 	key, ok := strings.CutPrefix(name, "metadata.")
@@ -204,13 +204,16 @@ func compareTodoValues(a, b any) int {
 	if c := cmp.Compare(todoValueKind(a), todoValueKind(b)); c != 0 {
 		return c
 	}
+	// Equal kinds mean b has a's type, so the assertions on b cannot fail.
 	switch av := a.(type) {
 	case float64:
-		return cmp.Compare(av, b.(float64))
+		bv, _ := b.(float64)
+		return cmp.Compare(av, bv)
 	case string:
-		return cmp.Compare(strings.ToLower(av), strings.ToLower(b.(string)))
+		bv, _ := b.(string)
+		return cmp.Compare(strings.ToLower(av), strings.ToLower(bv))
 	case bool:
-		if av == b.(bool) {
+		if bv, _ := b.(bool); av == bv {
 			return 0
 		} else if av {
 			return -1

@@ -141,7 +141,7 @@ func TestDashboardRatesAndWeakestTopics(t *testing.T) {
 	settings := DefaultSettings()
 	settings.Timezone = "UTC"
 	problems := map[string]Problem{}
-	var attempts []Attempt
+	attempts := make([]Attempt, 0, 7)
 	// Four problems in "graph" and three in "tree"; graph struggles more.
 	for i, slug := range []string{"g1", "g2", "g3", "g4"} {
 		problems[slug] = Problem{Slug: slug, Title: slug, Difficulty: "Medium", Topics: []string{"graph"}}
@@ -164,6 +164,13 @@ func TestDashboardRatesAndWeakestTopics(t *testing.T) {
 	if len(d.BuildProblems) != 2 || !strings.HasPrefix(d.BuildProblems[0], "g") || !strings.HasPrefix(d.BuildProblems[1], "t") || d.BuildTitle != "Weakest topics · Oct 20" {
 		t.Errorf("build set %q %v", d.BuildTitle, d.BuildProblems)
 	}
+	checkDashboardMix(t, d)
+}
+
+// checkDashboardMix checks TestDashboardRatesAndWeakestTopics's difficulty
+// mix and weekly chart.
+func checkDashboardMix(t *testing.T, d Dashboard) {
+	t.Helper()
 	if len(d.Difficulties) != 2 || d.Difficulties[0].Label != "3/3 · 100%" || d.Difficulties[1].Label != "0/4 · 0%" {
 		t.Errorf("difficulties %+v", d.Difficulties)
 	}
@@ -259,7 +266,7 @@ func TestDashboardWeakestTopicsOrderAndPicks(t *testing.T) {
 	page := OverviewPage{Today: NewToday(dashboardSettings(), State{Problems: problems, Attempts: attempts}, now)}
 	d := page.Dashboard()
 
-	var keys []string
+	keys := make([]string, 0, len(d.Topics))
 	for i, topic := range d.Topics {
 		keys = append(keys, topic.Key)
 		if i > 0 && topic.Recall < d.Topics[i-1].Recall {
@@ -297,7 +304,7 @@ func TestDashboardWeakestTopicsOrderAndPicks(t *testing.T) {
 func TestDashboardTopicCaps(t *testing.T) {
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 	problems := map[string]Problem{}
-	var attempts []Attempt
+	attempts := make([]Attempt, 0, 36)
 	for i := range 12 {
 		topic := fmt.Sprintf("topic-%02d", i)
 		for j := range 3 {

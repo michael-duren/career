@@ -50,41 +50,14 @@ func TestWeeklyTrends(t *testing.T) {
 	}
 	trends := WeeklyTrends(NewToday(settings, state, now), 12)
 	// Weeks start with the first attempt's week, not 12 weeks back.
-	var starts []string
+	starts := make([]string, 0, len(trends.Weeks))
 	for _, w := range trends.Weeks {
 		starts = append(starts, w.Start.Format(time.DateOnly))
 	}
 	if want := "2026-09-21 2026-09-28 2026-10-05 2026-10-12"; strings.Join(starts, " ") != want {
 		t.Fatalf("weeks %v, want %s", starts, want)
 	}
-	this, last, first := trends.Weeks[3], trends.Weeks[2], trends.Weeks[0]
-	if this.Solved != 1 || this.Solves != 2 || this.Independent != 1 || last.Solved != 1 || first.Solved != 0 || trends.Weeks[1].Solved != 2 || trends.MaxSolved != 2 || trends.Limit != 12 {
-		t.Fatalf("solves: this %+v last %+v first %+v max %d", this, last, first, trends.MaxSolved)
-	}
-	if rate, ok := this.IndependentRate(); !ok || rate != 0.5 {
-		t.Fatalf("independent rate %v %v", rate, ok)
-	}
-	if _, ok := first.IndependentRate(); ok {
-		t.Fatal("rate for a week without solves")
-	}
-	if m, ok := this.AverageMinutes("Easy"); !ok || m != 16 {
-		t.Fatalf("easy average %d %v", m, ok)
-	}
-	if m, ok := this.AverageMinutes("Hard"); !ok || m != 60 {
-		t.Fatalf("hard average %d %v", m, ok)
-	}
-	if _, ok := this.AverageMinutes("Medium"); ok {
-		t.Fatal("medium average without medium attempts")
-	}
-	if m, ok := first.AverageMinutes("Medium"); !ok || m != 30 {
-		t.Fatalf("first week medium %d %v", m, ok)
-	}
-	if acc, ok := this.Accuracy(); !ok || acc != 0.5 || this.Checked != 2 {
-		t.Fatalf("accuracy %v %v checked %d", acc, ok, this.Checked)
-	}
-	if acc, ok := last.Accuracy(); !ok || acc != 1 {
-		t.Fatalf("last week accuracy %v %v", acc, ok)
-	}
+	checkTrendWeeks(t, trends)
 	// An account older than the window shows exactly the window.
 	old := state
 	old.Attempts = append(append([]Attempt{}, attempts...), Attempt{ID: "a0", ProblemSlug: "lru-cache", Outcome: "unfinished", Minutes: 5, CreatedAt: at(2025, 1, 6, 9)})
@@ -100,6 +73,46 @@ func TestWeeklyTrends(t *testing.T) {
 	}
 	if got := WeeklyTrends(NewToday(settings, State{}, now), 12); len(got.Weeks) != 0 {
 		t.Fatalf("no attempts: %d weeks", len(got.Weeks))
+	}
+}
+
+// checkTrendWeeks checks the solves, rates, averages and accuracy of
+// TestWeeklyTrends's weeks.
+func checkTrendWeeks(t *testing.T, trends Trends) {
+	t.Helper()
+	this, last, first := trends.Weeks[3], trends.Weeks[2], trends.Weeks[0]
+	if this.Solved != 1 || this.Solves != 2 || this.Independent != 1 || last.Solved != 1 || first.Solved != 0 || trends.Weeks[1].Solved != 2 || trends.MaxSolved != 2 || trends.Limit != 12 {
+		t.Fatalf("solves: this %+v last %+v first %+v max %d", this, last, first, trends.MaxSolved)
+	}
+	if rate, ok := this.IndependentRate(); !ok || rate != 0.5 {
+		t.Fatalf("independent rate %v %v", rate, ok)
+	}
+	if _, ok := first.IndependentRate(); ok {
+		t.Fatal("rate for a week without solves")
+	}
+	checkTrendMinutes(t, this, first)
+	if acc, ok := this.Accuracy(); !ok || acc != 0.5 || this.Checked != 2 {
+		t.Fatalf("accuracy %v %v checked %d", acc, ok, this.Checked)
+	}
+	if acc, ok := last.Accuracy(); !ok || acc != 1 {
+		t.Fatalf("last week accuracy %v %v", acc, ok)
+	}
+}
+
+// checkTrendMinutes checks TestWeeklyTrends's average minutes by difficulty.
+func checkTrendMinutes(t *testing.T, this, first TrendWeek) {
+	t.Helper()
+	if m, ok := this.AverageMinutes("Easy"); !ok || m != 16 {
+		t.Fatalf("easy average %d %v", m, ok)
+	}
+	if m, ok := this.AverageMinutes("Hard"); !ok || m != 60 {
+		t.Fatalf("hard average %d %v", m, ok)
+	}
+	if _, ok := this.AverageMinutes("Medium"); ok {
+		t.Fatal("medium average without medium attempts")
+	}
+	if m, ok := first.AverageMinutes("Medium"); !ok || m != 30 {
+		t.Fatalf("first week medium %d %v", m, ok)
 	}
 }
 
@@ -165,7 +178,7 @@ func TestUpcomingReviews(t *testing.T) {
 		Reviews: []ReviewItem{{Slot: 1, Problem: Problem{Slug: "pick"}}, {Slot: 2, Problem: Problem{Slug: "pick-done"}, Done: true}},
 	}
 	slugs := func(cards []Card) string {
-		var out []string
+		out := make([]string, 0, len(cards))
 		for _, c := range cards {
 			out = append(out, c.Problem.Slug)
 		}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 	"github.com/michael-duren/career-strategy/internal/modules"
@@ -32,6 +33,7 @@ type sent struct {
 // ntfyServer records requests and answers with status.
 type ntfyServer struct {
 	*httptest.Server
+
 	mu       sync.Mutex
 	requests []sent
 	status   int
@@ -40,6 +42,7 @@ type ntfyServer struct {
 }
 
 func newNtfyServer(t *testing.T) *ntfyServer {
+	t.Helper()
 	n := &ntfyServer{status: 200}
 	n.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -85,7 +88,11 @@ func testStore(t *testing.T) *database.Store {
 	if _, err = base.DB.Exec("CREATE SCHEMA " + schema); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { base.DB.Exec("DROP SCHEMA " + schema + " CASCADE") })
+	t.Cleanup(func() {
+		if _, dropErr := base.DB.Exec("DROP SCHEMA " + schema + " CASCADE"); dropErr != nil {
+			t.Error(dropErr)
+		}
+	})
 	sep := "?"
 	if strings.Contains(dsn, "?") {
 		sep = "&"
@@ -142,6 +149,7 @@ func (f *fixture) configure(t *testing.T, change func(*leetgrinder.Settings)) {
 }
 
 func newFixture(t *testing.T) *fixture {
+	t.Helper()
 	f := &fixture{db: testStore(t), ntfy: newNtfyServer(t)}
 	f.worker = f.newWorker()
 	box, _ := leetgrinder.NewSecretBox(testKey)
@@ -200,6 +208,7 @@ func titles(requests []sent) map[string]sent {
 // quiet turns off the morning plan, which otherwise sends whenever its time
 // has passed, and sets the daily goal.
 func (f *fixture) quiet(t *testing.T, goal leetgrinder.DailyGoal) {
+	t.Helper()
 	f.configure(t, func(s *leetgrinder.Settings) {
 		s.Goal = goal
 		s.Notifications = map[string]leetgrinder.NotificationPref{leetgrinder.NotifyMorningPlan: {Enabled: false, Time: "08:00", Priority: "default"}}
@@ -220,14 +229,44 @@ func TestWorkerSendsEachKindOnceAtItsTime(t *testing.T) {
 		}
 	})
 
-	if got := f.step(t, at(10, "07:59")); len(got) != 0 {
-		t.Fatalf("sent before 08:00: %v", got)
+	if early := f.step(t, at(10, "07:59")); len(early) != 0 {
+		t.Fatalf("sent before 08:00: %v", early)
 	}
 	got := f.step(t, at(10, "08:00"))
 	if len(got) != 1 || got[0].Header.Get("Title") != "Leetgrinder: today's plan" {
 		t.Fatalf("morning: %+v", got)
 	}
-	morning := got[0]
+	checkMorningPlan(t, got[0])
+	if early := f.step(t, at(10, "17:59")); len(early) != 0 {
+		t.Fatalf("sent early: %v", early)
+	}
+	checkSixPMSends(t, f)
+
+	// A restarted worker reads the log and sends nothing twice.
+	f.worker = f.newWorker()
+	if again := f.step(t, at(10, "20:59")); len(again) != 0 {
+		t.Fatalf("resent after restart: %v", again)
+	}
+	got = f.step(t, at(10, "21:00"))
+	if len(got) != 1 || got[0].Header.Get("Priority") != "high" || got[0].Header.Get("Title") != "Leetgrinder: today's goal is still open" {
+		t.Fatalf("streak at risk: %+v", got)
+	}
+	if again := f.step(t, at(10, "23:59")); len(again) != 0 {
+		t.Fatalf("resent: %v", again)
+	}
+	e := f.logEntry(t, leetgrinder.NotifyGoalIncomplete, at(10, "18:00"))
+	if e.Status != leetgrinder.NotifySent || e.Attempts != 1 || !strings.Contains(e.Detail, "Left: ") {
+		t.Fatalf("log: %+v", e)
+	}
+	// The next local day starts fresh.
+	if next := f.step(t, at(11, "08:00")); len(next) != 1 {
+		t.Fatalf("next day morning: %v", next)
+	}
+}
+
+// checkMorningPlan checks the headers and body of the 08:00 morning plan.
+func checkMorningPlan(t *testing.T, morning sent) {
+	t.Helper()
 	if morning.Path != "/grind" || morning.Header.Get("Priority") != "low" || morning.Header.Get("Tags") != "sunrise" ||
 		morning.Header.Get("Click") != "https://app.example/leetgrinder" || morning.Header.Get("Authorization") != "Bearer "+testToken {
 		t.Fatalf("morning headers: %v %v", morning.Path, morning.Header)
@@ -237,10 +276,11 @@ func TestWorkerSendsEachKindOnceAtItsTime(t *testing.T) {
 			t.Fatalf("morning body lacks %q: %q", want, morning.Body)
 		}
 	}
-	if got := f.step(t, at(10, "17:59")); len(got) != 0 {
-		t.Fatalf("sent early: %v", got)
-	}
+}
 
+// checkSixPMSends checks that the goal and backlog reminders both send at 18:00.
+func checkSixPMSends(t *testing.T, f *fixture) {
+	t.Helper()
 	byTitle := titles(f.step(t, at(10, "18:00")))
 	incomplete, ok := byTitle["Leetgrinder: goal not met yet"]
 	if !ok || len(byTitle) != 2 {
@@ -252,27 +292,6 @@ func TestWorkerSendsEachKindOnceAtItsTime(t *testing.T) {
 	backlog, ok := byTitle["Leetgrinder: 5 reviews waiting"]
 	if !ok || backlog.Header.Get("Click") != "https://app.example/leetgrinder/reviews" {
 		t.Fatalf("backlog: %v", byTitle)
-	}
-
-	// A restarted worker reads the log and sends nothing twice.
-	f.worker = f.newWorker()
-	if got := f.step(t, at(10, "20:59")); len(got) != 0 {
-		t.Fatalf("resent after restart: %v", got)
-	}
-	got = f.step(t, at(10, "21:00"))
-	if len(got) != 1 || got[0].Header.Get("Priority") != "high" || got[0].Header.Get("Title") != "Leetgrinder: today's goal is still open" {
-		t.Fatalf("streak at risk: %+v", got)
-	}
-	if got := f.step(t, at(10, "23:59")); len(got) != 0 {
-		t.Fatalf("resent: %v", got)
-	}
-	e := f.logEntry(t, leetgrinder.NotifyGoalIncomplete, at(10, "18:00"))
-	if e.Status != leetgrinder.NotifySent || e.Attempts != 1 || !strings.Contains(e.Detail, "Left: ") {
-		t.Fatalf("log: %+v", e)
-	}
-	// The next local day starts fresh.
-	if got := f.step(t, at(11, "08:00")); len(got) != 1 {
-		t.Fatalf("next day morning: %v", got)
 	}
 }
 
@@ -298,7 +317,7 @@ func TestWorkerRetriesFailuresUpToTheCap(t *testing.T) {
 	f.quiet(t, leetgrinder.DefaultGoal)
 	f.ntfy.respond(500, true)
 	sends := 0
-	for minute := 0; minute <= 40; minute++ {
+	for minute := range 41 {
 		sends += len(f.step(t, at(10, "18:00").Add(time.Duration(minute)*time.Minute)))
 	}
 	if sends != leetgrinder.NotifyMaxAttempts {

@@ -25,13 +25,6 @@ type Worker struct {
 	Now  func() time.Time
 }
 
-func (w *Worker) now() time.Time {
-	if w.Now != nil {
-		return w.Now()
-	}
-	return time.Now()
-}
-
 // Run ticks every minute until ctx ends.
 func (w *Worker) Run(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
@@ -89,48 +82,60 @@ func (w *Worker) Step(ctx context.Context) error {
 			continue
 		}
 		if now.Sub(at) > kind.Window {
-			detail := "Too late to send (past its window)"
-			if entry.Detail != "" {
-				detail = "Too late to send (last error: " + Truncate(entry.Detail, 160) + ")"
-			}
-			if err = w.Store.SkipLeetgrinderNotification(ctx, kind.Key, date, detail, now); err != nil {
+			if err = w.skipLate(ctx, kind.Key, date, entry, now); err != nil {
 				errs = append(errs, err)
 			}
 			continue
 		}
 		if today == nil {
-			t, err := w.Store.LeetgrinderToday(ctx, now)
-			if err != nil {
-				return errors.Join(append(errs, err)...)
+			t, todayErr := w.Store.LeetgrinderToday(ctx, now)
+			if todayErr != nil {
+				return errors.Join(append(errs, todayErr)...)
 			}
 			today = &t
 		}
-		msg, due := Compose(kind.Key, pref, *today, w.Origin)
-		if !due {
-			if err = w.Store.SkipLeetgrinderNotification(ctx, kind.Key, date, "Nothing to report", now); err != nil {
-				errs = append(errs, err)
-			}
-			continue
-		}
-		if _, claimed, err := w.Store.ClaimLeetgrinderNotification(ctx, kind.Key, date, now); err != nil || !claimed {
-			if err != nil {
-				errs = append(errs, err)
-			}
-			continue
-		}
-		status, detail := leetgrinder.NotifySent, Truncate(msg.Body, 240)
-		if err = Send(ctx, w.HTTP, settings, w.SecretKey, msg); err != nil {
-			status, detail = leetgrinder.NotifyFailed, err.Error()
-		}
-		// The send already happened, so record it even if ctx was cancelled.
-		finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		err = w.Store.FinishLeetgrinderNotification(finish, kind.Key, date, status, detail, w.now())
-		cancel()
-		if err != nil {
+		if err = w.send(ctx, settings, kind.Key, pref, *today, date, now); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// skipLate logs kind's notification for date as skipped because it is past
+// its window, with the last error when an earlier try failed.
+func (w *Worker) skipLate(ctx context.Context, kind string, date time.Time, entry leetgrinder.NotificationLogEntry, now time.Time) error {
+	detail := "Too late to send (past its window)"
+	if entry.Detail != "" {
+		detail = "Too late to send (last error: " + Truncate(entry.Detail, 160) + ")"
+	}
+	return w.Store.SkipLeetgrinderNotification(ctx, kind, date, detail, now)
+}
+
+// send composes kind's notification for date and sends it once claimed, or
+// logs it as skipped when there is nothing to report.
+func (w *Worker) send(ctx context.Context, settings leetgrinder.Settings, kind string, pref leetgrinder.NotificationPref, today leetgrinder.Today, date, now time.Time) error {
+	msg, due := Compose(kind, pref, today, w.Origin)
+	if !due {
+		return w.Store.SkipLeetgrinderNotification(ctx, kind, date, "Nothing to report", now)
+	}
+	if _, claimed, err := w.Store.ClaimLeetgrinderNotification(ctx, kind, date, now); err != nil || !claimed {
+		return err
+	}
+	status, detail := leetgrinder.NotifySent, Truncate(msg.Body, 240)
+	if err := Send(ctx, w.HTTP, settings, w.SecretKey, msg); err != nil {
+		status, detail = leetgrinder.NotifyFailed, err.Error()
+	}
+	// The send already happened, so record it even if ctx was cancelled.
+	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return w.Store.FinishLeetgrinderNotification(finish, kind, date, status, detail, w.now())
+}
+
+func (w *Worker) now() time.Time {
+	if w.Now != nil {
+		return w.Now()
+	}
+	return time.Now()
 }
 
 // retryable reports whether an existing row may be claimed again.

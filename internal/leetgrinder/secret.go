@@ -10,6 +10,12 @@ import (
 // ErrNoSecretKey means LEETGRINDER_SECRET_KEY is unset in production.
 var ErrNoSecretKey = errors.New("LEETGRINDER_SECRET_KEY is not configured")
 
+// Errors for a malformed key or ciphertext.
+var (
+	errSecretKeyLength = errors.New("leetgrinder secret key must be 32 bytes")
+	errCiphertextShort = errors.New("ciphertext is too short")
+)
+
 // SecretBox encrypts small secrets, such as the ntfy token, with AES-256-GCM.
 // Ciphertexts are nonce-prefixed.
 type SecretBox struct{ aead cipher.AEAD }
@@ -20,7 +26,7 @@ func NewSecretBox(key []byte) (*SecretBox, error) {
 		return nil, ErrNoSecretKey
 	}
 	if len(key) != 32 {
-		return nil, errors.New("leetgrinder secret key must be 32 bytes")
+		return nil, errSecretKeyLength
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -33,6 +39,7 @@ func NewSecretBox(key []byte) (*SecretBox, error) {
 	return &SecretBox{aead: aead}, nil
 }
 
+// Seal encrypts plaintext under a fresh random nonce.
 func (b *SecretBox) Seal(plaintext []byte) ([]byte, error) {
 	nonce := make([]byte, b.aead.NonceSize(), b.aead.NonceSize()+len(plaintext)+b.aead.Overhead())
 	if _, err := rand.Read(nonce); err != nil {
@@ -41,10 +48,11 @@ func (b *SecretBox) Seal(plaintext []byte) ([]byte, error) {
 	return b.aead.Seal(nonce, nonce, plaintext, nil), nil
 }
 
+// Open decrypts a ciphertext made by Seal.
 func (b *SecretBox) Open(ciphertext []byte) ([]byte, error) {
 	n := b.aead.NonceSize()
 	if len(ciphertext) < n+b.aead.Overhead() {
-		return nil, errors.New("ciphertext is too short")
+		return nil, errCiphertextShort
 	}
 	return b.aead.Open(nil, ciphertext[:n], ciphertext[n:], nil)
 }

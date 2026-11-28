@@ -2,13 +2,14 @@ package analysis
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
@@ -28,7 +29,11 @@ func testStore(t *testing.T) *database.Store {
 	if _, err = base.DB.Exec("CREATE SCHEMA " + schema); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { base.DB.Exec("DROP SCHEMA " + schema + " CASCADE") })
+	t.Cleanup(func() {
+		if _, dropErr := base.DB.Exec("DROP SCHEMA " + schema + " CASCADE"); dropErr != nil {
+			t.Error(dropErr)
+		}
+	})
 	sep := "?"
 	if strings.Contains(dsn, "?") {
 		sep = "&"
@@ -90,12 +95,11 @@ func step(t *testing.T, w *Worker) {
 
 func TestWorkerQueueAndInvalidation(t *testing.T) {
 	db := testStore(t)
-	ctx := context.Background()
 	api := newFakeAPI(t)
 	c := newClock()
 	w := c.worker(db, api)
 
-	withCode := saveAttempt(t, db, leetgrinder.Attempt{ProblemSlug: "two-sum", TimeComplexity: "O(n)", SpaceComplexity: "O(1)", Code: "def f(): pass", CodeLanguage: "python3", Source: "extension", Correctness: leetgrinder.Correctness{Claim: "Find the target pair."}})
+	withCode := saveAttempt(t, db, leetgrinder.Attempt{ProblemSlug: "two-sum", TimeComplexity: "O(n)", SpaceComplexity: "O(1)", Code: "def f(): pass", CodeLanguage: "python3", Source: "extension", Claim: "Find the target pair."})
 	saveAttempt(t, db, leetgrinder.Attempt{ProblemSlug: "two-sum", TimeComplexity: "O(n)", SpaceComplexity: "O(1)"})                                    // no code
 	saveAttempt(t, db, leetgrinder.Attempt{ProblemSlug: "two-sum", Outcome: "unfinished", Code: "x = 1", CodeLanguage: "python3", Source: "extension"}) // no complexity
 	step(t, w)
@@ -103,20 +107,34 @@ func TestWorkerQueueAndInvalidation(t *testing.T) {
 	if len(reqs) != 1 {
 		t.Fatalf("%d requests, want only the attempt with code and complexity", len(reqs))
 	}
-	payload, _ := json.Marshal(reqs[0].Body["messages"])
+	payload := mustJSON(t, reqs[0].Body["messages"])
 	if !strings.Contains(string(payload), "Claim: Find the target pair.") {
 		t.Fatalf("worker omitted reasoning: %s", payload)
 	}
-	got, ok := analysisOf(t, db, withCode.ID)
-	if !ok || !got.Done() || got.ActualTime != "O(n)" || got.ActualSpace != "O(n)" || got.TimeMatches == nil || !*got.TimeMatches || got.SpaceMatches == nil || *got.SpaceMatches || got.Optimal == nil || !*got.Optimal || got.Model != "claude-sonnet-5" || got.Tries != 1 || !got.StatedWrong() || !strings.Contains(got.CorrectnessFeedback, "Claim:") {
-		t.Fatalf("analysis %+v", got)
-	}
+	checkFirstAnalysis(t, db, withCode.ID)
 	// Done analyses are not requested again.
 	step(t, w)
 	if n := len(api.take()); n != 0 {
 		t.Fatalf("re-requested a done analysis: %d", n)
 	}
+	checkCorrectionRequeues(t, db, w, api, withCode)
+	checkReanalyseAndDelete(t, db, w, api, c, withCode)
+}
 
+// checkFirstAnalysis checks the analysis of the fake's default answer.
+func checkFirstAnalysis(t *testing.T, db *database.Store, id string) {
+	t.Helper()
+	got, ok := analysisOf(t, db, id)
+	if !ok || !got.Done() || got.ActualTime != "O(n)" || got.ActualSpace != "O(n)" || got.TimeMatches == nil || !*got.TimeMatches || got.SpaceMatches == nil || *got.SpaceMatches || got.Optimal == nil || !*got.Optimal || got.Model != "claude-sonnet-5" || got.Tries != 1 || !got.StatedWrong() || !strings.Contains(got.CorrectnessFeedback, "Claim:") {
+		t.Fatalf("analysis %+v", got)
+	}
+}
+
+// checkCorrectionRequeues checks that a corrected complexity or changed code
+// queues the attempt's analysis again.
+func checkCorrectionRequeues(t *testing.T, db *database.Store, w *Worker, api *fakeAPI, withCode leetgrinder.Attempt) {
+	t.Helper()
+	ctx := context.Background()
 	// Correcting a stated complexity changes the inputs and queues it again.
 	correction := withCode
 	correction.SpaceComplexity = "O(n)"
@@ -124,15 +142,15 @@ func TestWorkerQueueAndInvalidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ = analysisOf(t, db, withCode.ID); got.Current || got.Done() || got.StatedWrong() {
+	if got, _ := analysisOf(t, db, withCode.ID); got.Current || got.Done() || got.StatedWrong() {
 		t.Fatalf("stale analysis still current: %+v", got)
 	}
 	api.answer(`{"actualTime":"O(n)","actualSpace":"O(n)","timeMatches":true,"spaceMatches":true,"optimal":true,"correctnessFeedback":"Claim: Check the code.","codeFeedback":"Clear names.","explanation":"Right."}`, "end_turn")
 	step(t, w)
-	if reqs = api.take(); len(reqs) != 1 {
+	if reqs := api.take(); len(reqs) != 1 {
 		t.Fatalf("correction: %d requests", len(reqs))
 	}
-	if got, _ = analysisOf(t, db, corrected.ID); !got.Done() || got.StatedWrong() || got.Tries != 1 {
+	if got, _ := analysisOf(t, db, corrected.ID); !got.Done() || got.StatedWrong() || got.Tries != 1 {
 		t.Fatalf("after correction %+v", got)
 	}
 	// Corrected code (not possible from the app, which keeps captured code) is queued too.
@@ -143,19 +161,26 @@ func TestWorkerQueueAndInvalidation(t *testing.T) {
 	if n := len(api.take()); n != 1 {
 		t.Fatalf("changed code: %d requests", n)
 	}
+}
 
+// checkReanalyseAndDelete checks re-analyse requests and that deleting the
+// attempt deletes its analysis.
+func checkReanalyseAndDelete(t *testing.T, db *database.Store, w *Worker, api *fakeAPI, c *clock, withCode leetgrinder.Attempt) {
+	t.Helper()
+	ctx := context.Background()
 	// Re-analyse resets a done analysis to pending with no tries.
-	if err = db.RequeueLeetgrinderAnalysis(ctx, "two-sum", withCode.ID, c.now()); err != nil {
+	err := db.RequeueLeetgrinderAnalysis(ctx, "two-sum", withCode.ID, c.now())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ = analysisOf(t, db, withCode.ID); got.Status != leetgrinder.AnalysisPending || got.Tries != 0 || got.ActualTime != "" || got.Optimal != nil {
+	if got, _ := analysisOf(t, db, withCode.ID); got.Status != leetgrinder.AnalysisPending || got.Tries != 0 || got.ActualTime != "" || got.Optimal != nil {
 		t.Fatalf("requeued %+v", got)
 	}
 	step(t, w)
-	if got, _ = analysisOf(t, db, withCode.ID); !got.Done() || len(api.take()) != 1 {
+	if got, _ := analysisOf(t, db, withCode.ID); !got.Done() || len(api.take()) != 1 {
 		t.Fatalf("re-analysed %+v", got)
 	}
-	if err = db.RequeueLeetgrinderAnalysis(ctx, "valid-anagram", withCode.ID, c.now()); err != database.ErrNotFound {
+	if err = db.RequeueLeetgrinderAnalysis(ctx, "valid-anagram", withCode.ID, c.now()); !errors.Is(err, database.ErrNotFound) {
 		t.Fatalf("requeue under another slug: %v", err)
 	}
 
@@ -227,7 +252,13 @@ func TestWorkerRetryCapAndRedaction(t *testing.T) {
 	if err := db.DB.QueryRow("SELECT error FROM leetgrinder_analyses WHERE attempt_id=$1", a.ID).Scan(&stored); err != nil || strings.Contains(stored, testKey) {
 		t.Fatalf("stored error %q %v", stored, err)
 	}
+	checkRefusalAndPause(t, db, w, api, c)
+}
 
+// checkRefusalAndPause checks that a refusal fails at once and that a 400
+// pauses every worker.
+func checkRefusalAndPause(t *testing.T, db *database.Store, w *Worker, api *fakeAPI, c *clock) {
+	t.Helper()
 	// A refusal fails at once.
 	b := saveAttempt(t, db, leetgrinder.Attempt{ProblemSlug: "two-sum", TimeComplexity: "O(n)", SpaceComplexity: "O(1)", Code: "other", CodeLanguage: "python3", Source: "extension"})
 	api.answer(`{}`, "refusal")
@@ -260,7 +291,7 @@ func TestWorkerOutageAndConfigErrors(t *testing.T) {
 	api := newFakeAPI(t)
 	c := newClock()
 	w := c.worker(db, api)
-	var ids []string
+	ids := make([]string, 0, 3)
 	for i := range 3 {
 		ids = append(ids, saveAttempt(t, db, leetgrinder.Attempt{ProblemSlug: "two-sum", TimeComplexity: "O(n)", SpaceComplexity: "O(1)", Code: "code " + string(rune('a'+i)), CodeLanguage: "python3", Source: "extension"}).ID)
 	}
@@ -330,39 +361,7 @@ func TestWorkerDailyLimitToggleAndKey(t *testing.T) {
 		t.Fatalf("requests without a key: %d", n)
 	}
 
-	// Turned off in settings: nothing is sent.
-	settings, _ := db.LeetgrinderSettings(ctx)
-	if !settings.AnalysisEnabled {
-		t.Fatal("analysis should default to on")
-	}
-	if _, err := db.UpdateLeetgrinderSettings(ctx, settings.Revision, func(s *leetgrinder.Settings) error { s.AnalysisEnabled = false; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	step(t, w)
-	if n := len(api.take()); n != 0 {
-		t.Fatalf("requests while off: %d", n)
-	}
-	settings, _ = db.LeetgrinderSettings(ctx)
-	if _, err := db.UpdateLeetgrinderSettings(ctx, settings.Revision, func(s *leetgrinder.Settings) error { s.AnalysisEnabled = true; return nil }); err != nil {
-		t.Fatal(err)
-	}
-
-	// Turning analysis off stops the next request, even within a tick.
-	api.onRequest(func() {
-		s, _ := db.LeetgrinderSettings(ctx)
-		if _, err := db.UpdateLeetgrinderSettings(ctx, s.Revision, func(s *leetgrinder.Settings) error { s.AnalysisEnabled = false; return nil }); err != nil {
-			t.Error(err)
-		}
-	})
-	step(t, w)
-	if n := len(api.take()); n != 1 {
-		t.Fatalf("requests after turning off mid-tick: %d", n)
-	}
-	api.onRequest(nil)
-	settings, _ = db.LeetgrinderSettings(ctx)
-	if _, err := db.UpdateLeetgrinderSettings(ctx, settings.Revision, func(s *leetgrinder.Settings) error { s.AnalysisEnabled = true; return nil }); err != nil {
-		t.Fatal(err)
-	}
+	settings := checkAnalysisToggle(t, db, w, api)
 	w.DailyLimit = 3
 
 	// The daily limit stops the queue until the next local day.
@@ -403,6 +402,47 @@ func TestWorkerDailyLimitToggleAndKey(t *testing.T) {
 	}
 }
 
+// checkAnalysisToggle checks that turning analysis off in settings stops
+// requests, even within a tick. It leaves analysis on and returns the settings.
+func checkAnalysisToggle(t *testing.T, db *database.Store, w *Worker, api *fakeAPI) leetgrinder.Settings {
+	t.Helper()
+	ctx := context.Background()
+	// Turned off in settings: nothing is sent.
+	settings, _ := db.LeetgrinderSettings(ctx)
+	if !settings.AnalysisEnabled {
+		t.Fatal("analysis should default to on")
+	}
+	if _, err := db.UpdateLeetgrinderSettings(ctx, settings.Revision, func(s *leetgrinder.Settings) error { s.AnalysisEnabled = false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	step(t, w)
+	if n := len(api.take()); n != 0 {
+		t.Fatalf("requests while off: %d", n)
+	}
+	settings, _ = db.LeetgrinderSettings(ctx)
+	if _, err := db.UpdateLeetgrinderSettings(ctx, settings.Revision, func(s *leetgrinder.Settings) error { s.AnalysisEnabled = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	// Turning analysis off stops the next request, even within a tick.
+	api.onRequest(func() {
+		s, _ := db.LeetgrinderSettings(ctx)
+		if _, err := db.UpdateLeetgrinderSettings(ctx, s.Revision, func(s *leetgrinder.Settings) error { s.AnalysisEnabled = false; return nil }); err != nil {
+			t.Error(err)
+		}
+	})
+	step(t, w)
+	if n := len(api.take()); n != 1 {
+		t.Fatalf("requests after turning off mid-tick: %d", n)
+	}
+	api.onRequest(nil)
+	settings, _ = db.LeetgrinderSettings(ctx)
+	if _, err := db.UpdateLeetgrinderSettings(ctx, settings.Revision, func(s *leetgrinder.Settings) error { s.AnalysisEnabled = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return settings
+}
+
 func TestWorkerStoresEstimatedOptimumOnce(t *testing.T) {
 	db := testStore(t)
 	ctx := context.Background()
@@ -421,7 +461,7 @@ func TestWorkerStoresEstimatedOptimumOnce(t *testing.T) {
 	saveAttempt(t, db, leetgrinder.Attempt{ProblemSlug: "not-seeded-problem", TimeComplexity: "O(n)", SpaceComplexity: "O(n)", Code: "b", CodeLanguage: "python3", Source: "extension"})
 	step(t, w)
 	reqs := api.take()
-	user, _ := json.Marshal(reqs[len(reqs)-1].Body["messages"])
+	user := mustJSON(t, reqs[len(reqs)-1].Body["messages"])
 	if !strings.Contains(string(user), "Reference optimal space: O(1)") {
 		t.Fatalf("second request lacks the stored estimate: %s", user)
 	}

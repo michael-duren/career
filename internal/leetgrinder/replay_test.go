@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -63,7 +64,7 @@ func oldHistory(state State, loc *time.Location, extra ...time.Time) map[time.Ti
 		var befores []Card
 		final := replaySlug(problem, list, loc, func(date time.Time, before Card, full bool) {
 			if full {
-				day(date).Kinds[slug] = classify(state, slug, problem, date, before, loc)
+				day(date).Kinds[slug] = classify(state, slug, date, before, loc)
 			}
 			dates, befores = append(dates, date), append(befores, before)
 		})
@@ -101,7 +102,7 @@ func oldNewToday(settings Settings, state State, now time.Time) Today {
 	t.history = oldHistory(state, loc, t.Date)
 	t.Progress = *t.history[t.Date]
 	t.Streaks = ComputeStreaks(t.history, t.Progress)
-	var before State = state
+	var before = state
 	before.Attempts = nil
 	for _, a := range state.Attempts {
 		if Date(a.CreatedAt, loc).Before(t.Date) {
@@ -153,9 +154,9 @@ func randomState(rng *rand.Rand, loc *time.Location, base, change time.Time) Sta
 		case 0:
 			return nil
 		case 1:
-			return boolPtr(true)
+			return new(true)
 		}
-		return boolPtr(false)
+		return new(false)
 	}
 	n := rng.Intn(40)
 	for i := range n {
@@ -192,8 +193,9 @@ func randomState(rng *rand.Rand, loc *time.Location, base, change time.Time) Sta
 	for range rng.Intn(20) {
 		date := Date(base.AddDate(0, 0, rng.Intn(62)), loc)
 		state.Goals[date] = DailyGoal{New: rng.Intn(3), Review: rng.Intn(4)}
-		var plan []string
-		for range rng.Intn(4) {
+		picks := rng.Intn(4)
+		plan := make([]string, 0, picks)
+		for range picks {
 			plan = append(plan, slugs[rng.Intn(len(slugs))])
 		}
 		if len(plan) > 0 {
@@ -322,7 +324,7 @@ func benchmarkState() (Settings, State, time.Time) {
 		for range 3 {
 			slug := fmt.Sprintf("problem-%03d", rng.Intn(150))
 			at := start.AddDate(0, 0, d).Add(time.Duration(rng.Intn(14*60)) * time.Minute)
-			state.Attempts = append(state.Attempts, Attempt{ID: fmt.Sprint(id), ProblemSlug: slug, Outcome: outcomes[rng.Intn(len(outcomes))], Minutes: 10 + rng.Intn(40), CreatedAt: at})
+			state.Attempts = append(state.Attempts, Attempt{ID: strconv.Itoa(id), ProblemSlug: slug, Outcome: outcomes[rng.Intn(len(outcomes))], Minutes: 10 + rng.Intn(40), CreatedAt: at})
 			id++
 		}
 		date := Date(start.AddDate(0, 0, d), loc)

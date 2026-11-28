@@ -38,7 +38,7 @@ func TestSendHeadersAndErrors(t *testing.T) {
 	if err := Send(context.Background(), nil, settings, testKey, m); err != nil {
 		t.Fatal(err)
 	}
-	if got.Method != "POST" || got.URL.Path != "/my_topic" || got.Header.Get("Authorization") != "Bearer "+testToken || got.Header.Get("Priority") != "high" ||
+	if got.Method != http.MethodPost || got.URL.Path != "/my_topic" || got.Header.Get("Authorization") != "Bearer "+testToken || got.Header.Get("Priority") != "high" ||
 		got.Header.Get("Tags") != "a,b" || got.Header.Get("Click") != m.Click || !strings.HasPrefix(got.Header.Get("Title"), "=?utf-8?b?") || body != m.Body {
 		t.Fatalf("request: %s %s %v %q", got.Method, got.URL.Path, got.Header, body)
 	}
@@ -70,7 +70,7 @@ func TestSendHeadersAndErrors(t *testing.T) {
 func TestSendRedactsTokenAcrossCuts(t *testing.T) {
 	for _, pad := range []int{200, 220, 1000, 1010, 1020} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(500)
+			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = w.Write([]byte(strings.Repeat("a", pad) + strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") + strings.Repeat("b", 50)))
 		}))
 		settings := settingsFor(server.URL)
@@ -88,7 +88,7 @@ func TestSendRedactsLongTokenInMultibyteBody(t *testing.T) {
 	token := "tk_" + strings.Repeat("0123456789", 20)
 	for _, pad := range []int{150, 160, 170, 200, 255} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(500)
+			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = w.Write([]byte(strings.Repeat("😀", pad) + strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") + strings.Repeat("😀", 100)))
 		}))
 		settings := settingsFor(server.URL)
@@ -109,7 +109,7 @@ func TestSendRedactsLongTokenInMultibyteBody(t *testing.T) {
 
 func TestSendTimeoutAndRedirects(t *testing.T) {
 	release := make(chan struct{})
-	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-release }))
+	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
 	defer slow.Close()
 	defer close(release)
 	client := NewHTTPClient()
@@ -122,7 +122,7 @@ func TestSendTimeoutAndRedirects(t *testing.T) {
 	}
 
 	hit := false
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit = true }))
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit = true }))
 	defer target.Close()
 	redirect := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusTemporaryRedirect))
 	defer redirect.Close()
@@ -180,14 +180,25 @@ func TestCompose(t *testing.T) {
 	if _, ok = Compose(leetgrinder.NotifyReviewBacklog, pref(leetgrinder.NotifyReviewBacklog, 2), today, origin); ok {
 		t.Fatal("backlog below threshold")
 	}
+	checkComposeGoalChanges(t, settings, state, now, date, pref, a)
+	if _, ok = Compose("missing_work", leetgrinder.NotificationPref{}, today, origin); ok {
+		t.Fatal("retired kind composed")
+	}
+}
+
+// checkComposeGoalChanges checks Compose as TestCompose's goal changes: more
+// reviews than picks, a zero streak threshold, and a met goal.
+func checkComposeGoalChanges(t *testing.T, settings leetgrinder.Settings, state leetgrinder.State, now, date time.Time, pref func(string, int) leetgrinder.NotificationPref, a func(string, string, time.Time) leetgrinder.Attempt) {
+	t.Helper()
+	origin := "https://app.example"
 	// More reviews left than open picks are counted.
 	state.Goals[date] = leetgrinder.DailyGoal{New: 0, Review: 3}
-	if m, _ = Compose(leetgrinder.NotifyGoalIncomplete, pref(leetgrinder.NotifyGoalIncomplete, 0), leetgrinder.NewToday(settings, state, now), origin); m.Body != "Left: review: Two Sum, some-problem, 1 more review" {
+	if m, _ := Compose(leetgrinder.NotifyGoalIncomplete, pref(leetgrinder.NotifyGoalIncomplete, 0), leetgrinder.NewToday(settings, state, now), origin); m.Body != "Left: review: Two Sum, some-problem, 1 more review" {
 		t.Fatalf("extra reviews: %q", m.Body)
 	}
 	// With a zero threshold, an unmet goal sends even without a streak.
 	state.Goals = map[time.Time]leetgrinder.DailyGoal{date: {New: 1, Review: 2}}
-	if m, ok = Compose(leetgrinder.NotifyStreakAtRisk, pref(leetgrinder.NotifyStreakAtRisk, 0), leetgrinder.NewToday(settings, state, now), origin); !ok || m.Title != "Leetgrinder: today's goal is still open" {
+	if m, ok := Compose(leetgrinder.NotifyStreakAtRisk, pref(leetgrinder.NotifyStreakAtRisk, 0), leetgrinder.NewToday(settings, state, now), origin); !ok || m.Title != "Leetgrinder: today's goal is still open" {
 		t.Fatalf("zero threshold: %+v", m)
 	}
 
@@ -196,12 +207,9 @@ func TestCompose(t *testing.T) {
 	state.Attempts = append(state.Attempts, a("brand-new", "solved", now.Add(-time.Hour)))
 	met := leetgrinder.NewToday(settings, state, now)
 	for _, kind := range []string{leetgrinder.NotifyGoalIncomplete, leetgrinder.NotifyStreakAtRisk} {
-		if _, ok = Compose(kind, pref(kind, 0), met, origin); ok {
+		if _, ok := Compose(kind, pref(kind, 0), met, origin); ok {
 			t.Fatalf("%s sent with the goal met", kind)
 		}
-	}
-	if _, ok = Compose("missing_work", leetgrinder.NotificationPref{}, today, origin); ok {
-		t.Fatal("retired kind composed")
 	}
 }
 
