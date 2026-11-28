@@ -41,7 +41,7 @@
     ['n^3', 'n³'],
     ['2^n', '2ⁿ'],
   ];
-  const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+  const CONTROL = /\p{Cc}/u;
   const MAX_CODE_BYTES = 64 * 1024;
   // The app's API body limit. Payloads over it are refused before sending.
   const MAX_BODY_BYTES = 128 * 1024;
@@ -802,7 +802,9 @@
     let chain = Promise.resolve();
     const locked = fn => {
       const run = chain.then(fn);
-      chain = run.catch(() => {});
+      chain = run.catch(() => {
+        // The caller handles run's error; the chain only waits for it to settle.
+      });
       return run;
     };
     const read = async () => {
@@ -814,9 +816,8 @@
         const box = await read();
         const next = change(box[id]);
         if (next === box[id]) return;
-        if (next) box[id] = next;
-        else delete box[id];
-        await storage.set({ [OUTBOX_KEY]: box });
+        const rest = Object.fromEntries(Object.entries(box).filter(([key]) => key !== id));
+        await storage.set({ [OUTBOX_KEY]: next ? { ...box, [id]: next } : rest });
       });
 
     // deliver sends one stored attempt and records the answer. A final

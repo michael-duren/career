@@ -1,7 +1,7 @@
 // Run with: node --test extension/leetgrinder/test/
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const lib = require('../lib.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import lib from '../lib.js';
 
 test('slugFromPath', () => {
   assert.equal(lib.slugFromPath('/problems/two-sum/'), 'two-sum');

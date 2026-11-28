@@ -69,7 +69,9 @@ async function refreshBadge() {
     ext.action.setBadgeText({ text: badge.text }),
     ext.action.setBadgeBackgroundColor({ color: badge.color }),
     ext.action.setTitle({ title: badge.title }),
-  ]).catch(() => {});
+  ]).catch(() => {
+    // The badge is cosmetic; the next refresh tries again.
+  });
   return res;
 }
 
@@ -99,7 +101,9 @@ ext.permissions.onAdded.addListener(() => syncOutbox().then(refreshBadge));
 ext.permissions.onRemoved.addListener(() => refreshBadge());
 // Chrome starts the worker at browser launch only for an onStartup
 // listener; the top-level refresh below then runs once per worker start.
-ext.runtime.onStartup.addListener(() => {});
+ext.runtime.onStartup.addListener(() => {
+  // Registered only so Chrome starts the worker at launch.
+});
 syncOutbox().then(refreshBadge);
 
 // Timers live in storage.session so page reloads keep them but a browser
@@ -110,7 +114,9 @@ const timerKey = slug => `timer:${slug}`;
 const timerQueues = new Map();
 function serialized(slug, fn) {
   const run = (timerQueues.get(slug) || Promise.resolve()).then(fn);
-  const settled = run.catch(() => {});
+  const settled = run.catch(() => {
+    // The caller handles run's error; the queue only waits for it to settle.
+  });
   timerQueues.set(slug, settled);
   settled.then(() => {
     if (timerQueues.get(slug) === settled) timerQueues.delete(slug);

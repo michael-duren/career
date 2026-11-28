@@ -125,9 +125,13 @@
         promise
           .then(
             res => Promise.all([text, res.clone().json()]).then(([sent, body]) => inspect(sent, body)),
-            () => {},
+            () => {
+              // The page handles its own failed requests.
+            },
           )
-          .catch(() => {});
+          .catch(() => {
+            // A response that is not JSON is not a submission result.
+          });
       }
       return promise;
     };

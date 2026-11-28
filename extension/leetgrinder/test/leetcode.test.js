@@ -1,11 +1,11 @@
 // leetcode-detect.js in a fake page: code capture for accepted and failed
 // submissions, and how the content script's checks treat what it posts.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const lib = require('../lib.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import lib from '../lib.js';
 
 function runDetector() {
   const posted = [];
@@ -18,7 +18,9 @@ function runDetector() {
       this.method = method;
       this.url = url;
     }
-    send() {}
+    send() {
+      // The test answers through respond().
+    }
     addEventListener(name, fn) {
       this.listeners[name] = fn;
     }
@@ -31,9 +33,16 @@ function runDetector() {
     location: { href: 'https://leetcode.com/problems/two-sum/description/', origin: 'https://leetcode.com' },
     postMessage: (msg, origin) => posted.push({ msg, origin }),
   };
-  const document = { addEventListener() {}, querySelectorAll: () => [] };
+  const document = {
+    addEventListener() {
+      // The test never dispatches document events.
+    },
+    querySelectorAll: () => [],
+  };
   class MutationObserver {
-    observe() {}
+    observe() {
+      // The fake page never mutates.
+    }
   }
   const context = vm.createContext({
     window,
@@ -49,10 +58,12 @@ function runDetector() {
     Set,
     Map,
     WeakSet,
-    Element: class {},
+    Element: function Element() {
+      // Nothing in the fake page is an element.
+    },
     setTimeout,
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'leetcode-detect.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, '..', 'leetcode-detect.js'), 'utf8'), context);
   return { posted, FakeXHR };
 }
 

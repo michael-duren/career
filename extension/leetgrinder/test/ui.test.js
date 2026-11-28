@@ -1,8 +1,8 @@
 // Badge, banner and popup helpers, from fixture API responses.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const lib = require('../lib.js');
-const today = require('./fixtures/today.json');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import lib from '../lib.js';
+import today from './fixtures/today.json' with { type: 'json' };
 
 test('badgeState', () => {
   assert.deepEqual(lib.badgeState(today), {

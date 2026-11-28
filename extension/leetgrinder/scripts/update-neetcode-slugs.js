@@ -6,9 +6,8 @@
 // "Leetcode <number>." on its problem pages.
 //
 //   node scripts/update-neetcode-slugs.js
-'use strict';
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
 const ORIGIN = 'https://neetcode.io';
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -60,14 +59,14 @@ ${lines.join('\n')}
   if (typeof module === "object" && module.exports) module.exports = slugs;
 })(globalThis);
 `;
-  fs.writeFileSync(path.join(__dirname, '..', 'neetcode-slugs.js'), out);
+  fs.writeFileSync(path.join(import.meta.dirname, '..', 'neetcode-slugs.js'), out);
   // The Go server embeds the NeetCode -> LeetCode slug pairs.
   const goTable = Object.fromEntries(Object.entries(sorted).map(([nc, row]) => [nc, row[0]]));
   fs.writeFileSync(
-    path.join(__dirname, '..', '..', '..', 'internal', 'leetgrinder', 'neetcode_slugs.json'),
+    path.join(import.meta.dirname, '..', '..', '..', 'internal', 'leetgrinder', 'neetcode_slugs.json'),
     JSON.stringify(goTable, null, 1) + '\n',
   );
-  console.log(`neetcode-slugs.js and neetcode_slugs.json: ${count} problems`);
+  process.stdout.write(`neetcode-slugs.js and neetcode_slugs.json: ${count} problems\n`);
 }
 
 main().catch(err => {

@@ -1,11 +1,11 @@
 // NeetCode support: slug mapping and the page-world detector.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-require('../neetcode-slugs.js');
-const lib = require('../lib.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import table from '../neetcode-slugs.js';
+import lib from '../lib.js';
 
 test('siteOf', () => {
   assert.equal(lib.siteOf('https://leetcode.com/problems/two-sum/'), 'leetcode');
@@ -42,7 +42,6 @@ test('isAssistPath on NeetCode', () => {
 });
 
 test('every slug table entry is valid', () => {
-  const table = require('../neetcode-slugs.js');
   assert.ok(Object.keys(table).length > 100);
   for (const nc of Object.keys(table)) assert.ok(lib.neetcodeProblem(nc), nc);
 });
@@ -56,8 +55,12 @@ function runDetector() {
       this.listeners = {};
       this.responseType = '';
     }
-    open() {}
-    send() {}
+    open() {
+      // The test answers through respond().
+    }
+    send() {
+      // The test answers through respond().
+    }
     addEventListener(type, fn) {
       this.listeners[type] = fn;
     }
@@ -71,7 +74,7 @@ function runDetector() {
     postMessage: (msg, origin) => posted.push({ msg, origin }),
   };
   const context = vm.createContext({ window, XMLHttpRequest: FakeXHR, URL, JSON, String, Date, Promise });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'neetcode-detect.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(import.meta.dirname, '..', 'neetcode-detect.js'), 'utf8'), context);
   return { posted, FakeXHR };
 }
 

@@ -33,7 +33,9 @@
         originInput.value = origin;
         const previousOrigin = lib.normalizeOrigin(previous);
         if (previousOrigin && lib.originPattern(previousOrigin) !== pattern) {
-          await ext.permissions.remove({ origins: [lib.originPattern(previousOrigin)] }).catch(() => {});
+          await ext.permissions.remove({ origins: [lib.originPattern(previousOrigin)] }).catch(() => {
+            // Keeping access to the old origin is harmless; the new one is saved.
+          });
         }
         show('Saved. Use Test connection to check the token.');
       },

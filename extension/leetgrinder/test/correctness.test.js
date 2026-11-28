@@ -1,6 +1,6 @@
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const lib = require('../lib.js');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import lib from '../lib.js';
 const answers = {
   claim: 'Returns the target pair.',
   invariant: 'Seen contains earlier values.',
@@ -34,7 +34,6 @@ test('correctness answers are optional and bounded', () => {
     assert.equal(lib.cleanAttempt({ ...built, [key]: 'a\u0000b' }), null);
     assert.ok(lib.cleanAttempt({ ...built, [key]: '😀'.repeat(2000) }));
   }
-  const old = { ...fields };
-  for (const key of Object.keys(answers)) delete old[key];
+  const old = Object.fromEntries(Object.entries(fields).filter(([key]) => !(key in answers)));
   assert.ok(lib.cleanAttempt(old));
 });

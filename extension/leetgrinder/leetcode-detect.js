@@ -132,7 +132,9 @@
           if (submit) {
             Promise.all([submit.text, res.clone().json()]).then(
               ([text, body]) => remember(submit.slug, text, body),
-              () => {},
+              () => {
+                // An unreadable submit request or response leaves nothing to remember.
+              },
             );
             return;
           }
@@ -143,10 +145,14 @@
               .json()
               .then(
                 body => inspect(id, body),
-                () => {},
+                () => {
+                  // A check response that is not JSON is not a submission result.
+                },
               );
         })
-        .catch(() => {});
+        .catch(() => {
+          // Watching must never break the page; the page handles its own fetch errors.
+        });
       return promise;
     };
   }

@@ -1,9 +1,9 @@
 // Complexity validation, page-world message validation, and payload building.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const lib = require('../lib.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import lib from '../lib.js';
 // Shared with internal/leetgrinder/complexity_test.go.
-const vectors = require('./complexity-vectors.json');
+import vectors from './complexity-vectors.json' with { type: 'json' };
 
 test('normalizeComplexity matches the shared vectors', () => {
   assert.ok(vectors.length >= 20);

@@ -1,8 +1,8 @@
 // The persistent outbox: attempts survive a closed tab, a reload and app
 // downtime, and resend until the app accepts them.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const lib = require('../lib.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import lib from '../lib.js';
 
 // fakeStorage mimics ext.storage.local: values are copied in and out, so
 // nothing is shared by reference between readers.
@@ -147,7 +147,9 @@ test('a storage failure still sends the attempt, without queuing it', async () =
   };
   const app = fakeApp(OK);
   const error = console.error;
-  console.error = () => {};
+  console.error = () => {
+    // Silences the expected storage error.
+  };
   try {
     assert.deepEqual(await lib.createOutbox(broken, app.post).submit(attempt(1)), OK);
     const down = await lib.createOutbox(broken, fakeApp(DOWN).post).submit(attempt(2));
@@ -250,7 +252,7 @@ test('a resubmitted id replaces its entry; a full outbox refuses new attempts', 
   storage.data.outbox[attempt(3).id] = { attempt: attempt(3), queuedAt: 1, tries: 0 };
   assert.match((await outbox.submit(attempt(1))).error, /already waiting to sync/);
   // Rejected attempts do not count toward the cap.
-  delete storage.data.outbox[attempt(3).id];
+  storage.data.outbox = Object.fromEntries(Object.entries(storage.data.outbox).filter(([id]) => id !== attempt(3).id));
   assert.equal((await outbox.submit(attempt(2))).queued, true);
 });
 

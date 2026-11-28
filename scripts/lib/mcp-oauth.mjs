@@ -112,11 +112,11 @@ export async function credentialStore(directory, key) {
         } catch (error) {
           if (error.code !== 'ENOENT') throw error;
         }
-        const save = async () => {
+        const save = async (next = data) => {
           const temp = `${file}.${randomBytes(12).toString('hex')}.tmp`;
           const handle = await open(temp, 'wx', 0o600);
           try {
-            await handle.writeFile(JSON.stringify(data));
+            await handle.writeFile(JSON.stringify(next));
             await handle.sync();
           } finally {
             await handle.close();
@@ -280,7 +280,9 @@ export async function createCareerOAuth(resource, env = process.env, fetchImpl =
         resolveCode = resolve;
         rejectCode = reject;
       });
-      codePromise.catch(() => {});
+      codePromise.catch(() => {
+        // Login awaits codePromise and reports its error; this only avoids an unhandled rejection meanwhile.
+      });
       const server = createServer((req, res) => {
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -358,8 +360,7 @@ export async function createCareerOAuth(resource, env = process.env, fetchImpl =
           const response = await safeFetch(metadata.revocation_endpoint, { method: 'POST', headers, body });
           if (!response.ok) throw new Error('OAuth revocation failed');
         }
-        for (const key of Object.keys(data)) delete data[key];
-        await save();
+        await save({});
       });
     },
     async fetch(input, init = {}) {
