@@ -2,7 +2,10 @@ import { useRef, type KeyboardEvent } from 'react';
 import { nextTabIndex } from '../../lib/ui';
 import { cn } from '../../lib/utils';
 
-export type SegmentedTab<T extends string> = { value: T; label: string };
+export interface SegmentedTab<T extends string> {
+  value: T;
+  label: string;
+}
 
 // SegmentedTabs: a tablist of bordered segments; the selected one is solid ink. Keyboard per
 // the WAI-ARIA tabs pattern: Tab enters at the selected tab, arrows move and select, Home/End
@@ -31,10 +34,11 @@ export function SegmentedTabs<T extends string>({
     // Leave modified keys (Alt+Arrow is browser back/forward) to the browser.
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const next = nextTabIndex(event.key, index, tabs.length);
-    if (next === null) return;
+    const tab = next === null ? undefined : tabs[next];
+    if (next === null || !tab) return;
     event.preventDefault();
     refs.current[next]?.focus();
-    onChange(tabs[next].value);
+    onChange(tab.value);
   }
 
   return (
@@ -51,8 +55,12 @@ export function SegmentedTabs<T extends string>({
           aria-controls={controls}
           tabIndex={index === tabbable ? 0 : -1}
           className="ui-tabs__tab"
-          onClick={() => onChange(tab.value)}
-          onKeyDown={event => onKeyDown(event, index)}
+          onClick={() => {
+            onChange(tab.value);
+          }}
+          onKeyDown={event => {
+            onKeyDown(event, index);
+          }}
         >
           {tab.label}
         </button>

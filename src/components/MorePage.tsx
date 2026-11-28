@@ -34,8 +34,10 @@ export function MorePage() {
       setSettings(DEFAULT_SETTINGS);
     });
     fetch('/api/counts', { cache: 'no-store' })
-      .then(response => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
-      .then((body: { counts?: Record<string, number> }) => setCounts(body.counts ?? {}))
+      .then(response => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${String(response.status)}`))))
+      .then((body: { counts?: Record<string, number> }) => {
+        setCounts(body.counts ?? {});
+      })
       .catch((e: unknown) => {
         console.warn('Module counts could not be loaded.', e);
         setCountsFailed(true);
@@ -45,10 +47,14 @@ export function MorePage() {
       const parsed = settingsSchema.safeParse(value);
       if (parsed.success) setSettings(parsed.data);
     };
-    const onEvent = (event: Event) => update((event as CustomEvent).detail);
+    const onEvent = (event: Event) => {
+      update((event as CustomEvent).detail);
+    };
     window.addEventListener(SETTINGS_EVENT, onEvent);
     const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(SETTINGS_CHANNEL) : null;
-    channel?.addEventListener('message', event => update(event.data));
+    channel?.addEventListener('message', event => {
+      update(event.data);
+    });
     return () => {
       window.removeEventListener(SETTINGS_EVENT, onEvent);
       channel?.close();
@@ -98,7 +104,7 @@ export function MorePage() {
         </span>
         <span className="text-lg font-light">Modules</span>
         <span className="font-mono text-[11px] text-ink-60">
-          {settings && !error ? `${on} of ${MODULE_IDS.length} on` : ''}
+          {settings && !error ? `${String(on)} of ${String(MODULE_IDS.length)} on` : ''}
         </span>
         <span aria-hidden="true" className="text-sm text-ink-50">
           →

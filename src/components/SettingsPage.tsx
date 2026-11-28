@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { AuthService, signOut } from '../lib/auth';
 import {
   DEFAULT_SETTINGS,
@@ -79,7 +79,7 @@ function SectionHeading({ label, heading, children }: { label?: ReactNode; headi
   return (
     <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between md:gap-8">
       <div className="flex flex-col gap-1.5 md:gap-2">
-        {label != null && <Label>{label}</Label>}
+        {label !== null && label !== undefined && <Label>{label}</Label>}
         <h1 className={title}>{heading}</h1>
       </div>
       {children}
@@ -101,33 +101,43 @@ function ModulesSection() {
   const pending = useRef(0);
   // The latest settings shown, so two changes in one tick build on each other.
   const latest = useRef<Settings | null>(null);
-  latest.current = settings;
+  const show = useCallback((next: Settings) => {
+    latest.current = next;
+    setSettings(next);
+  }, []);
 
   useEffect(() => {
-    loadSettings().then(setSettings, (e: unknown) =>
-      setLoadError(e instanceof Error ? e.message : 'Settings could not be loaded. Try again.'),
-    );
+    loadSettings().then(show, (e: unknown) => {
+      setLoadError(e instanceof Error ? e.message : 'Settings could not be loaded. Try again.');
+    });
     fetch('/api/counts?all=1', { cache: 'no-store' })
-      .then(response => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
-      .then((body: { counts?: Record<string, number> }) => setCounts(body.counts ?? {}))
-      .catch((e: unknown) => console.warn('Module counts could not be loaded; paused modules show no count.', e));
+      .then(response => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${String(response.status)}`))))
+      .then((body: { counts?: Record<string, number> }) => {
+        setCounts(body.counts ?? {});
+      })
+      .catch((e: unknown) => {
+        console.warn('Module counts could not be loaded; paused modules show no count.', e);
+      });
     const update = (value: unknown) => {
       const parsed = settingsSchema.safeParse(value);
-      if (parsed.success && pending.current === 0) setSettings(parsed.data);
+      if (parsed.success && pending.current === 0) show(parsed.data);
     };
-    const onEvent = (event: Event) => update((event as CustomEvent).detail);
+    const onEvent = (event: Event) => {
+      update((event as CustomEvent).detail);
+    };
     window.addEventListener(SETTINGS_EVENT, onEvent);
     const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(SETTINGS_CHANNEL) : null;
-    channel?.addEventListener('message', event => update(event.data));
+    channel?.addEventListener('message', event => {
+      update(event.data);
+    });
     return () => {
       window.removeEventListener(SETTINGS_EVENT, onEvent);
       channel?.close();
     };
-  }, []);
+  }, [show]);
 
   function save(next: Settings, patch: SettingsPatch) {
-    latest.current = next;
-    setSettings(next);
+    show(next);
     setSaveError('');
     pending.current++;
     const run = queue.current.then(() => saveSettings(patch));
@@ -135,14 +145,14 @@ function ModulesSection() {
     run.then(
       saved => {
         pending.current--;
-        if (pending.current === 0) setSettings(saved);
+        if (pending.current === 0) show(saved);
       },
       async (e: unknown) => {
         pending.current--;
         setSaveError(e instanceof Error ? e.message : 'Settings could not be saved. Try again.');
         // Show what is really saved again.
         if (pending.current === 0) {
-          await loadSettings().then(setSettings, (reload: unknown) => {
+          await loadSettings().then(show, (reload: unknown) => {
             console.warn('Saved settings could not be reloaded after a failed save.', reload);
             setSaveError(
               `${e instanceof Error ? e.message : 'Settings could not be saved.'} Reload the page to see what is saved.`,
@@ -156,7 +166,8 @@ function ModulesSection() {
   function toggle(id: ModuleId) {
     const base = latest.current;
     if (!base) return;
-    const on = base.modules[id] === false;
+    // A module missing from saved settings counts as on, so the toggle turns it off.
+    const on = !(base.modules[id] ?? true);
     save({ ...base, modules: { ...base.modules, [id]: on } }, { modules: { [id]: on } });
   }
 
@@ -183,7 +194,7 @@ function ModulesSection() {
       <section aria-labelledby="modules-heading" className="min-w-0">
         <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between md:gap-8">
           <div className="flex flex-col gap-1.5 md:gap-2">
-            <Label>{settings ? `${onCount} of ${MODULE_IDS.length} on` : ' '}</Label>
+            <Label>{settings ? `${String(onCount)} of ${String(MODULE_IDS.length)} on` : ' '}</Label>
             <h1 id="modules-heading" className={title}>
               Modules
             </h1>
@@ -226,7 +237,9 @@ function ModulesSection() {
                   <Switch
                     checked={on}
                     locked={locked}
-                    onCheckedChange={() => toggle(id)}
+                    onCheckedChange={() => {
+                      toggle(id);
+                    }}
                     aria-labelledby={nameId}
                     aria-describedby={descId}
                     className="order-2 justify-self-end md:order-none md:justify-self-start"
@@ -295,7 +308,7 @@ function TabBarSection({ settings, onReorder }: { settings: Settings; onReorder:
           const frame = i === 0 || i === tabs.length - 1;
           return (
             <li
-              key={`${label}-${i}`}
+              key={`${label}-${String(i)}`}
               className={`flex min-w-0 flex-col items-center justify-center gap-1.5 font-mono text-[8.5px] tracking-[0.08em] uppercase ${frame ? 'text-ink-60' : ''} ${i > 0 ? 'border-l border-ink-14' : ''}`}
             >
               {frame ? (
@@ -332,7 +345,9 @@ function OrderList({ settings, onReorder }: { settings: Settings; onReorder: (or
   });
 
   function announce(next: ModuleId[], id: ModuleId) {
-    setAnnouncement(`${moduleById(id).label} moved to position ${next.indexOf(id) + 1} of ${next.length}.`);
+    setAnnouncement(
+      `${moduleById(id).label} moved to position ${String(next.indexOf(id) + 1)} of ${String(next.length)}.`,
+    );
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, id: ModuleId) {
@@ -394,14 +409,22 @@ function OrderList({ settings, onReorder }: { settings: Settings; onReorder: (or
               </span>
               <button
                 type="button"
-                aria-label={`Move ${m.label}, position ${i + 1} of ${shown.length}`}
+                aria-label={`Move ${m.label}, position ${String(i + 1)} of ${String(shown.length)}`}
                 aria-describedby="module-order-help"
-                onKeyDown={event => onKeyDown(event, id)}
-                onPointerDown={event => onPointerDown(event, id)}
+                onKeyDown={event => {
+                  onKeyDown(event, id);
+                }}
+                onPointerDown={event => {
+                  onPointerDown(event, id);
+                }}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
-                onPointerCancel={() => setDrag(null)}
-                onLostPointerCapture={() => setDrag(null)}
+                onPointerCancel={() => {
+                  setDrag(null);
+                }}
+                onLostPointerCapture={() => {
+                  setDrag(null);
+                }}
                 className="ml-auto flex min-h-11 min-w-11 cursor-grab touch-none items-center justify-center border-0 bg-transparent p-0 font-mono text-[11px] text-ink-50 select-none hover:text-ink active:cursor-grabbing"
               >
                 <span aria-hidden="true">⋮⋮</span>

@@ -12,7 +12,7 @@ function icon(name: string, paths: ReactNode, viewBox = 16) {
       <svg
         width={size}
         height={size}
-        viewBox={`0 0 ${viewBox} ${viewBox}`}
+        viewBox={`0 0 ${String(viewBox)} ${String(viewBox)}`}
         aria-hidden="true"
         focusable="false"
         className={cn('ui-icon', className)}

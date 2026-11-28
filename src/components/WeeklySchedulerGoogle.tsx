@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { z } from 'zod';
 import { SchedulerError, schedulerRequest } from '../lib/scheduler';
 import { formatTime, formatWeekdayDate } from '../lib/format';
@@ -44,22 +44,26 @@ export function WeeklySchedulerGoogle({
   const [working, setWorking] = useState(false);
   const pending = useRef(false);
   const statusSequence = useRef(0);
-  const readStatus = useCallback(async () => {
+  const readStatus = useCallback(() => {
     const sequence = ++statusSequence.current;
-    try {
-      const next = statusSchema.parse(await schedulerRequest('google/status'));
-      if (sequence === statusSequence.current) {
-        setStatus(next);
-        setStatusError('');
-      }
-    } catch (e) {
-      if (sequence === statusSequence.current)
-        setStatusError(e instanceof Error ? e.message : 'Could not read Google status.');
-      throw e;
-    }
+    return schedulerRequest('google/status')
+      .then(value => {
+        const next = statusSchema.parse(value);
+        if (sequence === statusSequence.current) {
+          setStatus(next);
+          setStatusError('');
+        }
+      })
+      .catch((e: unknown) => {
+        if (sequence === statusSequence.current)
+          setStatusError(e instanceof Error ? e.message : 'Could not read Google status.');
+        throw e;
+      });
   }, []);
   useEffect(() => {
-    void readStatus().catch(() => {});
+    void readStatus().catch(() => {
+      /* readStatus shows the error. */
+    });
   }, [readStatus, refreshGeneration]);
   const readCalendars = async (preserve = false) => {
     const next = calendarsSchema.parse(await schedulerRequest('google/calendars'));
@@ -99,19 +103,25 @@ export function WeeklySchedulerGoogle({
       setWorking(false);
     }
   };
+  // An effect event, so the timer below is not restarted each time perform is redefined.
+  const refreshTick = useEffectEvent(() => {
+    if (document.visibilityState === 'visible')
+      void perform(async () => {
+        await schedulerRequest('google/refresh', { week });
+        refreshWeek();
+      });
+  });
   useEffect(() => {
     if (!status?.connected || status.reconnectRequired) return;
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible')
-        void perform(async () => {
-          await schedulerRequest('google/refresh', { week });
-          refreshWeek();
-        });
+      refreshTick();
     }, 300000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+    };
   }, [week, status?.connected, status?.reconnectRequired, refreshWeek, readStatus]);
   const label = status?.reconnectRequired ? 'Reconnect needed' : status?.connected ? 'Connected' : 'Not connected';
-  const alert = error || statusError || status?.error || '';
+  const alert = error || statusError || (status?.error ?? '');
   useEffect(() => {
     onStatus(statusError ? 'status unavailable' : status ? label.toLowerCase() : '');
   }, [status, statusError, label, onStatus]);
@@ -149,7 +159,7 @@ export function WeeklySchedulerGoogle({
             disabled={working}
             onClick={() =>
               void perform(async () => {
-                const result = z.object({ url: z.string().url() }).parse(await schedulerRequest('google/connect', {}));
+                const result = z.object({ url: z.url() }).parse(await schedulerRequest('google/connect', {}));
                 window.location.assign(result.url);
               })
             }
@@ -210,14 +220,14 @@ export function WeeklySchedulerGoogle({
                 disabled={working}
                 type="checkbox"
                 checked={calendar.selected}
-                onChange={e =>
+                onChange={e => {
                   setCalendars({
                     ...calendars,
                     calendars: calendars.calendars.map(c =>
                       c.id === calendar.id ? { ...c, selected: e.target.checked } : c,
                     ),
-                  })
-                }
+                  });
+                }}
               />
               {calendar.summary}
             </label>

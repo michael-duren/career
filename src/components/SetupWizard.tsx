@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   MODULE_DESCRIPTIONS,
   MODULE_IDS,
@@ -51,7 +51,7 @@ const newId = () =>
   typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
     : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c =>
-        (Number(c) ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(c) / 4)))).toString(16),
+        (Number(c) ^ ((crypto.getRandomValues(new Uint8Array(1)).at(0) ?? 0) & (15 >> (Number(c) / 4)))).toString(16),
       );
 
 export function SetupWizard() {
@@ -74,18 +74,23 @@ export function SetupWizard() {
   const heading = useRef<HTMLHeadingElement>(null);
   const firstRender = useRef(true);
 
-  function load() {
-    setLoadError('');
-    // A re-run starts from what is saved; a new install from the focus picks.
+  // A re-run starts from what is saved; a new install from the focus picks.
+  const requestSettings = useCallback(() => {
     loadSettings().then(
       (settings: Settings) => {
         setSaved(settings);
         if (settings.setupCompletedAt) setSwitches(current => current ?? switchesFrom(settings.modules));
       },
-      (e: unknown) => setLoadError(errorText(e, 'Settings could not be loaded.')),
+      (e: unknown) => {
+        setLoadError(errorText(e, 'Settings could not be loaded.'));
+      },
     );
+  }, []);
+  function load() {
+    setLoadError('');
+    requestSettings();
   }
-  useEffect(load, []);
+  useEffect(requestSettings, [requestSettings]);
   const rerun = !!saved?.setupCompletedAt;
   const locked = busy || !saved;
 
@@ -158,7 +163,7 @@ export function SetupWizard() {
           const reason =
             body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
               ? body.error
-              : `HTTP ${response.status}`;
+              : `HTTP ${String(response.status)}`;
           throw new Error(`Setup is saved, but the goal could not be added: ${reason}`);
         }
       }
@@ -217,7 +222,9 @@ export function SetupWizard() {
                       <input
                         type="checkbox"
                         checked={picked}
-                        onChange={() => toggleFocus(card.name)}
+                        onChange={() => {
+                          toggleFocus(card.name);
+                        }}
                         className="ui-sr-only"
                       />
                       {picked ? (
@@ -228,7 +235,7 @@ export function SetupWizard() {
                       <span className="pr-[26px] text-lg font-light md:text-[21px]">{card.name}</span>
                       <span className="text-[13px] font-light text-ink-60">{card.description}</span>
                       <span className="ui-label mt-1.5 !text-[9px]">
-                        {FOCUS_SUGGESTIONS[card.name].map(id => moduleById(id).label).join(' · ')}
+                        {(FOCUS_SUGGESTIONS[card.name] ?? []).map(id => moduleById(id).label).join(' · ')}
                       </span>
                     </label>
                   );
@@ -271,7 +278,9 @@ export function SetupWizard() {
                         locked={needs.length > 0}
                         aria-labelledby={`setup-${id}-name`}
                         aria-describedby={`setup-${id}-desc`}
-                        onCheckedChange={() => setSwitches({ ...on, [id]: !on[id] })}
+                        onCheckedChange={() => {
+                          setSwitches({ ...on, [id]: !on[id] });
+                        }}
                         className="shrink-0"
                       />
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-2">
@@ -341,7 +350,9 @@ export function SetupWizard() {
                         maxLength={200}
                         placeholder="e.g. Finish NeetCode 150"
                         value={goal.title}
-                        onChange={e => setGoal({ ...goal, title: e.target.value })}
+                        onChange={e => {
+                          setGoal({ ...goal, title: e.target.value });
+                        }}
                       />
                     </label>
                     <label className="ui-field">
@@ -350,7 +361,9 @@ export function SetupWizard() {
                         className="ui-field__input lg:!text-[22px]"
                         type="date"
                         value={goal.start}
-                        onChange={e => setGoal({ ...goal, start: e.target.value })}
+                        onChange={e => {
+                          setGoal({ ...goal, start: e.target.value });
+                        }}
                       />
                     </label>
                     <label className="ui-field">
@@ -360,7 +373,9 @@ export function SetupWizard() {
                         type="date"
                         min={goal.start || undefined}
                         value={goal.end}
-                        onChange={e => setGoal({ ...goal, end: e.target.value })}
+                        onChange={e => {
+                          setGoal({ ...goal, end: e.target.value });
+                        }}
                       />
                     </label>
                   </div>
@@ -390,7 +405,14 @@ export function SetupWizard() {
 
         <footer className="sticky bottom-0 -mx-[22px] flex items-center justify-between border-t border-ink-30 bg-paper px-[22px] pt-[18px] pb-[max(24px,env(safe-area-inset-bottom))] md:static md:mx-0 md:px-0 md:pb-10">
           {step > 0 && (
-            <button type="button" className={buttonClassName()} disabled={busy} onClick={() => go(step - 1)}>
+            <button
+              type="button"
+              className={buttonClassName()}
+              disabled={busy}
+              onClick={() => {
+                go(step - 1);
+              }}
+            >
               ← BACK
             </button>
           )}
@@ -400,7 +422,9 @@ export function SetupWizard() {
                 type="button"
                 className={buttonClassName({ variant: 'primary' })}
                 disabled={locked}
-                onClick={() => go(step + 1)}
+                onClick={() => {
+                  go(step + 1);
+                }}
               >
                 CONTINUE →
               </button>
@@ -434,7 +458,7 @@ function StepIndicator({ step }: { step: number }) {
             key={s.label}
             aria-current={state === 'current' ? 'step' : undefined}
             className="absolute top-0 h-full w-0"
-            style={{ left: `${(i / LAST) * 100}%` }}
+            style={{ left: `${String((i / LAST) * 100)}%` }}
           >
             {state === 'current' ? (
               <HatchFill className={cn(dot, 'bg-paper')} />
@@ -463,7 +487,12 @@ function ConnectList({ connections }: { connections: SetupConnection[] }) {
   const [copied, setCopied] = useState('');
   const [copyError, setCopyError] = useState('');
   const resetTimer = useRef(0);
-  useEffect(() => () => window.clearTimeout(resetTimer.current), []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(resetTimer.current);
+    },
+    [],
+  );
 
   async function copy() {
     const url = mcpURL(window.location.origin);
@@ -472,7 +501,9 @@ function ConnectList({ connections }: { connections: SetupConnection[] }) {
       await navigator.clipboard.writeText(url);
       setCopied(url);
       window.clearTimeout(resetTimer.current);
-      resetTimer.current = window.setTimeout(() => setCopied(''), 2500);
+      resetTimer.current = window.setTimeout(() => {
+        setCopied('');
+      }, 2500);
     } catch (e) {
       console.warn('Clipboard write failed', e);
       setCopyError(`Copy failed. The MCP URL is ${url}`);

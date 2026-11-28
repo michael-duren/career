@@ -43,7 +43,9 @@ export function ThemePicker({ size = 'small', className = '' }: { size?: 'small'
               name="theme"
               value={t}
               checked={theme === t}
-              onChange={() => pick(t)}
+              onChange={() => {
+                pick(t);
+              }}
               className="ui-sr-only"
             />
             {large ? (

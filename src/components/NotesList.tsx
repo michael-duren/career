@@ -6,7 +6,7 @@ import { Box, Button, IconButton, Label, Progress, SearchField, SectionHeader } 
 
 export const noteHref = (note: Pick<Note, 'id'>) => `/notes/${note.id.split('/').map(encodeURIComponent).join('/')}`;
 
-type Props = {
+interface Props {
   /** null while the list is loading. */
   notes: Note[] | null;
   /** The notes to show: already filtered by topic and search, in display order. */
@@ -21,9 +21,9 @@ type Props = {
   /** The list failed to load: say so and offer a retry instead of "Loading…". */
   failed: boolean;
   onReload: () => void;
-};
+}
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const plural = (count: number, word: string) => `${String(count)} ${word}${count === 1 ? '' : 's'}`;
 
 /** Words, then the todo progress (hatch on a measurement line + "done/total") when the note has todos. */
 function NoteFooter({ note }: { note: Note }) {
@@ -107,7 +107,9 @@ export function NotesList({
             <SearchField
               label="Search notes"
               value={query}
-              onChange={event => onQuery(event.target.value)}
+              onChange={event => {
+                onQuery(event.target.value);
+              }}
               className="w-[240px]"
             />
             <Button variant="primary" disabled={!notes || busy} onClick={onCreate}>
@@ -126,7 +128,9 @@ export function NotesList({
                     key={choice.name ?? '\u0000all'}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => onTopic(choice.name)}
+                    onClick={() => {
+                      onTopic(choice.name);
+                    }}
                     className={cn(
                       'flex min-h-[34px] items-center justify-between gap-3 border-0 border-l border-solid bg-transparent py-1 pr-0 text-left text-sm text-ink hover:bg-ink-05',
                       active ? 'border-ink pl-2.5 font-normal' : 'border-transparent pl-2.5 font-light',
@@ -199,7 +203,9 @@ export function NotesList({
         <SearchField
           label="Search notes"
           value={query}
-          onChange={event => onQuery(event.target.value)}
+          onChange={event => {
+            onQuery(event.target.value);
+          }}
           className="mt-4"
         />
         {notes && (
@@ -211,7 +217,9 @@ export function NotesList({
                   key={choice.name ?? '\u0000all'}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => onTopic(choice.name)}
+                  onClick={() => {
+                    onTopic(choice.name);
+                  }}
                   className={cn(
                     'h-9 flex-none border border-solid px-3 font-mono text-[10px] font-medium uppercase tracking-[0.08em] whitespace-nowrap',
                     active ? 'border-ink bg-ink text-paper' : 'border-ink-30 bg-transparent text-ink',

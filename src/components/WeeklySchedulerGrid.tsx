@@ -22,7 +22,7 @@ import { proposePlacement, type PlacementResult } from '../lib/scheduler-placeme
 type DragItem =
   | { kind: 'assignment'; assignment: Assignment; durationMinutes: number }
   | { kind: 'session'; session: SchedulerSession };
-type Gesture = {
+interface Gesture {
   pointerId: number;
   source: HTMLElement;
   startX: number;
@@ -32,8 +32,8 @@ type Gesture = {
   grabOffsetMinutes: number;
   proposal: PlacementResult | null;
   stop: () => void;
-};
-type Preview = {
+}
+interface Preview {
   date: string;
   top: number;
   height: number;
@@ -42,12 +42,12 @@ type Preview = {
   label: string;
   duration: number;
   result: PlacementResult;
-};
-export type SchedulerGridHandle = {
+}
+export interface SchedulerGridHandle {
   beginAssignment: (event: PointerEvent<HTMLElement>, assignment: Assignment, durationMinutes: number) => void;
   consumeClick: () => boolean;
-};
-type Props = {
+}
+interface Props {
   busy: boolean;
   now: number;
   week: SchedulerWeek;
@@ -59,9 +59,9 @@ type Props = {
   edit: (session: SchedulerSession) => void;
   deleteSession: (session: SchedulerSession) => void;
   copySession: (session: SchedulerSession) => void;
-  pasteSession?: (date: string) => void;
+  pasteSession?: ((date: string) => void) | undefined;
   place: (result: PlacementResult) => void;
-};
+}
 const intervalMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const dayName = (date: string) => formatWeekdayDate(date);
 const activeInterval = (session: SchedulerSession) =>
@@ -79,16 +79,18 @@ function displayLanes(sessions: SchedulerSession[], date: string, zone: string) 
   const assigned = new Map<string, number>();
   for (const entry of entries) {
     const end = entry.top + entry.height;
-    let lane = lanes.findIndex(items => items.every(item => item.end <= entry.top || item.top >= end));
-    if (lane < 0) {
-      lane = lanes.length;
-      lanes.push([]);
-    }
-    lanes[lane].push({ top: entry.top, end });
+    const index = lanes.findIndex(items => items.every(item => item.end <= entry.top || item.top >= end));
+    const found = index < 0 ? undefined : lanes.at(index);
+    const items = found ?? [];
+    const lane = found ? index : lanes.push(items) - 1;
+    items.push({ top: entry.top, end });
     assigned.set(entry.id, lane);
   }
   return { assigned, count: Math.max(1, lanes.length) };
 }
+
+/** The string, or undefined when it is missing or empty. */
+const filled = (value: string | undefined) => (value === '' ? undefined : value);
 
 export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(function WeeklySchedulerGrid(
   {
@@ -124,7 +126,12 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
     setPreview(null);
     setOutside(null);
   }
-  useEffect(() => () => clearGesture(), [week.week]);
+  useEffect(
+    () => () => {
+      clearGesture();
+    },
+    [week.week],
+  );
 
   useEffect(() => {
     if (busy) clearGesture();
@@ -153,7 +160,9 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
       moved: false,
       grabOffsetMinutes,
       proposal: null,
-      stop: () => {},
+      stop: () => {
+        /* Replaced below once the gesture listens for pointer events. */
+      },
     };
     gesture.current = current;
     source.setPointerCapture(event.pointerId);
@@ -311,8 +320,9 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
     frame = requestAnimationFrame(autoScroll);
   }
   const handle: SchedulerGridHandle = {
-    beginAssignment: (event, assignment, durationMinutes) =>
-      begin(event, { kind: 'assignment', assignment, durationMinutes }),
+    beginAssignment: (event, assignment, durationMinutes) => {
+      begin(event, { kind: 'assignment', assignment, durationMinutes });
+    },
     consumeClick: () => {
       const value = suppressClick.current;
       suppressClick.current = false;
@@ -338,7 +348,9 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
               aria-pressed={day.date === selectedDay}
               aria-current={day.date === today ? 'date' : undefined}
               aria-label={dayName(day.date)}
-              onClick={() => selectDay(day.date)}
+              onClick={() => {
+                selectDay(day.date);
+              }}
             >
               <span>{dow}</span>
               <span>{num}</span>
@@ -348,7 +360,13 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
       </div>
       {pasteSession && (
         <div className="scheduler-actions scheduler-paste">
-          <Button size="sm" disabled={busy} onClick={() => pasteSession(selectedDay)}>
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              pasteSession(selectedDay);
+            }}
+          >
             Paste onto {dayName(selectedDay)}
           </Button>
           <span>Choose a day, then set the copy’s time in the editor.</span>
@@ -383,7 +401,9 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
                     disabled={busy}
                     aria-label={`Select ${day.date}`}
                     aria-pressed={day.date === selectedDay}
-                    onClick={() => selectDay(day.date)}
+                    onClick={() => {
+                      selectDay(day.date);
+                    }}
                   >
                     {dow} {num}
                   </button>
@@ -392,12 +412,16 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
                   disabled={busy}
                   aria-label={`Add session on ${day.date}`}
                   title="Add session"
-                  onClick={() => addSession(day.date)}
+                  onClick={() => {
+                    addSession(day.date);
+                  }}
                 >
                   ＋
                 </button>
               </div>
+              {/* Double-click is a pointer shortcut; the Add session button above does the same from the keyboard. */}
               <div
+                role="presentation"
                 className="scheduler-day-body"
                 data-scheduler-date={day.date}
                 style={{ height }}
@@ -443,7 +467,8 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
                 })}
                 {week.sessions
                   .filter(
-                    session => (session.actual?.date || session.date) === day.date && session.state !== 'canceled',
+                    session =>
+                      (filled(session.actual?.date) ?? session.date) === day.date && session.state !== 'canceled',
                   )
                   .map(session => {
                     const interval = activeInterval(session);
@@ -465,10 +490,10 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
                         key={session.id}
                         data-session-id={session.id}
                         data-duration-minutes={duration}
-                        title={`${session.assignment.title} · ${displayClock(top)} – ${displayClock(end)} · ${duration} min · ${offsets}`}
+                        title={`${session.assignment.title} · ${displayClock(top)} – ${displayClock(end)} · ${String(duration)} min · ${offsets}`}
                         style={{
-                          left: `calc(${(lane * 100) / lanes.count}% + 3px)`,
-                          right: `calc(${((lanes.count - lane - 1) * 100) / lanes.count}% + 3px)`,
+                          left: `calc(${String((lane * 100) / lanes.count)}% + 3px)`,
+                          right: `calc(${String(((lanes.count - lane - 1) * 100) / lanes.count)}% + 3px)`,
                           top: top - axisStart,
                           height: Math.max(1, duration),
                         }}
@@ -477,7 +502,13 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
                         <button
                           disabled={busy}
                           className="scheduler-block-main"
-                          onPointerDown={interval ? event => begin(event, { kind: 'session', session }) : undefined}
+                          onPointerDown={
+                            interval
+                              ? event => {
+                                  begin(event, { kind: 'session', session });
+                                }
+                              : undefined
+                          }
                           onClick={() => {
                             if (!handle.consumeClick()) edit(session);
                           }}
@@ -495,7 +526,7 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
                             </span>
                           </small>
                           <small className={session.attention || state === 'skipped' ? undefined : 'ui-sr-only'}>
-                            {session.attention ||
+                            {filled(session.attention) ??
                               (session.actual ? `${session.actual.status} actual` : goalId ? 'Planned' : 'Non-goal')}
                             {session.ruleId ? ' · Weekly' : ''}
                           </small>
@@ -507,7 +538,9 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
                             className="scheduler-icon-btn"
                             aria-label={`Copy ${session.assignment.title}`}
                             title="Copy session"
-                            onClick={() => copySession(session)}
+                            onClick={() => {
+                              copySession(session);
+                            }}
                           >
                             ⧉
                           </button>
@@ -517,7 +550,9 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
                               className="scheduler-icon-btn"
                               aria-label={`Delete ${session.assignment.title}`}
                               title="Delete session"
-                              onClick={() => deleteSession(session)}
+                              onClick={() => {
+                                deleteSession(session);
+                              }}
                             >
                               ×
                             </button>
@@ -573,7 +608,7 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
                     className="scheduler-now"
                     time={new Date(now)}
                     timeZone={zone}
-                    style={{ top: nowMinute! - axisStart }}
+                    style={{ top: nowMinute - axisStart }}
                   />
                 )}
                 {shown && (
@@ -595,7 +630,7 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
                         {shown.result.kind === 'invalid'
                           ? shown.result.message
                           : shown.result.conflictIds.length
-                            ? `Overlaps ${shown.result.conflictIds.length} known reservation(s). Save will be checked again.`
+                            ? `Overlaps ${String(shown.result.conflictIds.length)} known reservation(s). Save will be checked again.`
                             : 'Ready to place. Save will be checked again.'}
                       </span>
                     </div>
@@ -628,7 +663,9 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
                 <Button
                   size="sm"
                   disabled={busy}
-                  onClick={() => copySession(session)}
+                  onClick={() => {
+                    copySession(session);
+                  }}
                   aria-label={`Copy ${session.assignment.title}`}
                 >
                   Copy
@@ -636,7 +673,9 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
                 <Button
                   size="sm"
                   disabled={busy}
-                  onClick={() => edit(session)}
+                  onClick={() => {
+                    edit(session);
+                  }}
                   aria-label={`Edit ${session.assignment.title}`}
                 >
                   Edit
@@ -646,7 +685,9 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
                     size="sm"
                     variant="danger"
                     disabled={busy}
-                    onClick={() => deleteSession(session)}
+                    onClick={() => {
+                      deleteSession(session);
+                    }}
                     aria-label={`Delete ${session.assignment.title}`}
                   >
                     Delete

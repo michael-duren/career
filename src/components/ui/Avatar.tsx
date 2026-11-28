@@ -22,7 +22,7 @@ export function Avatar({
 }) {
   const [failed, setFailed] = useState<string>();
   const clamped = Number.isFinite(size) ? Math.min(46, Math.max(28, size)) : 34;
-  const style = { '--ui-avatar-size': `${clamped}px` } as CSSProperties;
+  const style = { '--ui-avatar-size': `${String(clamped)}px` } as CSSProperties;
   const classes = cn('ui-avatar', muted && 'ui-avatar--muted', className);
   if (src && failed !== src) {
     return (
@@ -35,7 +35,9 @@ export function Avatar({
         decoding="async"
         style={style}
         className={cn(classes, 'ui-avatar--photo')}
-        onError={() => setFailed(src)}
+        onError={() => {
+          setFailed(src);
+        }}
       />
     );
   }

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { z } from 'zod';
 import { enqueueClip, queuedClips, syncClips, type QueuedClip } from '../lib/running-queue';
 import { recordingStamp, waveformPoints } from '../lib/audio-thoughts';
 import { cn } from '../lib/utils';
@@ -7,9 +8,11 @@ import { Button, Label, buttonClassName } from './ui';
 const MAX_MS = 1800000,
   TICK_MS = 100,
   FLOOR_DB = -60;
+// The waveform draws only the latest levels; keep more than any width needs.
+const MAX_LEVELS = 400;
 const clock = (ms: number) => {
   const t = Math.floor(ms / 100);
-  return `${String(Math.floor(t / 600)).padStart(2, '0')}:${String(Math.floor(t / 10) % 60).padStart(2, '0')}.${t % 10}`;
+  return `${String(Math.floor(t / 600)).padStart(2, '0')}:${String(Math.floor(t / 10) % 60).padStart(2, '0')}.${String(t % 10)}`;
 };
 const toMeter = (rms: number) =>
   rms <= 0 ? 0 : Math.max(0, Math.min(1, (20 * Math.log10(rms) - FLOOR_DB) / -FLOOR_DB));
@@ -49,45 +52,61 @@ export default function RunningRecorder() {
   const [elapsed, setElapsed] = useState(0),
     [waiting, setWaiting] = useState(0);
   const [level, setLevel] = useState(0);
+  // Syncing starts true: the mount effect starts the first sync.
   const [error, setError] = useState(''),
     [message, setMessage] = useState(''),
     [rescue, setRescue] = useState(''),
-    [syncing, setSyncing] = useState(false);
+    [syncing, setSyncing] = useState(true);
   const recorder = useRef<MediaRecorder | null>(null),
     wake = useRef<WakeLockSentinel | null>(null);
   const audioContext = useRef<AudioContext | null>(null),
     timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const pending = useRef<QueuedClip | null>(null),
     started = useRef(0);
-  // Level history lives in a ref; the elapsed tick re-renders the waveform without copying the array.
-  const history = useRef<number[]>([]);
-  const count = () =>
+  // The latest input levels, newest last.
+  const [history, setHistory] = useState<number[]>([]);
+  // These only touch refs and state setters, so they never change and the mount effect runs once.
+  const count = useCallback(() => {
     void queuedClips()
-      .then(c => setWaiting(c.length))
-      .catch(() => setError('Local audio storage unavailable. Keep this tab open and download your recording.'));
-  const sync = () => {
+      .then(c => {
+        setWaiting(c.length);
+      })
+      .catch(() => {
+        setError('Local audio storage unavailable. Keep this tab open and download your recording.');
+      });
+  }, []);
+  // Uploads the queued takes; the caller sets syncing first.
+  const upload = useCallback(() => {
     count();
-    setSyncing(true);
     void syncClips(count)
-      .catch(e => setMessage(e.message))
-      .finally(() => setSyncing(false));
-  };
-  async function holdScreen() {
+      .catch((e: unknown) => {
+        setMessage(e instanceof Error ? e.message : '');
+      })
+      .finally(() => {
+        setSyncing(false);
+      });
+  }, [count]);
+  const sync = useCallback(() => {
+    setSyncing(true);
+    upload();
+  }, [upload]);
+  const holdScreen = useCallback(async () => {
     try {
-      if (document.visibilityState === 'visible' && navigator.wakeLock)
+      // Not every browser has a wake lock.
+      if (document.visibilityState === 'visible' && 'wakeLock' in navigator)
         wake.current = await navigator.wakeLock.request('screen');
     } catch {
       setMessage('Screen wake lock unavailable. Keep the screen on while recording.');
     }
-  }
-  function release() {
+  }, []);
+  const release = useCallback(() => {
     clearInterval(timer.current);
     void wake.current?.release();
     wake.current = null;
     void audioContext.current?.close();
     audioContext.current = null;
     setLevel(0);
-  }
+  }, []);
   async function save(clip: QueuedClip) {
     pending.current = clip;
     try {
@@ -111,7 +130,12 @@ export default function RunningRecorder() {
     setMessage('');
     let stream: MediaStream | undefined;
     try {
-      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined')
+      // mediaDevices is missing outside a secure context.
+      if (
+        typeof navigator.mediaDevices !== 'object' ||
+        typeof navigator.mediaDevices.getUserMedia !== 'function' ||
+        typeof MediaRecorder === 'undefined'
+      )
         throw new Error('Recording unavailable in this browser. Import a voice memo instead.');
       stream = await navigator.mediaDevices.getUserMedia({
         audio: { noiseSuppression: true, echoCancellation: true, autoGainControl: true },
@@ -133,12 +157,14 @@ export default function RunningRecorder() {
         if (next.state !== 'inactive') next.stop();
       };
       next.onstop = () => {
-        stream?.getTracks().forEach(track => track.stop());
+        stream?.getTracks().forEach(track => {
+          track.stop();
+        });
         release();
         setRecording(false);
         // Idle draws a flat line again; the next take starts a fresh trace.
-        history.current = [];
-        const audio = new Blob(chunks, { type: next.mimeType || mimeType || 'audio/webm' });
+        setHistory([]);
+        const audio = new Blob(chunks, { type: next.mimeType || (mimeType ?? 'audio/webm') });
         if (audio.size)
           void save({ clientId, recordedAt, durationMs: Math.min(MAX_MS, Date.now() - started.current), audio });
         else setError('No audio was captured. Try importing a native voice memo.');
@@ -146,8 +172,9 @@ export default function RunningRecorder() {
       next.start(1000);
       setRecording(true);
       setElapsed(0);
-      history.current = [];
-      navigator.vibrate?.(50);
+      setHistory([]);
+      // Not every browser can vibrate.
+      if ('vibrate' in navigator) navigator.vibrate(50);
       await holdScreen();
       // Stop can land while the wake lock request is pending; don't start metering a finished take.
       if (next.state === 'inactive') {
@@ -172,7 +199,7 @@ export default function RunningRecorder() {
           analyser.getFloatTimeDomainData(samples);
           const rms = Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length),
             value = toMeter(rms);
-          history.current.push(value);
+          setHistory(current => [...current.slice(1 - MAX_LEVELS), value]);
           setLevel(value);
         }
         if (ms >= MAX_MS || chunks.reduce((sum, c) => sum + c.size, 0) > 14 * 1024 * 1024) {
@@ -180,7 +207,9 @@ export default function RunningRecorder() {
         }
       }, TICK_MS);
     } catch (e) {
-      stream?.getTracks().forEach(track => track.stop());
+      stream?.getTracks().forEach(track => {
+        track.stop();
+      });
       release();
       setError((e as Error).message);
     } finally {
@@ -188,8 +217,10 @@ export default function RunningRecorder() {
     }
   }
   useEffect(() => {
-    sync();
-    const online = () => sync();
+    upload();
+    const online = () => {
+      sync();
+    };
     const visible = () => {
       if (recorder.current?.state === 'recording') void holdScreen();
       else sync();
@@ -212,7 +243,7 @@ export default function RunningRecorder() {
       if (recorder.current?.state === 'recording') recorder.current.stop();
       release();
     };
-  }, []);
+  }, [count, upload, sync, holdScreen, release]);
   async function importFile(file: File) {
     if (file.size > 15 * 1024 * 1024 || !file.size) {
       setError('Choose an audio file between 1 byte and 15 MiB.');
@@ -238,10 +269,15 @@ export default function RunningRecorder() {
     try {
       const audio = new Audio(url);
       const duration = await new Promise<number>((resolve, reject) => {
-        audio.onloadedmetadata = () => resolve(audio.duration);
-        audio.onerror = () =>
+        audio.onloadedmetadata = () => {
+          resolve(audio.duration);
+        };
+        audio.onerror = () => {
           reject(new Error('This browser cannot read the audio duration. Convert the memo to MP3, M4A, or WAV first.'));
-        setTimeout(() => reject(new Error('Could not read audio duration.')), 10000);
+        };
+        setTimeout(() => {
+          reject(new Error('Could not read audio duration.'));
+        }, 10000);
       });
       if (!Number.isFinite(duration) || duration > 1800)
         throw new Error('Import a clip no longer than 30 minutes with readable duration metadata.');
@@ -318,7 +354,7 @@ export default function RunningRecorder() {
             {clock(elapsed)} <span className="text-ink-60">/ 30:00</span>
           </p>
         )}
-        <Waveform history={history.current} level={level} recording={recording} />
+        <Waveform history={history} level={level} recording={recording} />
         <Label className="!text-[9px] md:hidden">{waiting} waiting to upload · works offline</Label>
         <div className="grid w-full grid-cols-2 border-0 border-t border-solid border-ink-30 pt-3.5 max-md:hidden">
           <span className="flex flex-col">
@@ -357,7 +393,7 @@ export default function RunningRecorder() {
         </span>
         <span className="ui-sr-only" role="status">
           {starting ? 'Opening microphone' : recording ? 'Recording' : 'Ready'}.{' '}
-          {waiting ? `${waiting} waiting to upload` : 'All clips uploaded'}.
+          {waiting ? `${String(waiting)} waiting to upload` : 'All clips uploaded'}.
         </span>
         {(message || error || rescue) && (
           <div className="flex w-full flex-col gap-2 text-sm">
@@ -397,7 +433,18 @@ const statusTone: Record<string, string> = {
   transcribing: 'bg-ink animate-pulse',
   failed: 'bg-accent',
 };
-type Clip = { clipId: string; status: string; transcript: string; error: string; recordedAt: string };
+const clipsSchema = z.object({
+  clips: z.array(
+    z.object({
+      clipId: z.string(),
+      status: z.string(),
+      transcript: z.string(),
+      error: z.string(),
+      recordedAt: z.string(),
+    }),
+  ),
+});
+type Clip = z.infer<typeof clipsSchema>['clips'][number];
 const clipStamp = (recordedAt: string) => {
   const { date, time } = recordingStamp(recordedAt);
   return date ? `${date} · ${time}` : '';
@@ -411,9 +458,10 @@ export function RunningClips({ noteId }: { noteId: string }) {
       try {
         const response = await fetch(`/api/running/${encodeURIComponent(noteId)}/status`, { cache: 'no-store' });
         if (!response.ok) throw new Error('Clip statuses unavailable.');
-        const data = await response.json();
+        const data = clipsSchema.safeParse(await response.json());
+        if (!data.success) throw new Error('Clip statuses unavailable.');
         if (live) {
-          setClips(data.clips);
+          setClips(data.data.clips);
           setError('');
         }
       } catch (e) {
@@ -421,12 +469,26 @@ export function RunningClips({ noteId }: { noteId: string }) {
       }
     };
     void load();
-    const timer = setInterval(load, 5000);
+    const timer = setInterval(() => {
+      void load();
+    }, 5000);
     return () => {
       live = false;
       clearInterval(timer);
     };
   }, [noteId]);
+  async function retranscribe(clipId: string) {
+    try {
+      const r = await fetch(`/api/running/clips/${encodeURIComponent(noteId)}/${clipId}/retranscribe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!r.ok) throw new Error('Could not queue transcription.');
+      setClips(current => current.map(c => (c.clipId === clipId ? { ...c, status: 'pending' } : c)));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   // Thoughts typed in the editor have no takes; skip the empty panel.
   if (!clips.length && !error) return null;
   return (
@@ -471,17 +533,8 @@ export function RunningClips({ noteId }: { noteId: string }) {
               <Button
                 size="sm"
                 disabled={clip.status === 'transcribing'}
-                onClick={async () => {
-                  try {
-                    const r = await fetch(
-                      `/api/running/clips/${encodeURIComponent(noteId)}/${clip.clipId}/retranscribe`,
-                      { method: 'POST', headers: { 'Content-Type': 'application/json' } },
-                    );
-                    if (!r.ok) throw new Error('Could not queue transcription.');
-                    setClips(current => current.map(c => (c.clipId === clip.clipId ? { ...c, status: 'pending' } : c)));
-                  } catch (e) {
-                    setError((e as Error).message);
-                  }
+                onClick={() => {
+                  void retranscribe(clip.clipId);
                 }}
               >
                 Retranscribe

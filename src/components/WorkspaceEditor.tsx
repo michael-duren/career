@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import RunningRecorder, { RunningClips } from './RunningRecorder';
 import { AudioThoughts } from './AudioThoughts';
 import MarkdownPreview from './MarkdownPreview';
@@ -33,25 +33,51 @@ const labels = {
   document: 'page',
 };
 
-type EntryResult = { entry: Entry; revision: string };
+interface EntryResult {
+  entry: Entry;
+  revision: string;
+}
 function signInAgain(): never {
   location.assign(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`);
   throw new Error('Your session expired. Sign in again.');
 }
-async function request(kind: EntryKind, method = 'GET', input?: unknown, id?: string): Promise<any> {
-  if (method === 'GET' && !id) {
-    const entries: EntryResult[] = [];
-    let offset = 0;
-    do {
-      const response = await fetch(`/api/entries/${kind}?limit=100&offset=${offset}`, { cache: 'no-store' });
-      if (response.status === 401) signInAgain();
-      const page = await response.json();
-      if (!response.ok) throw new Error(page.error || 'Request failed. Please retry.');
-      entries.push(...page.entries);
-      offset = page.nextOffset ?? -1;
-    } while (offset >= 0);
-    return { entries };
+const FAILED = 'Request failed. Please retry.';
+/** The API's error message, when the body has a non-empty one. */
+function errorText(body: unknown): string | undefined {
+  if (typeof body !== 'object' || body === null || !('error' in body)) return undefined;
+  return typeof body.error === 'string' && body.error !== '' ? body.error : undefined;
+}
+/**
+ * The API's { entry, revision } envelope. Only the envelope is checked: the entry is the server's
+ * own type, which the editor trusts as it did before.
+ */
+function entryResult(value: unknown): EntryResult {
+  if (typeof value !== 'object' || value === null || !('entry' in value) || !('revision' in value)) {
+    throw new Error(FAILED);
   }
+  const { entry, revision } = value;
+  if (typeof entry !== 'object' || entry === null || typeof revision !== 'string') throw new Error(FAILED);
+  return { entry: entry as Entry, revision };
+}
+/** Every entry of a kind, a page of 100 at a time. */
+async function listEntries(kind: EntryKind): Promise<EntryResult[]> {
+  const entries: EntryResult[] = [];
+  let offset = 0;
+  do {
+    const response = await fetch(`/api/entries/${kind}?limit=100&offset=${String(offset)}`, { cache: 'no-store' });
+    if (response.status === 401) signInAgain();
+    const page: unknown = await response.json();
+    if (!response.ok) throw new Error(errorText(page) ?? FAILED);
+    if (typeof page !== 'object' || page === null || !('entries' in page) || !Array.isArray(page.entries)) {
+      throw new Error(FAILED);
+    }
+    entries.push(...page.entries.map(entryResult));
+    const next = 'nextOffset' in page ? page.nextOffset : undefined;
+    offset = typeof next === 'number' ? next : -1;
+  } while (offset >= 0);
+  return entries;
+}
+async function request(kind: EntryKind, method = 'GET', input?: unknown, id?: string): Promise<unknown> {
   const query = id ? `?id=${encodeURIComponent(id)}` : '';
   const response = await fetch(
     `/api/entries/${kind}${method === 'GET' ? query : ''}`,
@@ -64,15 +90,37 @@ async function request(kind: EntryKind, method = 'GET', input?: unknown, id?: st
         },
   );
   if (response.status === 401) signInAgain();
-  const result = await response.json();
-  if (!response.ok)
-    throw Object.assign(new Error(result.error || 'Request failed. Please retry.'), { status: response.status });
+  const result: unknown = await response.json();
+  if (!response.ok) throw Object.assign(new Error(errorText(result) ?? FAILED), { status: response.status });
   return result;
 }
 const httpStatus = (e: unknown) => (e as { status?: number }).status;
 
 function draftKey(kind: string) {
-  return `career-workspace:v1:${localStorage.getItem('auth_username') || 'user'}:${kind}`;
+  const username = localStorage.getItem('auth_username');
+  return `career-workspace:v1:${username === null || username === '' ? 'user' : username}:${kind}`;
+}
+/** The recordedAt of each clip in a running status response; clips without one are skipped. */
+function clipTimes(result: unknown): string[] {
+  if (typeof result !== 'object' || result === null || !('clips' in result) || !Array.isArray(result.clips)) return [];
+  return result.clips.flatMap((clip: unknown) =>
+    typeof clip === 'object' && clip !== null && 'recordedAt' in clip && typeof clip.recordedAt === 'string'
+      ? [clip.recordedAt]
+      : [],
+  );
+}
+/** A draft saved in local storage: an entry with a string body and a tags array, and its base revision. */
+function savedDraft(value: unknown): { entry: Entry; revision: string | null } | null {
+  if (typeof value !== 'object' || value === null || !('entry' in value)) return null;
+  const { entry } = value;
+  if (typeof entry !== 'object' || entry === null || !('body' in entry) || !('tags' in entry)) return null;
+  if (typeof entry.body !== 'string' || !Array.isArray(entry.tags)) return null;
+  const revision = 'revision' in value && typeof value.revision === 'string' ? value.revision : null;
+  return { entry: entry as Entry, revision };
+}
+/** A week's list label: the hours logged, or "Work journal" for weeks saved before hour tracking. */
+function weekLabel(hours: Record<string, number> | undefined): string {
+  return hours ? `${String(Object.values(hours).reduce((a, b) => a + b, 0))}h logged` : 'Work journal';
 }
 function Preview({ body }: { body: string }) {
   return <MarkdownPreview body={body} />;
@@ -100,6 +148,8 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
   const focusAfterDelete = useRef<string | null>(null);
   const listPosition = useRef<{ scroll: number; focus: HTMLElement | null } | null>(null);
   const recovered = useRef(false);
+  // Read after an await, where TypeScript would keep an earlier narrowing of recovered.current.
+  const draftRecovered = () => recovered.current;
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [entry, setEntry] = useState<Entry | null>(null);
   const [baseRevision, setBaseRevision] = useState<string | null>(null);
@@ -140,15 +190,18 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
   }
   async function load() {
     setError('');
+    await fetchEntries();
+  }
+  /** Loads the list and, once, the entry the page asked for. load() also clears the error first. */
+  async function fetchEntries() {
     try {
-      const next = await request(kind);
-      const list = next.entries.map((item: EntryResult) => item.entry) as Entry[];
+      const list = (await listEntries(kind)).map(item => item.entry);
       setEntries(list);
       const pathID =
         kind === 'note' && window.location.pathname.startsWith('/notes/')
           ? decodeURIComponent(window.location.pathname.slice('/notes/'.length))
           : null;
-      const requested = initialId || pathID || new URLSearchParams(window.location.search).get('id');
+      const requested = [initialId, pathID, new URLSearchParams(window.location.search).get('id')].find(id => !!id);
       if (kind === 'note' && requested && !initializedTopics.current) {
         const linkedNote = list.find(note => entryId(note) === requested);
         if (linkedNote && 'topic' in linkedNote) setSelectedTopic(linkedNote.topic);
@@ -158,7 +211,8 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
         openedInitialEntry.current = true;
         const selection = ++selectionRequest.current;
         const found = (await request(kind, 'GET', undefined, requested).catch(() => null)) as EntryResult | null;
-        if (selection !== selectionRequest.current || recovered.current) return;
+        // A draft can be recovered while the entry loads.
+        if (selection !== selectionRequest.current || draftRecovered()) return;
         if (found) {
           setEntry(found.entry);
           setBaseRevision(found.revision);
@@ -168,20 +222,29 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
       setError((e as Error).message);
     }
   }
-  useEffect(() => {
+  // Effect events: the list loads once on mount, not each time these functions are redefined.
+  const loadFirst = useEffectEvent(() => {
+    void fetchEntries();
+  });
+  const reload = useEffectEvent(() => {
     void load();
+  });
+  useEffect(() => {
+    loadFirst();
     const refresh = () => {
-      void load();
+      reload();
     };
     window.addEventListener('workspace-saved', refresh);
-    return () => window.removeEventListener('workspace-saved', refresh);
+    return () => {
+      window.removeEventListener('workspace-saved', refresh);
+    };
   }, []);
   useEffect(() => {
     try {
       const saved = localStorage.getItem(draftKey(kind));
       if (saved) {
-        const draft = JSON.parse(saved);
-        if (draft.entry && typeof draft.entry.body === 'string' && Array.isArray(draft.entry.tags)) {
+        const draft = savedDraft(JSON.parse(saved));
+        if (draft) {
           recovered.current = true;
           setEntry(draft.entry);
           setBaseRevision(draft.revision);
@@ -228,12 +291,15 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
       setBaseRevision(null);
     } else {
       void request(kind, 'GET', undefined, entryId(next))
-        .then((detail: EntryResult) => {
+        .then(value => {
           if (selection !== selectionRequest.current) return;
+          const detail = value as EntryResult;
           setEntry(detail.entry);
           setBaseRevision(detail.revision);
         })
-        .catch(e => setError(e instanceof Error ? e.message : 'Entry could not be loaded.'));
+        .catch((e: unknown) => {
+          setError(e instanceof Error ? e.message : 'Entry could not be loaded.');
+        });
     }
     setEditing(edit);
     setDirty(false);
@@ -333,8 +399,8 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
   // ?new=1 (the Companies page's "+ Add company") opens a blank entry once the list has loaded,
   // unless a draft was recovered or ?id= asked for an entry.
   const openedNew = useRef(false);
-  useEffect(() => {
-    if (!entries || openedNew.current) return;
+  const openNew = useEffectEvent(() => {
+    if (openedNew.current) return;
     openedNew.current = true;
     const url = new URL(window.location.href);
     if (url.searchParams.get('new') !== '1') return;
@@ -343,6 +409,9 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
     window.history.replaceState(window.history.state, '', url);
     if (url.searchParams.get('id') || initialId || recovered.current || entry) return;
     create();
+  });
+  useEffect(() => {
+    if (entries) openNew();
   }, [entries]);
 
   async function save() {
@@ -356,7 +425,7 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
           ? { ...entry, title: thoughtTitle(entry.body) || THOUGHT_PLACEHOLDER }
           : entry;
       const next = (await request(kind, 'POST', { entry: input, revision: baseRevision })) as EntryResult;
-      const savedEntry = next.entry as Entry;
+      const savedEntry = next.entry;
       setEntries((current: Entry[] | null) => [
         ...(current ?? []).filter(n => entryId(n) !== entryId(entry)),
         savedEntry,
@@ -385,7 +454,7 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
    */
   async function saveTodos(todos: NoteTodo[]): Promise<boolean> {
     if (!entry || !('topic' in entry)) return false;
-    setEntry(current => (current ? ({ ...current, todos } as Entry) : current));
+    setEntry(current => (current ? { ...current, todos } : current));
     const queue = todoQueue.current;
     queue.pending = todos;
     // Queued callers learn the outcome of the save that carries their change.
@@ -408,7 +477,9 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
       setEntries(current => [...(current ?? []).filter(item => entryId(item) !== entryId(saved)), saved]);
       setStatus('Saved.');
       window.dispatchEvent(new Event('workspace-saved'));
-      queue.waiters.splice(0).forEach(resolve => resolve(true));
+      queue.waiters.splice(0).forEach(resolve => {
+        resolve(true);
+      });
       return true;
     } catch (e) {
       queue.pending = null;
@@ -419,7 +490,9 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
         setEntry(detail.entry);
         setBaseRevision(detail.revision);
       }
-      queue.waiters.splice(0).forEach(resolve => resolve(false));
+      queue.waiters.splice(0).forEach(resolve => {
+        resolve(false);
+      });
       return false;
     } finally {
       // Changes made during the failure reload were reverted with it.
@@ -456,7 +529,8 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
   /** Deletes a thought straight from its card, without opening it first. */
   async function removeThought(thought: RunningNote) {
     const index = filtered.findIndex(item => entryId(item) === thought.id);
-    const neighbour = filtered[index + 1] ?? filtered[index - 1];
+    const at = (i: number) => (i >= 0 ? filtered.at(i) : undefined);
+    const neighbour = at(index + 1) ?? at(index - 1);
     const deleted = () => {
       setEntries(current => (current ?? []).filter(item => entryId(item) !== thought.id));
       focusAfterDelete.current = neighbour ? entryId(neighbour) : '';
@@ -466,7 +540,7 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
     // Cards hold list summaries and transcription can change the title and revision
     // after the list loaded, so confirm and delete against the latest saved thought.
     const latest = () =>
-      request(kind, 'GET', undefined, thought.id).catch(e => {
+      request(kind, 'GET', undefined, thought.id).catch((e: unknown) => {
         if (httpStatus(e) === 404) return null;
         throw e;
       }) as Promise<EntryResult | null>;
@@ -479,7 +553,7 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
       ).length;
       if (kept)
         setError(
-          `Thought deleted, but ${kept} unsent take${kept === 1 ? '' : 's'} could not be discarded from this device.`,
+          `Thought deleted, but ${String(kept)} unsent take${kept === 1 ? '' : 's'} could not be discarded from this device.`,
         );
     };
     setBusy(true);
@@ -502,7 +576,7 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
           ? `"${detail.entry.title}"`
           : 'this untitled thought';
       const discarded = takes.length
-        ? ` ${takes.length} unsent take${takes.length === 1 ? '' : 's'} from this session will also be discarded.`
+        ? ` ${String(takes.length)} unsent take${takes.length === 1 ? '' : 's'} from this session will also be discarded.`
         : '';
       if (!window.confirm(`Delete ${title} and its recordings?${discarded} This cannot be undone.`)) return;
       for (let retried = false; detail; retried = true) {
@@ -525,7 +599,11 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
       setBusy(false);
       sync.resume();
       // Upload the takes that were held back; the recorder reports any failure on its next retry.
-      void syncClips(() => {}).catch(() => {});
+      void syncClips(() => {
+        /* The recorder counts its own queue. */
+      }).catch(() => {
+        /* The recorder reports upload failures on its next retry. */
+      });
     }
   }
   /** Queued takes that would upload into this thought, found with the server's grouping window. */
@@ -536,15 +614,12 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
     if (response.status === 401) signInAgain();
     // Without stored clips, only takes addressed to the thought would join it.
     if (response.status === 404) return takesForThought(queued, noteId, [], 0);
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok || typeof result.groupWindowMs !== 'number')
-      throw new Error(result.error || 'Could not check this thought for unsent takes. Please retry.');
-    return takesForThought(
-      queued,
-      noteId,
-      (result.clips ?? []).map((clip: { recordedAt: string }) => clip.recordedAt),
-      result.groupWindowMs,
-    );
+    const result: unknown = await response.json().catch(() => ({}));
+    const groupWindowMs =
+      typeof result === 'object' && result !== null && 'groupWindowMs' in result ? result.groupWindowMs : undefined;
+    if (!response.ok || typeof groupWindowMs !== 'number')
+      throw new Error(errorText(result) ?? 'Could not check this thought for unsent takes. Please retry.');
+    return takesForThought(queued, noteId, clipTimes(result), groupWindowMs);
   }
   const loadedEntries = entries ?? [];
   const topics = kind === 'note' ? topicCounts(loadedEntries as Note[]).map(topic => topic.name) : [];
@@ -571,10 +646,9 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
 
   const reading = listFirst && entry !== null;
   // A deleted or moved note can empty the chosen topic; back on the list, fall back to all notes.
-  useEffect(() => {
-    if (kind === 'note' && entries && !entry && selectedTopic !== null && !topics.includes(selectedTopic))
-      setSelectedTopic(null);
-  }, [entries, entry, selectedTopic, topics.join('\n')]);
+  // Adjusted while rendering, so the emptied topic is never drawn.
+  if (kind === 'note' && entries && !entry && selectedTopic !== null && !topics.includes(selectedTopic))
+    setSelectedTopic(null);
   useEffect(() => {
     if (reading) {
       backButton.current?.focus();
@@ -610,7 +684,7 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
         : 'Loading your content…'
       : notes || run
         ? ''
-        : `${loadedEntries.length} entries`);
+        : `${String(loadedEntries.length)} entries`);
   return (
     <section
       className={notes || run ? 'flex flex-col gap-5' : 'space-y-5'}
@@ -636,13 +710,22 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
                   type="button"
                   className={primary}
                   disabled={!entries || busy}
-                  onClick={() => create(type)}
+                  onClick={() => {
+                    create(type);
+                  }}
                 >
                   + New {type === 'course' ? 'video course' : type}
                 </button>
               ))
             ) : (
-              <button type="button" className={primary} disabled={!entries || busy} onClick={() => create()}>
+              <button
+                type="button"
+                className={primary}
+                disabled={!entries || busy}
+                onClick={() => {
+                  create();
+                }}
+              >
                 {kind === 'week' ? '+ This week' : `+ New ${labels[kind]}`}
               </button>
             )}
@@ -684,7 +767,9 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
             query={query}
             onQuery={setQuery}
             onOpen={choose}
-            onCreate={() => create()}
+            onCreate={() => {
+              create();
+            }}
             busy={busy}
             failed={!!error}
             onReload={() => void load()}
@@ -699,7 +784,9 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
           onQuery={setQuery}
           onOpen={choose}
           onDelete={thought => void removeThought(thought)}
-          onCreate={() => create()}
+          onCreate={() => {
+            create();
+          }}
           busy={busy}
           failed={!!error}
           onReload={() => void load()}
@@ -716,7 +803,9 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
               className={`${field} mt-1`}
               type="search"
               value={query}
-              onChange={e => setQuery(e.target.value)}
+              onChange={e => {
+                setQuery(e.target.value);
+              }}
               placeholder="Search titles, tags, and content"
             />
           </label>
@@ -736,16 +825,16 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
                   type="button"
                   disabled={busy}
                   key={entryId(item)}
-                  onClick={() => choose(item)}
+                  onClick={() => {
+                    choose(item);
+                  }}
                   aria-current={entry && entryId(entry) === entryId(item) ? 'true' : undefined}
                   className={`w-full border border-solid p-3 text-left text-ink ${entry && entryId(entry) === entryId(item) ? 'border-ink bg-ink-07' : 'border-ink-14 hover:bg-ink-05'}`}
                 >
                   <span className="block text-sm font-medium">{entryTitle(item)}</span>
                   <span className="mt-1 block text-xs text-ink-60">
                     {'week' in item
-                      ? item.hours
-                        ? `${Object.values(item.hours as Record<string, number>).reduce((a, b) => a + b, 0)}h logged`
-                        : 'Work journal'
+                      ? weekLabel(item.hours)
                       : 'status' in item
                         ? item.status.replaceAll('_', ' ')
                         : 'description' in item
@@ -773,20 +862,47 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
                   <fieldset disabled={busy} className="space-y-4 disabled:opacity-60">
                     <EntryFields entry={entry} change={change} topics={topics} />
                     {(kind === 'book' || kind === 'company') && (
-                      <EntryChecklist body={entry.body} onChange={body => change({ body })} />
+                      <EntryChecklist
+                        body={entry.body}
+                        onChange={body => {
+                          change({ body });
+                        }}
+                      />
                     )}
-                    <TagInput value={entry.tags} options={tagOptions} onChange={tags => change({ tags })} />
-                    {'topic' in entry && <NoteTodos todos={entry.todos ?? []} onChange={todos => change({ todos })} />}
+                    <TagInput
+                      value={entry.tags}
+                      options={tagOptions}
+                      onChange={tags => {
+                        change({ tags });
+                      }}
+                    />
+                    {'topic' in entry && (
+                      <NoteTodos
+                        todos={entry.todos ?? []}
+                        onChange={todos => {
+                          change({ todos });
+                        }}
+                      />
+                    )}
                     <div className="flex gap-2">
                       <button
                         type="button"
                         className={toggle}
                         aria-pressed={!preview}
-                        onClick={() => setPreview(false)}
+                        onClick={() => {
+                          setPreview(false);
+                        }}
                       >
                         Write
                       </button>
-                      <button type="button" className={toggle} aria-pressed={preview} onClick={() => setPreview(true)}>
+                      <button
+                        type="button"
+                        className={toggle}
+                        aria-pressed={preview}
+                        onClick={() => {
+                          setPreview(true);
+                        }}
+                      >
                         Preview
                       </button>
                     </div>
@@ -801,7 +917,9 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
                           className={`${field} mt-1 min-h-80 font-mono text-sm`}
                           maxLength={100000}
                           value={entry.body}
-                          onChange={e => change({ body: e.target.value })}
+                          onChange={e => {
+                            change({ body: e.target.value });
+                          }}
                           placeholder={
                             kind === 'run'
                               ? 'Transcripts land here as each take is processed. Add your own notes around them.'
@@ -814,7 +932,7 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
                       <button className={primary} type="submit">
                         {busy ? 'Saving…' : 'Save'}
                       </button>
-                      <button className={button} type="button" onClick={cancel}>
+                      <button className={button} type="button" onClick={() => void cancel()}>
                         Cancel
                       </button>
                     </div>
@@ -842,7 +960,14 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
                       {autoTitled ? 'Untitled thought' : entryTitle(entry)}
                     </Title>
                     <div className="flex gap-2">
-                      <button type="button" className={button} disabled={busy} onClick={() => setEditing(true)}>
+                      <button
+                        type="button"
+                        className={button}
+                        disabled={busy}
+                        onClick={() => {
+                          setEditing(true);
+                        }}
+                      >
                         Edit
                       </button>
                       {!(kind === 'document' && ['index', '2026/career-study-plan'].includes(entryId(entry))) && (
@@ -889,7 +1014,7 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
                   )}
                 </div>
               )}
-              {kind === 'run' && entry && baseRevision && <RunningClips noteId={entryId(entry)} />}
+              {kind === 'run' && baseRevision && <RunningClips noteId={entryId(entry)} />}
             </div>
           )}
         </div>
@@ -901,10 +1026,9 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
 /** Adds text under the date's day heading in that week's work journal, creating the week if needed. */
 export async function appendToWorkJournal(date: string, text: string) {
   const candidate = newWeek(date);
-  const page = await request('week');
-  const summary = page.entries.find(
-    (item: EntryResult) => 'dates' in item.entry && item.entry.dates === candidate.dates,
-  ) as EntryResult | undefined;
+  const summary = (await listEntries('week')).find(
+    item => 'dates' in item.entry && item.entry.dates === candidate.dates,
+  );
   const detail = summary ? ((await request('week', 'GET', undefined, entryId(summary.entry))) as EntryResult) : null;
   const week = (detail?.entry as JournalWeek | undefined) ?? candidate;
   await request('week', 'POST', {
@@ -926,8 +1050,15 @@ export function QuickJournal({ returnTo }: { returnTo?: string } = {}) {
     try {
       const raw = localStorage.getItem(draftKey('quick'));
       if (raw) {
-        const draft = JSON.parse(raw);
-        if (typeof draft.body === 'string' && typeof draft.date === 'string') {
+        const draft: unknown = JSON.parse(raw);
+        if (
+          typeof draft === 'object' &&
+          draft !== null &&
+          'body' in draft &&
+          'date' in draft &&
+          typeof draft.body === 'string' &&
+          typeof draft.date === 'string'
+        ) {
           setBody(draft.body);
           setDate(draft.date);
           setStatus('Recovered your unsaved draft.');
@@ -1023,10 +1154,18 @@ export function QuickJournal({ returnTo }: { returnTo?: string } = {}) {
                 max="2199-12-31"
                 className="ui-field__input"
                 value={date}
-                onChange={e => setDate(e.target.value)}
+                onChange={e => {
+                  setDate(e.target.value);
+                }}
               />
             </label>
-            <Button size="sm" aria-pressed={preview} onClick={() => setPreview(!preview)}>
+            <Button
+              size="sm"
+              aria-pressed={preview}
+              onClick={() => {
+                setPreview(!preview);
+              }}
+            >
               {preview ? 'Write' : 'Markdown preview'}
             </Button>
           </div>

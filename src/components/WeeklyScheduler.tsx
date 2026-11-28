@@ -28,13 +28,24 @@ import { WeeklySchedulerGoogle } from './WeeklySchedulerGoogle';
 import { Button, GoalPattern, IconButton, Label, SectionHeader, buttonClassName } from './ui';
 import { formatTimeRange } from '../lib/format';
 import { goalHours, goalPatterns, hoursCell, isoWeek, weekRangeLabel } from '../lib/schedule-view';
+import type { GoalPatternName } from '../lib/ui';
 import '../styles/weekly-scheduler.css';
-const hours = (value: number) => `${Number(value.toFixed(2))}h`;
+const hours = (value: number) => `${String(Number(value.toFixed(2)))}h`;
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 // Dragging a goal or subgoal onto the grid places a one-hour block; resize it afterward.
 const DRAG_MINUTES = 60;
 // Subgoal select value that reveals the new-subgoal title input.
 const NEW_STEP = '__new__';
+
+/** The string, or undefined when it is missing or empty. */
+const filled = (value: string | undefined) => (value === '' ? undefined : value);
+
+/** A copy of the draft without a new-subgoal title. */
+function withoutNewStep(draft: SessionDraft): SessionDraft {
+  const next = { ...draft };
+  delete next.newStepTitle;
+  return next;
+}
 
 export function WeeklyScheduler() {
   const [weekDate, setWeekDate] = useState(() => mondayOf(zonedDate(new Date(), browserZone())));
@@ -48,18 +59,6 @@ export function WeeklyScheduler() {
   const viewedWeek = useRef(weekDate);
   const mutationPending = useRef(false);
   const reading = useRef(true);
-  function navigate(date: string) {
-    if (date === viewedWeek.current) {
-      void load();
-      return;
-    }
-    viewedWeek.current = date;
-    loadSequence.current++;
-    setWeekDate(date);
-    setWeek(null);
-    reading.current = true;
-    setLoading(true);
-  }
   function setDraft(value: SessionDraft | null) {
     if (mutationPending.current) return;
     if (value && !draft) setDraftWeek(week);
@@ -80,6 +79,23 @@ export function WeeklyScheduler() {
   const grid = useRef<SchedulerGridHandle>(null);
   const initialized = useRef(false);
   const loadSequence = useRef(0);
+  // A newer load or mutation bumps the sequence, so an older load's response is dropped.
+  const invalidateLoads = useCallback(() => {
+    loadSequence.current++;
+  }, []);
+  // Switches to another week; the weekDate effect loads it.
+  const showWeek = useCallback(
+    (date: string) => {
+      viewedWeek.current = date;
+      invalidateLoads();
+      setWeekDate(date);
+      setWeek(null);
+      reading.current = true;
+      setLoading(true);
+      setHealthRefresh(value => value + 1);
+    },
+    [invalidateLoads],
+  );
   const dialog = useRef<HTMLDialogElement>(null);
   // A click on the modal's ::backdrop targets the dialog itself, outside its
   // box. Both the press and the release must land there, so a text selection
@@ -92,46 +108,64 @@ export function WeeklyScheduler() {
       event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom
     );
   };
-  const load = useCallback(async (clearError = true) => {
-    const sequence = ++loadSequence.current;
-    const requestedWeek = viewedWeek.current;
-    reading.current = true;
-    setLoading(true);
-    setHealthRefresh(value => value + 1);
-    try {
-      const data = weekSchema.parse(
-        await schedulerRequest(`week?week=${requestedWeek}&timeZone=${encodeURIComponent(browserZone())}`),
-      );
-      if (sequence !== loadSequence.current || requestedWeek !== viewedWeek.current || data.week !== requestedWeek)
-        return;
-      setWeek(data);
-      if (clearError) setError('');
-      setSelectedDay(current => (current >= data.week && current <= addDays(data.week, 6) ? current : data.week));
-      if (!initialized.current) {
-        initialized.current = true;
-        const today = zonedDate(new Date(), data.settings.timeZone);
-        if (mondayOf(today) !== viewedWeek.current) navigate(mondayOf(today));
-        setSelectedDay(today);
+  // Fetches the viewed week. The caller shows the loading state first: load() does, and the
+  // initial state and showWeek() already do for the weekDate effect.
+  const fetchWeek = useCallback(
+    async (clearError: boolean) => {
+      const sequence = ++loadSequence.current;
+      const requestedWeek = viewedWeek.current;
+      reading.current = true;
+      try {
+        const data = weekSchema.parse(
+          await schedulerRequest(`week?week=${requestedWeek}&timeZone=${encodeURIComponent(browserZone())}`),
+        );
+        if (sequence !== loadSequence.current || requestedWeek !== viewedWeek.current || data.week !== requestedWeek)
+          return;
+        setWeek(data);
+        if (clearError) setError('');
+        setSelectedDay(current => (current >= data.week && current <= addDays(data.week, 6) ? current : data.week));
+        if (!initialized.current) {
+          initialized.current = true;
+          const today = zonedDate(new Date(), data.settings.timeZone);
+          if (mondayOf(today) !== viewedWeek.current) showWeek(mondayOf(today));
+          setSelectedDay(today);
+        }
+      } catch (e) {
+        if (sequence === loadSequence.current)
+          setError(e instanceof Error ? e.message : 'Could not load the schedule.');
+      } finally {
+        if (sequence === loadSequence.current) {
+          reading.current = false;
+          setLoading(false);
+        }
       }
-    } catch (e) {
-      if (sequence === loadSequence.current) setError(e instanceof Error ? e.message : 'Could not load the schedule.');
-    } finally {
-      if (sequence === loadSequence.current) {
-        reading.current = false;
-        setLoading(false);
-      }
+    },
+    [showWeek],
+  );
+  const load = useCallback(
+    (clearError = true) => {
+      setLoading(true);
+      setHealthRefresh(value => value + 1);
+      return fetchWeek(clearError);
+    },
+    [fetchWeek],
+  );
+  function navigate(date: string) {
+    if (date === viewedWeek.current) {
+      void load();
+      return;
     }
-  }, []);
+    showWeek(date);
+  }
   useEffect(() => {
-    void load();
-    return () => {
-      loadSequence.current++;
-    };
-  }, [load, weekDate]);
+    void fetchWeek(true);
+    return invalidateLoads;
+  }, [fetchWeek, weekDate, invalidateLoads]);
+  const drafting = draft !== null;
   useEffect(() => {
-    if (draft) dialog.current?.showModal();
+    if (drafting) dialog.current?.showModal();
     else dialog.current?.close();
-  }, [Boolean(draft)]);
+  }, [drafting]);
   useEffect(() => {
     const refresh = () => {
       if (document.visibilityState === 'visible') {
@@ -164,7 +198,9 @@ export function WeeklyScheduler() {
     const timer = window.setTimeout(() => {
       if (document.visibilityState === 'visible') setNow(Date.now());
     }, delay);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+    };
   }, [week, draftWeek, now]);
   async function mutate(value: Mutation, close = true): Promise<boolean> {
     if (mutationPending.current || reading.current) return false;
@@ -268,10 +304,12 @@ export function WeeklyScheduler() {
   function create(
     assignment: Assignment,
     date = selectedDay || weekDate,
-    minute: number | undefined = undefined,
+    minute?: number,
     mode?: 'plan' | 'actual',
     durationMinutes = 60,
-    at = Date.now(),
+    // The caller's clock reading. Every caller that passes a minute without a mode (a
+    // double-clicked gap) passes it too.
+    at?: number,
   ): SessionDraft {
     if (minute === undefined && week && mode !== 'actual') {
       const slot = quickAddSlot(week, date, new Date(now), durationMinutes);
@@ -315,7 +353,7 @@ export function WeeklyScheduler() {
       // server reject it outright, matching how editing an existing session
       // already switches to actual mode once it has started. `at` reuses the
       // caller's clock reading so it agrees with how the gap was cut at now.
-      if (week) {
+      if (week && at !== undefined) {
         try {
           if (Date.parse(localInstant(startDate, start, week.settings.timeZone)) <= at) resolvedMode = 'actual';
         } catch {
@@ -335,11 +373,12 @@ export function WeeklyScheduler() {
       scope: 'date',
     };
   }
-  function saveDraft(value: SessionDraft) {
+  // at is the submit's clock reading.
+  function saveDraft(value: SessionDraft, at: number) {
     if (!draftWeek || mutationPending.current || reading.current) return;
     try {
       const mutation = draftMutation(value, draftWeek);
-      if (mutation.action === 'actual' && Date.parse(mutation.actual.end) > Date.now())
+      if (mutation.action === 'actual' && Date.parse(mutation.actual.end) > at)
         throw new Error('Actual work cannot end in the future.');
       void mutate(mutation);
     } catch (e) {
@@ -398,19 +437,17 @@ export function WeeklyScheduler() {
     if (mondayOf(today) !== viewedWeek.current) navigate(mondayOf(today));
     setSelectedDay(today);
   }
-  function openWarning(warning: string, index: number) {
-    if (!week) return;
+  function warningTarget(week: SchedulerWeek, warning: string, index: number) {
     const occurrence = week.warnings.slice(0, index).filter(message => message === warning).length;
-    const target = week.warningTargets.filter(target => target.message === warning)[occurrence];
-    if (!target) return null;
-    return () => {
-      if (target.date) setSelectedDay(target.date);
-      const session = week.sessions.find(session => session.id === target.sessionId);
-      if (session) edit(session);
-      else if (target.goalId)
-        document.getElementById(`scheduler-goal-${target.goalId}`)?.scrollIntoView({ block: 'nearest' });
-      else setSettingsOpen(true);
-    };
+    return week.warningTargets.filter(target => target.message === warning).at(occurrence);
+  }
+  function openWarning(week: SchedulerWeek, target: SchedulerWeek['warningTargets'][number]) {
+    if (target.date) setSelectedDay(target.date);
+    const session = week.sessions.find(session => session.id === target.sessionId);
+    if (session) edit(session);
+    else if (target.goalId)
+      document.getElementById(`scheduler-goal-${target.goalId}`)?.scrollIntoView({ block: 'nearest' });
+    else setSettingsOpen(true);
   }
   const editorWeek = draftWeek;
   const busy = loading || saving;
@@ -419,7 +456,7 @@ export function WeeklyScheduler() {
   const planStarted =
     draft?.mode === 'plan' && Boolean(activeSession?.plan && Date.parse(activeSession.plan.start) <= now);
   const editorToday = editorWeek ? zonedDate(new Date(now), editorWeek.settings.timeZone) : '';
-  const patterns = week ? goalPatterns(week) : new Map();
+  const patterns = week ? goalPatterns(week) : new Map<string, GoalPatternName>();
   const editorZone = editorWeek?.settings.timeZone;
   return (
     <div className="weekly-scheduler" aria-busy={loading || saving}>
@@ -433,22 +470,49 @@ export function WeeklyScheduler() {
             </h1>
           </div>
           <div className="scheduler-nav">
-            <IconButton label="Previous week" onClick={() => navigate(addDays(weekDate, -7))}>
+            <IconButton
+              label="Previous week"
+              onClick={() => {
+                navigate(addDays(weekDate, -7));
+              }}
+            >
               ←
             </IconButton>
-            <IconButton label="Next week" onClick={() => navigate(addDays(weekDate, 7))}>
+            <IconButton
+              label="Next week"
+              onClick={() => {
+                navigate(addDays(weekDate, 7));
+              }}
+            >
               →
             </IconButton>
           </div>
           <div className="scheduler-header-actions">
             <Button onClick={goToToday}>Today</Button>
-            <Button disabled={busy} aria-expanded={settingsOpen} onClick={() => setSettingsOpen(v => !v)}>
+            <Button
+              disabled={busy}
+              aria-expanded={settingsOpen}
+              onClick={() => {
+                setSettingsOpen(v => !v);
+              }}
+            >
               Rules
             </Button>
-            <Button aria-expanded={googleOpen} onClick={() => setGoogleOpen(v => !v)}>
+            <Button
+              aria-expanded={googleOpen}
+              onClick={() => {
+                setGoogleOpen(v => !v);
+              }}
+            >
               Google sync
             </Button>
-            <Button variant="primary" disabled={busy || !week} onClick={() => addSession(selectedDay || weekDate)}>
+            <Button
+              variant="primary"
+              disabled={busy || !week}
+              onClick={() => {
+                addSession(selectedDay || weekDate);
+              }}
+            >
               Add session
             </Button>
           </div>
@@ -491,7 +555,9 @@ export function WeeklyScheduler() {
         <WeeklySchedulerSettings
           settings={week.settings}
           saving={busy}
-          close={() => setSettingsOpen(false)}
+          close={() => {
+            setSettingsOpen(false);
+          }}
           save={settings => {
             void mutate({ action: 'settings', settings, revision: week.revision, week: weekDate }, false).then(ok => {
               if (ok) setSettingsOpen(false);
@@ -661,13 +727,19 @@ export function WeeklyScheduler() {
                 Capacity remaining {hoursCell(week.remainingCapacityHours)} h
               </Label>
               <div className="scheduler-goal-actions">
-                <Button size="sm" disabled={busy} onClick={() => setDraft(create({ title: '' }))}>
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setDraft(create({ title: '' }));
+                  }}
+                >
                   Add non-goal entry
                 </Button>
                 <Button
                   size="sm"
                   disabled={busy}
-                  onClick={() =>
+                  onClick={() => {
                     setDraft(
                       create(
                         week.goals[0]
@@ -681,8 +753,8 @@ export function WeeklyScheduler() {
                         540,
                         'actual',
                       ),
-                    )
-                  }
+                    );
+                  }}
                 >
                   Log unplanned work
                 </Button>
@@ -693,11 +765,21 @@ export function WeeklyScheduler() {
                 <SectionHeader title="Warnings" meta={week.warnings.length} />
                 <ol>
                   {week.warnings.map((warning, index) => {
-                    const open = openWarning(warning, index);
+                    const target = warningTarget(week, warning, index);
                     return (
                       <li key={index}>
                         <span className="scheduler-warning-index">{index + 1} —</span>{' '}
-                        {open ? <button onClick={open}>{warning}</button> : warning}
+                        {target ? (
+                          <button
+                            onClick={() => {
+                              openWarning(week, target);
+                            }}
+                          >
+                            {warning}
+                          </button>
+                        ) : (
+                          warning
+                        )}
                       </li>
                     );
                   })}
@@ -727,7 +809,7 @@ export function WeeklyScheduler() {
           <form
             onSubmit={e => {
               e.preventDefault();
-              saveDraft(draft);
+              saveDraft(draft, Date.now());
             }}
           >
             <h2>
@@ -760,8 +842,7 @@ export function WeeklyScheduler() {
                 onChange={e => {
                   const goal = editorWeek.goals.find(s => s.goal.id === e.target.value)?.goal;
                   setDraft({
-                    ...draft,
-                    newStepTitle: undefined,
+                    ...withoutNewStep(draft),
                     assignment: goal ? { goalId: goal.id, title: goal.title, color: goal.color } : { title: '' },
                   });
                 }}
@@ -774,7 +855,7 @@ export function WeeklyScheduler() {
                 ))}
                 {draft.assignment.goalId && !editorWeek.goals.some(s => s.goal.id === draft.assignment.goalId) && (
                   <option value={draft.assignment.goalId}>
-                    {draft.assignment.goalTitle || draft.assignment.title} (historical)
+                    {filled(draft.assignment.goalTitle) ?? draft.assignment.title} (historical)
                   </option>
                 )}
               </select>
@@ -789,7 +870,9 @@ export function WeeklyScheduler() {
                   disabled={busy}
                   required
                   value={draft.assignment.title}
-                  onChange={e => setDraft({ ...draft, assignment: { ...draft.assignment, title: e.target.value } })}
+                  onChange={e => {
+                    setDraft({ ...draft, assignment: { ...draft.assignment, title: e.target.value } });
+                  }}
                 />
               </label>
             )}
@@ -804,12 +887,12 @@ export function WeeklyScheduler() {
                     const step = goal?.steps.find(s => s.id === e.target.value);
                     if (goal)
                       setDraft({
-                        ...draft,
-                        newStepTitle: e.target.value === NEW_STEP ? (draft.newStepTitle ?? '') : undefined,
+                        ...withoutNewStep(draft),
+                        ...(e.target.value === NEW_STEP ? { newStepTitle: draft.newStepTitle ?? '' } : {}),
                         assignment: {
                           goalId: goal.id,
                           stepId: step?.id,
-                          title: step?.title || goal.title,
+                          title: filled(step?.title) ?? goal.title,
                           goalTitle: step ? goal.title : undefined,
                           color: goal.color,
                         },
@@ -844,7 +927,9 @@ export function WeeklyScheduler() {
                   required
                   maxLength={500}
                   value={draft.newStepTitle}
-                  onChange={e => setDraft({ ...draft, newStepTitle: e.target.value })}
+                  onChange={e => {
+                    setDraft({ ...draft, newStepTitle: e.target.value });
+                  }}
                 />
                 <small className="scheduler-muted">Added to the goal's subgoals when you save.</small>
               </label>
@@ -857,9 +942,9 @@ export function WeeklyScheduler() {
                   required
                   type="date"
                   value={draft.date}
-                  onChange={e =>
-                    setDraft({ ...draft, date: e.target.value, startDate: e.target.value, endDate: e.target.value })
-                  }
+                  onChange={e => {
+                    setDraft({ ...draft, date: e.target.value, startDate: e.target.value, endDate: e.target.value });
+                  }}
                 />
               </label>
               <label>
@@ -869,7 +954,9 @@ export function WeeklyScheduler() {
                   required
                   type="date"
                   value={draft.startDate ?? draft.date}
-                  onChange={e => setDraft({ ...draft, startDate: e.target.value })}
+                  onChange={e => {
+                    setDraft({ ...draft, startDate: e.target.value });
+                  }}
                 />
               </label>
               <label>
@@ -880,7 +967,9 @@ export function WeeklyScheduler() {
                   type="time"
                   step="60"
                   value={draft.start}
-                  onChange={e => setDraft({ ...draft, start: e.target.value })}
+                  onChange={e => {
+                    setDraft({ ...draft, start: e.target.value });
+                  }}
                 />
               </label>
               <label>
@@ -890,7 +979,9 @@ export function WeeklyScheduler() {
                   required
                   type="date"
                   value={draft.endDate}
-                  onChange={e => setDraft({ ...draft, endDate: e.target.value })}
+                  onChange={e => {
+                    setDraft({ ...draft, endDate: e.target.value });
+                  }}
                 />
               </label>
               <label>
@@ -901,7 +992,9 @@ export function WeeklyScheduler() {
                   type="time"
                   step="60"
                   value={draft.end}
-                  onChange={e => setDraft({ ...draft, end: e.target.value })}
+                  onChange={e => {
+                    setDraft({ ...draft, end: e.target.value });
+                  }}
                 />
               </label>
             </div>
@@ -924,7 +1017,9 @@ export function WeeklyScheduler() {
                       <select
                         disabled={busy}
                         value={draft.scope}
-                        onChange={e => setDraft({ ...draft, scope: e.target.value === 'future' ? 'future' : 'date' })}
+                        onChange={e => {
+                          setDraft({ ...draft, scope: e.target.value === 'future' ? 'future' : 'date' });
+                        }}
                       >
                         <option value="date">This date</option>
                         <option value="future">This and future occurrences</option>
@@ -937,7 +1032,9 @@ export function WeeklyScheduler() {
                         disabled={busy}
                         type="checkbox"
                         checked={draft.repeat}
-                        onChange={e => setDraft({ ...draft, repeat: e.target.checked })}
+                        onChange={e => {
+                          setDraft({ ...draft, repeat: e.target.checked });
+                        }}
                       />
                       Repeat weekly from this date
                     </label>
@@ -974,15 +1071,14 @@ export function WeeklyScheduler() {
               {planStarted && activeSession?.assignment.goalId && (
                 <Button
                   disabled={busy}
-                  onClick={() =>
+                  onClick={() => {
                     setDraft({
-                      ...draft,
+                      ...withoutNewStep(draft),
                       assignment: activeSession.assignment,
-                      newStepTitle: undefined,
                       mode: 'actual',
                       repeat: false,
-                    })
-                  }
+                    });
+                  }}
                 >
                   Record actual work
                 </Button>
@@ -1041,7 +1137,7 @@ export function WeeklyScheduler() {
                     </Button>
                   </>
                 ))}
-              {draft.id && (draft.mode === 'plan' || (draft.mode === 'actual' && !activeSession?.plan)) && (
+              {draft.id && (draft.mode === 'plan' || !activeSession?.plan) && (
                 <Button
                   variant="danger"
                   disabled={busy}
@@ -1052,7 +1148,7 @@ export function WeeklyScheduler() {
                         week: editorWeek.week,
                         action: 'cancel',
                         id: draft.id,
-                        scope: draft.ruleId ? draft.scope : undefined,
+                        ...(draft.ruleId ? { scope: draft.scope } : {}),
                       });
                   }}
                 >

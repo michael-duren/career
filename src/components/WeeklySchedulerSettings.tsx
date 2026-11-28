@@ -16,26 +16,48 @@ export function WeeklySchedulerSettings({
   const [draft, setDraft] = useState(settings);
   const [date, setDate] = useState('');
   function interval(key: string, kind: 'defaultDay' | 'weekdays' | 'dates') {
-    const value = kind === 'defaultDay' ? draft.defaultDay : draft[kind][key];
+    const value =
+      kind === 'defaultDay' ? draft.defaultDay : Object.hasOwn(draft[kind], key) ? draft[kind][key] : undefined;
     if (!value) return null;
-    const update = (patch: Partial<typeof value>) =>
+    const update = (patch: Partial<typeof value>) => {
       setDraft(current =>
         kind === 'defaultDay'
           ? { ...current, defaultDay: { ...value, ...patch } }
           : { ...current, [kind]: { ...current[kind], [key]: { ...value, ...patch } } },
       );
+    };
     return (
       <div className="scheduler-interval">
         <label>
           Start
-          <input type="time" required value={value.start} onChange={e => update({ start: e.target.value })} />
+          <input
+            type="time"
+            required
+            value={value.start}
+            onChange={e => {
+              update({ start: e.target.value });
+            }}
+          />
         </label>
         <label>
           End
-          <input type="time" required value={value.end} onChange={e => update({ end: e.target.value })} />
+          <input
+            type="time"
+            required
+            value={value.end}
+            onChange={e => {
+              update({ end: e.target.value });
+            }}
+          />
         </label>
         <label className="scheduler-check">
-          <input type="checkbox" checked={value.nextDay} onChange={e => update({ nextDay: e.target.checked })} />
+          <input
+            type="checkbox"
+            checked={value.nextDay}
+            onChange={e => {
+              update({ nextDay: e.target.checked });
+            }}
+          />
           Ends next day (equal times = full day)
         </label>
       </div>
@@ -56,7 +78,9 @@ export function WeeklySchedulerSettings({
             required
             value={draft.timeZone}
             placeholder="America/Chicago"
-            onChange={e => setDraft({ ...draft, timeZone: e.target.value })}
+            onChange={e => {
+              setDraft({ ...draft, timeZone: e.target.value });
+            }}
           />
         </label>
         <p>
@@ -79,9 +103,10 @@ export function WeeklySchedulerSettings({
                       type="checkbox"
                       checked={Boolean(draft.weekdays[key])}
                       onChange={e => {
-                        const values = { ...draft.weekdays };
+                        const values = Object.fromEntries(
+                          Object.entries(draft.weekdays).filter(([day]) => day !== key),
+                        );
                         if (e.target.checked) values[key] = { ...draft.defaultDay };
-                        else delete values[key];
                         setDraft({ ...draft, weekdays: values });
                       }}
                     />
@@ -98,13 +123,21 @@ export function WeeklySchedulerSettings({
           <div className="scheduler-actions">
             <label>
               Date
-              <input type="date" value={date} onChange={e => setDate(e.target.value)} />
+              <input
+                type="date"
+                value={date}
+                onChange={e => {
+                  setDate(e.target.value);
+                }}
+              />
             </label>
             <button
               type="button"
               className={buttonClassName({ size: 'sm' })}
               disabled={!date}
-              onClick={() => setDraft({ ...draft, dates: { ...draft.dates, [date]: { ...draft.defaultDay } } })}
+              onClick={() => {
+                setDraft({ ...draft, dates: { ...draft.dates, [date]: { ...draft.defaultDay } } });
+              }}
             >
               Add override
             </button>
@@ -119,9 +152,10 @@ export function WeeklySchedulerSettings({
                   type="button"
                   className={buttonClassName({ size: 'sm', variant: 'danger' })}
                   onClick={() => {
-                    const values = { ...draft.dates };
-                    delete values[key];
-                    setDraft({ ...draft, dates: values });
+                    setDraft({
+                      ...draft,
+                      dates: Object.fromEntries(Object.entries(draft.dates).filter(([day]) => day !== key)),
+                    });
                   }}
                 >
                   Remove override

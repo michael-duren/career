@@ -6,11 +6,18 @@ const field =
   'w-full border border-solid border-ink-30 bg-paper px-3 py-2 text-ink placeholder:text-ink-60 focus:border-ink';
 const button = buttonClassName();
 
-/** Keyboard state for a suggestion popup; Enter only picks when a row is highlighted. */
-function useSuggestions(matches: string[], pick: (option: string) => void) {
+/**
+ * Keyboard state for a suggestion popup; Enter only picks when a row is highlighted.
+ * closeOnPick closes the popup after a pick.
+ */
+function useSuggestions(matches: string[], onPick: (option: string) => void, closeOnPick = false) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const listId = useId();
+  function pick(option: string) {
+    onPick(option);
+    if (closeOnPick) setOpen(false);
+  }
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
@@ -29,37 +36,49 @@ function useSuggestions(matches: string[], pick: (option: string) => void) {
     }
   }
   const list = open && matches.length > 0 && (
-    <ul
+    <div
       id={listId}
       role="listbox"
       className="absolute z-20 mt-1 max-h-60 w-full overflow-y-auto border border-solid border-ink-30 bg-paper py-1"
     >
       {matches.map((option, index) => (
-        <li
+        <div
           key={option}
-          id={`${listId}-${index}`}
+          id={`${listId}-${String(index)}`}
           role="option"
           aria-selected={index === active}
+          // Focus stays in the input (aria-activedescendant), so options are focusable only by script.
+          tabIndex={-1}
           className={`cursor-pointer px-3 py-2 text-sm ${index === active ? 'bg-ink text-paper' : 'text-ink hover:bg-ink-05'}`}
           // Keep focus in the input so blur does not close the list before the click lands.
-          onMouseDown={event => event.preventDefault()}
+          onMouseDown={event => {
+            event.preventDefault();
+          }}
           onClick={() => {
+            pick(option);
+            setActive(-1);
+          }}
+          onKeyDown={event => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
             pick(option);
             setActive(-1);
           }}
         >
           {option}
-        </li>
+        </div>
       ))}
-    </ul>
+    </div>
   );
   const inputProps = {
     role: 'combobox',
     'aria-expanded': open && matches.length > 0,
     'aria-controls': listId,
     'aria-autocomplete': 'list' as const,
-    'aria-activedescendant': open && active >= 0 ? `${listId}-${active}` : undefined,
-    onFocus: () => setOpen(true),
+    'aria-activedescendant': open && active >= 0 ? `${listId}-${String(active)}` : undefined,
+    onFocus: () => {
+      setOpen(true);
+    },
     onBlur: () => {
       setOpen(false);
       setActive(-1);
@@ -88,10 +107,7 @@ export function Combobox({
   // Once the value matches an option, show every option so switching is one click.
   const query = options.includes(value) ? '' : value.trim().toLowerCase();
   const matches = options.filter(option => option.toLowerCase().includes(query));
-  const { list, inputProps, open, setOpen, setActive } = useSuggestions(matches, option => {
-    onChange(option);
-    setOpen(false);
-  });
+  const { list, inputProps, open, setOpen, setActive } = useSuggestions(matches, onChange, true);
   const inputId = `${inputProps['aria-controls']}-input`;
   // A separate label keeps the toggle button and options out of the input's accessible name.
   return (
@@ -117,8 +133,12 @@ export function Combobox({
           tabIndex={-1}
           aria-label={`Show ${label.toLowerCase()} options`}
           className="absolute inset-y-0 right-0 border-0 bg-transparent px-3 text-ink-60 hover:text-ink"
-          onMouseDown={event => event.preventDefault()}
-          onClick={() => setOpen(!open)}
+          onMouseDown={event => {
+            event.preventDefault();
+          }}
+          onClick={() => {
+            setOpen(!open);
+          }}
         >
           ▾
         </button>
@@ -149,7 +169,7 @@ export function TagInput({
     if (next.length !== value.length) onChange(next);
     setText('');
   };
-  const { list, inputProps, open, setOpen, setActive } = useSuggestions(matches, add);
+  const { list, inputProps, setOpen, setActive } = useSuggestions(matches, add);
   return (
     <div className="block text-sm">
       <label htmlFor={`${inputProps['aria-controls']}-input`}>Tags</label>
@@ -165,7 +185,9 @@ export function TagInput({
                 type="button"
                 aria-label={`Remove tag ${tag}`}
                 className="border-0 bg-transparent px-1 text-sm text-ink-60 hover:text-ink"
-                onClick={() => onChange(value.filter(t => t !== tag))}
+                onClick={() => {
+                  onChange(value.filter(t => t !== tag));
+                }}
               >
                 ×
               </button>
@@ -216,7 +238,7 @@ export function NoteTodos({
   onChange,
 }: {
   todos: NoteTodo[];
-  onChange: (todos: NoteTodo[]) => void | Promise<boolean>;
+  onChange: (todos: NoteTodo[]) => Promise<boolean> | undefined;
 }) {
   const [text, setText] = useState('');
   const newTodo = useRef<HTMLInputElement>(null);
@@ -234,8 +256,9 @@ export function NoteTodos({
     newTodo.current?.focus();
     void onChange(next);
   };
-  const toggle = (id: string, checked: boolean) =>
+  const toggle = (id: string, checked: boolean) => {
     replace(todos.map(todo => (todo.id === id ? { ...todo, done: checked } : todo)));
+  };
   const row = (todo: NoteTodo) => (
     <li
       key={todo.id}
@@ -244,14 +267,18 @@ export function NoteTodos({
       <Checkbox
         checked={todo.done}
         aria-label={`Mark ${todo.title} ${todo.done ? 'not done' : 'done'}`}
-        onChange={e => toggle(todo.id, e.target.checked)}
+        onChange={e => {
+          toggle(todo.id, e.target.checked);
+        }}
       />
       <span className={`flex-1 ${todo.done ? 'opacity-45 line-through' : ''}`}>{todo.title}</span>
       <button
         type="button"
         aria-label={`Delete ${todo.title}`}
         className="min-h-11 min-w-11 border-0 bg-transparent px-1 text-base text-ink-60 hover:text-accent"
-        onClick={() => replace(todos.filter(t => t.id !== todo.id))}
+        onClick={() => {
+          replace(todos.filter(t => t.id !== todo.id));
+        }}
       >
         ×
       </button>
@@ -273,7 +300,9 @@ export function NoteTodos({
           placeholder="Add a todo"
           maxLength={500}
           value={text}
-          onChange={e => setText(e.target.value)}
+          onChange={e => {
+            setText(e.target.value);
+          }}
           onKeyDown={e => {
             if (e.key === 'Enter') {
               e.preventDefault();
@@ -292,14 +321,18 @@ export function NoteTodos({
               type="button"
               className="min-h-11 border-0 bg-transparent p-0 text-ink-60 hover:text-ink"
               aria-expanded={showDone}
-              onClick={() => setShowDone(!showDone)}
+              onClick={() => {
+                setShowDone(!showDone);
+              }}
             >
               {showDone ? 'Hide' : 'Show'} {done.length} completed
             </button>
             <button
               type="button"
               className="min-h-11 border-0 bg-transparent p-0 text-ink-60 hover:text-accent"
-              onClick={() => replace(open)}
+              onClick={() => {
+                replace(open);
+              }}
             >
               Clear completed
             </button>

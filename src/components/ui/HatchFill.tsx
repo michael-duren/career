@@ -25,7 +25,7 @@ export function GoalPattern({
   style,
 }: {
   index?: number;
-  pattern?: GoalPatternName;
+  pattern?: GoalPatternName | undefined;
   variant?: 'strip' | 'swatch';
   width?: number;
   className?: string;
@@ -70,7 +70,7 @@ export function Progress({
       aria-valuenow={Math.round(ratio * 100)}
       className={cn('ui-progress', className)}
     >
-      <span className={cn('ui-progress__fill', hatchClass(pattern))} style={{ width: `${ratio * 100}%` }} />
+      <span className={cn('ui-progress__fill', hatchClass(pattern))} style={{ width: `${String(ratio * 100)}%` }} />
       <MeasurementLine state={late ? 'late' : 'default'} />
     </span>
   );

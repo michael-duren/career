@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { cssUrl, monogram, resolveUrl } from '../../lib/ui';
 import { cn } from '../../lib/utils';
 
 type LogoState = 'monogram' | 'loading' | 'logo' | 'failed';
+
+// The document base URI never changes, so there is nothing to subscribe to.
+const subscribeNever = () => () => undefined;
+const clientBaseURI = () => document.baseURI;
+const serverBaseURI = () => undefined;
 
 // LogoSpot: a 36-40px square with the company logo painted in single-color ink (a CSS mask
 // over --ink), or a two-letter monogram while it loads, without a usable src, or when it
@@ -26,9 +31,10 @@ export function LogoSpot({
   className?: string;
 }) {
   // Absolute, so the probe and the CSS mask (which resolves against the stylesheet) agree.
-  // A malformed src resolves to undefined and shows the monogram. Resolved after mount, so
-  // the server render and the first client render match (both show the monogram).
-  const [url, setUrl] = useState<string>();
+  // A malformed src resolves to undefined and shows the monogram. The base URI is undefined on
+  // the server and while hydrating, so the server render and the first client render match
+  // (both show the monogram).
+  const baseURI = useSyncExternalStore(subscribeNever, clientBaseURI, serverBaseURI);
   const [result, setResult] = useState<{ url: string; ok: boolean }>();
   const spot = useRef<HTMLSpanElement>(null);
   const [near, setNear] = useState(!lazy);
@@ -49,9 +55,11 @@ export function LogoSpot({
       { rootMargin: '200px' },
     );
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+    };
   }, [near, src]);
-  useEffect(() => setUrl(src && near ? resolveUrl(src, document.baseURI) : undefined), [src, near]);
+  const url = src && near && baseURI !== undefined ? resolveUrl(src, baseURI) : undefined;
 
   useEffect(() => {
     if (!url) return;
@@ -80,7 +88,7 @@ export function LogoSpot({
       ref={spot}
       className={cn('ui-logo', className)}
       data-logo-state={state}
-      style={{ '--ui-logo-size': `${size}px` } as CSSProperties}
+      style={{ '--ui-logo-size': `${String(size)}px` } as CSSProperties}
       {...a11y}
     >
       {state === 'logo' && url ? (

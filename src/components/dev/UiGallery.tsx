@@ -82,11 +82,15 @@ export default function UiGallery() {
   // Follow the page theme: the saved choice it loaded with, or data-theme changed in devtools.
   useEffect(() => {
     const root = document.documentElement;
-    const sync = () => setTheme(resolveTheme(root.dataset.theme));
+    const sync = () => {
+      setTheme(resolveTheme(root.dataset.theme));
+    };
     sync();
     const observer = new MutationObserver(sync);
     observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+    };
   }, []);
 
   function pickTheme(next: Theme) {
@@ -149,7 +153,7 @@ export default function UiGallery() {
               [1, 'Done'],
             ].map(([value, text]) => (
               <div key={String(text)} className="grid grid-cols-[minmax(0,1fr)_90px] items-center gap-5">
-                <Progress value={Number(value)} label={`Progress ${text}`} />
+                <Progress value={Number(value)} label={`Progress ${String(text)}`} />
                 <Label>{text}</Label>
               </div>
             ))}
@@ -205,7 +209,9 @@ export default function UiGallery() {
             <span className="flex items-center gap-2">
               <Switch
                 checked={modules.timeline}
-                onCheckedChange={on => setModules(m => ({ ...m, timeline: on }))}
+                onCheckedChange={on => {
+                  setModules(m => ({ ...m, timeline: on }));
+                }}
                 aria-labelledby="sw-timeline"
               />
               <span id="sw-timeline" className="text-[15px] font-light">
@@ -215,7 +221,9 @@ export default function UiGallery() {
             <span className="flex items-center gap-2">
               <Switch
                 checked={modules.leet}
-                onCheckedChange={on => setModules(m => ({ ...m, leet: on }))}
+                onCheckedChange={on => {
+                  setModules(m => ({ ...m, leet: on }));
+                }}
                 aria-labelledby="sw-leet"
               />
               <span id="sw-leet" className="text-[15px] font-light">
@@ -247,7 +255,9 @@ export default function UiGallery() {
                   <Checkbox
                     checked={steps[index]}
                     next={next}
-                    onChange={event => setSteps(s => s.map((v, i) => (i === index ? event.target.checked : v)))}
+                    onChange={event => {
+                      setSteps(s => s.map((v, i) => (i === index ? event.target.checked : v)));
+                    }}
                   />
                   <span className="font-light">{title}</span>
                 </label>
@@ -308,7 +318,13 @@ export default function UiGallery() {
         </Panel>
 
         <Panel title="Search field" meta="44px · 34px header">
-          <SearchField label="Search companies" value={query} onChange={event => setQuery(event.target.value)} />
+          <SearchField
+            label="Search companies"
+            value={query}
+            onChange={event => {
+              setQuery(event.target.value);
+            }}
+          />
           <SearchField label="Search everything" size="sm" hint="/" className="w-[210px] max-w-full" />
         </Panel>
 
@@ -339,7 +355,11 @@ export default function UiGallery() {
         <Panel title="Now line · today" meta="accent">
           <div className="relative h-36 border-l border-ink-14">
             {[0, 1, 2, 3].map(row => (
-              <div key={row} className="absolute inset-x-0 border-t border-ink-07" style={{ top: `${row * 33}%` }} />
+              <div
+                key={row}
+                className="absolute inset-x-0 border-t border-ink-07"
+                style={{ top: `${String(row * 33)}%` }}
+              />
             ))}
             <NowLine time={17 * 60 + 20} className="absolute inset-x-0" style={{ top: '58%' }} />
             <TodayMarker className="absolute top-0 bottom-0" style={{ left: '70%' }} />
