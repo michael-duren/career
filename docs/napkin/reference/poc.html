@@ -1,0 +1,1236 @@
+<title>Napkin Math</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=IBM+Plex+Mono:wght@400;500&family=Inter+Tight:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: drafting sheet. Play area left, ladder + numbers rail right; ink on paper, one red pencil accent. */
+:root {
+  color-scheme: dark;
+  --paper: #0C0C0B;
+  --ink-rgb: 236, 234, 227;
+  --ink: #ECEAE3;
+  --accent: #E0533D;
+  --good: #8FBF8A;
+  --ink-60: rgba(var(--ink-rgb), 0.62);
+  --ink-30: rgba(var(--ink-rgb), 0.3);
+  --ink-14: rgba(var(--ink-rgb), 0.14);
+  --ink-07: rgba(var(--ink-rgb), 0.07);
+  --f-ui: "Inter Tight", "Inter", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --f-hand: "Architects Daughter", "Comic Sans MS", cursive;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light; --paper: #F3F1EA; --ink-rgb: 26, 26, 23; --ink: #1A1A17; --accent: #C2361E; --good: #2F6B2A;
+    --ink-60: rgba(var(--ink-rgb), 0.66);
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light; --paper: #F3F1EA; --ink-rgb: 26, 26, 23; --ink: #1A1A17; --accent: #C2361E; --good: #2F6B2A;
+  --ink-60: rgba(var(--ink-rgb), 0.66);
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--paper); color: var(--ink); font-family: var(--f-ui); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 48px;
+  background-image: linear-gradient(var(--ink-07) 1px, transparent 1px), linear-gradient(90deg, var(--ink-07) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 20px; }
+header.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; border-bottom: 1px solid var(--ink-30); padding-bottom: 12px; }
+.brand { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.brand h1 { font-family: var(--f-mono); font-weight: 500; font-size: 22px; letter-spacing: 0.18em; margin: 0; }
+.brand .tag { font-family: var(--f-hand); color: var(--accent); font-size: 17px; }
+.stats { display: flex; gap: 22px; font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.08em; color: var(--ink-60); text-transform: uppercase; }
+.stats b { display: block; font-size: 20px; color: var(--ink); font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+@media (max-width: 920px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.box { border: 1px solid var(--ink-30); background: var(--paper); padding: 20px; min-width: 0; }
+.label { font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-60); }
+h2.label { margin: 0 0 10px; font-weight: 500; }
+.hand { font-family: var(--f-hand); }
+button { font: inherit; cursor: pointer; }
+.btn { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; padding: 9px 14px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); }
+.btn:hover { background: transparent; color: var(--ink); }
+.btn.ghost { background: transparent; color: var(--ink); border-color: var(--ink-30); }
+.btn.ghost:hover { border-color: var(--ink); }
+.btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.btn:focus-visible, input:focus-visible, .opt:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* play */
+.playhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.ticks { display: flex; gap: 3px; }
+.ticks i { width: 16px; height: 6px; border: 1px solid var(--ink-30); display: block; }
+.ticks i.done { background: var(--ink-60); border-color: var(--ink-60); }
+.ticks i.now { border-color: var(--accent); background: var(--accent); }
+.facts { border: 1px dashed var(--ink-30); padding: 12px 14px; margin-bottom: 16px; }
+.facts .sc-title { font-weight: 600; font-size: 17px; margin: 0 0 2px; }
+.facts .sc-sub { color: var(--ink-60); margin: 0 0 10px; font-size: 14px; }
+.facts dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 18px; margin: 0; }
+.facts dt { font-family: var(--f-mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-60); }
+.facts dd { margin: 0; font-family: var(--f-mono); font-size: 14px; font-variant-numeric: tabular-nums; }
+.skillline { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.chip { font-family: var(--f-mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; border: 1px solid var(--ink-30); padding: 2px 7px; color: var(--ink-60); }
+.chip.warn { border-color: var(--accent); color: var(--accent); }
+.prompt { font-size: 19px; line-height: 1.45; margin: 4px 0 16px; text-wrap: pretty; max-width: 62ch; }
+.prompt b { font-family: var(--f-mono); font-weight: 500; font-size: 0.92em; }
+.path { list-style: none; padding: 0; margin: -6px 0 16px; display: grid; gap: 4px; counter-reset: hop; }
+.path li { counter-increment: hop; display: flex; gap: 10px; font-size: 15px; }
+.path li::before { content: counter(hop); font-family: var(--f-mono); font-size: 11px; color: var(--ink-60); border: 1px solid var(--ink-30); width: 20px; height: 20px; display: inline-grid; place-items: center; flex: none; }
+.answer { display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch; }
+.answer input { flex: 1 1 220px; min-width: 0; font-family: var(--f-mono); font-size: 18px; padding: 10px 12px; background: transparent; color: var(--ink); border: 1px solid var(--ink-30); border-radius: 0; }
+.answer input:focus { border-color: var(--ink); }
+.parsed { font-family: var(--f-mono); font-size: 12.5px; color: var(--ink-60); margin-top: 8px; min-height: 1.4em; }
+.parsed.err { color: var(--accent); }
+.unit-hint { font-family: var(--f-mono); font-size: 12px; color: var(--ink-60); margin-top: 4px; }
+.opts { display: grid; gap: 8px; margin-bottom: 14px; }
+.opt { text-align: left; background: transparent; color: var(--ink); border: 1px solid var(--ink-30); padding: 11px 14px; font-size: 15px; display: flex; gap: 12px; align-items: baseline; }
+.opt:hover { border-color: var(--ink); }
+.opt .k { font-family: var(--f-mono); font-size: 11px; color: var(--ink-60); flex: none; }
+.opt.sel { border-color: var(--ink); background: var(--ink-07); }
+.opt.right { border-color: var(--good); }
+.opt.wrong { border-color: var(--accent); }
+.opt .note { display: block; font-size: 13px; color: var(--ink-60); margin-top: 4px; }
+.opt:disabled { cursor: default; }
+
+.result { margin-top: 18px; border-top: 1px solid var(--ink-30); padding-top: 16px; display: grid; gap: 14px; }
+.verdict { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+.verdict .score { font-family: var(--f-mono); font-size: 40px; line-height: 1; font-variant-numeric: tabular-nums; }
+.verdict .score small { font-size: 14px; color: var(--ink-60); }
+.verdict .what { font-size: 17px; font-weight: 600; }
+.verdict .what.bad { color: var(--accent); }
+.verdict .cmp { font-family: var(--f-mono); font-size: 13px; color: var(--ink-60); }
+.scale svg { width: 100%; height: auto; display: block; }
+.work { font-family: var(--f-hand); font-size: 17px; line-height: 1.55; margin: 0; padding: 0 0 0 16px; border-left: 2px solid var(--accent); list-style: none; display: grid; gap: 2px; overflow-x: auto; }
+.know { display: flex; flex-wrap: wrap; gap: 6px; }
+.know span { font-size: 13px; border: 1px solid var(--ink-30); padding: 3px 8px; }
+.know span::before { content: "KNOW · "; font-family: var(--f-mono); font-size: 10px; letter-spacing: 0.1em; color: var(--accent); }
+.nextrow { display: flex; justify-content: flex-end; gap: 10px; }
+
+/* summary */
+.sum-head { display: flex; gap: 24px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 18px; }
+.sum-head .big { font-family: var(--f-mono); font-size: 64px; line-height: 0.9; font-variant-numeric: tabular-nums; }
+.sum-head .big small { font-size: 18px; color: var(--ink-60); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th { text-align: left; font-family: var(--f-mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-60); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--ink-30); }
+td { padding: 7px 8px; border-bottom: 1px solid var(--ink-14); vertical-align: top; }
+td.num { font-family: var(--f-mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+td.low { color: var(--accent); }
+.tablewrap { overflow-x: auto; }
+.sketch { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 16px 0; }
+.sketch div { border: 1px solid var(--ink); padding: 10px 12px; position: relative; }
+.sketch div::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(45deg, var(--ink-07) 0 1px, transparent 1px 7px); pointer-events: none; }
+.sketch .c { font-family: var(--f-mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-60); }
+.sketch .v { font-family: var(--f-mono); font-size: 17px; margin: 2px 0; }
+.sketch .w { font-family: var(--f-hand); color: var(--accent); font-size: 14.5px; line-height: 1.3; }
+
+/* rail */
+.rail { display: grid; gap: 20px; }
+.ladder { display: grid; gap: 0; }
+.rung { display: grid; grid-template-columns: 28px 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--ink-14); }
+.rung:last-child { border-bottom: 0; }
+.rung .n { font-family: var(--f-mono); font-size: 13px; color: var(--ink-60); }
+.rung .t { font-weight: 600; font-size: 14.5px; }
+.rung .d { grid-column: 2 / 3; font-size: 12.5px; color: var(--ink-60); line-height: 1.35; }
+.rung .bar { grid-column: 2 / 3; height: 6px; border: 1px solid var(--ink-30); position: relative; }
+.rung .bar span { position: absolute; inset: 0 auto 0 0; background: repeating-linear-gradient(45deg, var(--ink) 0 1px, transparent 1px 4px); }
+.rung .bar em { position: absolute; top: -3px; bottom: -3px; left: 75%; border-left: 1px dashed var(--accent); }
+.rung .act { grid-row: 1 / 4; grid-column: 3; }
+.rung.locked .t, .rung.locked .n { color: var(--ink-60); }
+.rung .lock { font-family: var(--f-mono); font-size: 10.5px; letter-spacing: 0.08em; color: var(--ink-60); text-transform: uppercase; }
+.weak li { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--ink-14); font-size: 14px; }
+.weak ul { list-style: none; padding: 0; margin: 0; }
+.weak .s { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.linkbtn { background: none; border: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 0; }
+.linkbtn:hover { color: var(--accent); }
+.empty { color: var(--ink-60); font-size: 13.5px; margin: 0; }
+details.sheet summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+details.sheet summary::-webkit-details-marker { display: none; }
+details.sheet summary .label { margin: 0; }
+details.sheet .cost { font-family: var(--f-hand); color: var(--accent); font-size: 14px; }
+details.sheet[open] summary { margin-bottom: 8px; }
+.sheet h3 { font-family: var(--f-mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; margin: 14px 0 4px; color: var(--accent); font-weight: 500; }
+.sheet dl { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 3px 10px; font-size: 13px; }
+.sheet dt { color: var(--ink-60); }
+.sheet dd { margin: 0; font-family: var(--f-mono); font-size: 12px; }
+.sheet dd i { display: block; font-style: normal; color: var(--accent); font-size: 11px; }
+.modes { display: flex; gap: 8px; flex-wrap: wrap; }
+.scen-list { display: grid; gap: 8px; margin-top: 10px; }
+.scen { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid var(--ink-14); padding: 8px 10px; }
+.scen b { font-weight: 600; font-size: 14px; }
+.scen span { display: block; font-size: 12.5px; color: var(--ink-60); }
+.settings { display: grid; gap: 10px; font-size: 13.5px; }
+.settings label { display: flex; gap: 8px; align-items: center; }
+.confirm { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.toast { font-family: var(--f-hand); color: var(--accent); font-size: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .result { animation: rise 0.25s ease-out; }
+  @keyframes rise { from { transform: translateY(4px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+}
+
+/* icons + visuals */
+.ic { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; vertical-align: middle; }
+.qhead { display: flex; gap: 14px; align-items: center; margin-bottom: 6px; }
+.qicon { width: 56px; height: 56px; border: 1px solid var(--ink); display: grid; place-items: center; flex: none; position: relative; }
+.qicon::after { content: ""; position: absolute; inset: 4px; border: 1px dashed var(--ink-30); pointer-events: none; }
+.qtype { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 4px; }
+.qhead .skillline { margin: 0; }
+.flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 18px; }
+.hop { display: flex; align-items: center; gap: 8px; border: 1px solid var(--ink-30); padding: 7px 10px; font-size: 13.5px; max-width: 220px; line-height: 1.25; }
+.hop.start { border-style: dashed; color: var(--ink-60); }
+.arrow { font-family: var(--f-mono); color: var(--ink-60); }
+.fact { display: flex; gap: 8px; align-items: flex-start; }
+.fact .fi { color: var(--ink-60); padding-top: 2px; }
+.vizwrap { display: grid; gap: 14px; }
+.viz .label { margin-bottom: 6px; }
+.stack { position: relative; display: flex; height: 30px; border: 1px solid var(--ink-30); margin-top: 18px; }
+.seg { height: 100%; display: grid; place-items: center; font-family: var(--f-mono); font-size: 11px; color: var(--paper); background: rgba(var(--ink-rgb), 0.55); border-right: 1px solid var(--paper); overflow: hidden; white-space: nowrap; }
+.seg.alt { background: rgba(var(--ink-rgb), 0.32); color: var(--ink); }
+.seg.big { background: var(--accent); color: var(--paper); }
+.seg.left { background: repeating-linear-gradient(45deg, var(--ink-30) 0 1px, transparent 1px 6px); color: var(--ink); border-right: 0; }
+.sla { position: absolute; top: -18px; bottom: -4px; border-left: 2px dashed var(--ink); }
+.sla b { position: absolute; top: 0; right: 4px; font-family: var(--f-mono); font-size: 10.5px; font-weight: 500; white-space: nowrap; }
+.sla.over { border-color: var(--accent); }
+.sla.over b { color: var(--accent); }
+.legend { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 16px; font-size: 13px; }
+.legend li { display: flex; gap: 8px; align-items: center; }
+.legend li span { flex: 1; min-width: 0; }
+.legend b { font-family: var(--f-mono); font-weight: 500; font-size: 12.5px; }
+.legend .sw { flex: 0 0 16px; height: 12px; border: 1px solid var(--ink-30); background: repeating-linear-gradient(45deg, var(--ink-30) 0 1px, transparent 1px 4px); }
+.legend .sw.over { border-color: var(--accent); background: var(--accent); }
+.hot { color: var(--accent); }
+.meter { position: relative; height: 22px; border: 1px solid var(--ink-30); margin: 22px 0 6px; }
+.meter .fill { position: absolute; inset: 0 auto 0 0; background: repeating-linear-gradient(45deg, var(--ink) 0 1.5px, transparent 1.5px 5px); }
+.meter.over .fill, .meter.warn .fill { background: repeating-linear-gradient(45deg, var(--accent) 0 1.5px, transparent 1.5px 5px); }
+.meter .mk { position: absolute; top: -6px; bottom: -6px; border-left: 1px solid var(--ink); }
+.meter .mk.warn { border-left: 1px dashed var(--accent); }
+.meter .mk i { position: absolute; bottom: 100%; font-style: normal; font-family: var(--f-mono); font-size: 10px; white-space: nowrap; color: var(--ink-60); transform: translateX(-50%); padding-bottom: 1px; }
+.meter .mk.warn i { transform: translateX(-100%); padding-right: 4px; color: var(--accent); }
+.meter .mk.max i { transform: none; padding-left: 4px; }
+.meter-cap { font-family: var(--f-mono); font-size: 12.5px; color: var(--ink-60); }
+.meter-cap b { color: var(--ink); font-weight: 500; }
+.nodes { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.nodes .ic { padding: 3px; border: 1px solid var(--ink-30); width: 30px; height: 30px; }
+.nodes .more { font-family: var(--f-mono); font-size: 13px; color: var(--accent); padding-left: 6px; }
+.fan { width: 100%; height: auto; display: block; }
+.chars { display: flex; gap: 0; flex-wrap: wrap; }
+.chars span { width: 38px; height: 46px; display: grid; place-items: center; border: 1px solid var(--ink); margin-left: -1px; font-family: var(--f-mono); font-size: 22px; }
+.chars.bits span { width: 22px; height: 30px; font-size: 13px; }
+.pipe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pipe .pp { display: flex; align-items: center; gap: 8px; border: 1px solid var(--ink-30); padding: 8px 12px; font-family: var(--f-mono); }
+.pipe .pp b { font-weight: 500; }
+.pipe .pp.hot { border-color: var(--accent); }
+.pipe .op { font-family: var(--f-mono); font-size: 12px; color: var(--ink-60); }
+.duel { display: grid; gap: 6px; }
+.duel > div { display: grid; grid-template-columns: 20px 70px minmax(0, 1fr) 40px; gap: 10px; align-items: center; font-size: 13.5px; color: var(--ink-60); }
+.duel .dbar { height: 12px; border: 1px solid var(--ink-30); position: relative; }
+.duel .dbar span { position: absolute; inset: 0 auto 0 0; background: rgba(var(--ink-rgb), 0.32); }
+.duel .win { color: var(--ink); }
+.duel .win .dbar span { background: var(--accent); }
+.duel b { font-family: var(--f-mono); font-weight: 500; text-align: right; }
+.arch { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 12px 0 18px; }
+.arch .arrow { align-self: center; }
+.comp { border: 1px solid var(--ink); padding: 10px 12px; min-width: 130px; flex: 1 1 130px; max-width: 220px; position: relative; display: grid; gap: 2px; align-content: start; }
+.comp::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(45deg, var(--ink-07) 0 1px, transparent 1px 7px); pointer-events: none; }
+.comp.client { border-style: dashed; flex: 0 1 100px; min-width: 90px; color: var(--ink-60); }
+.comp .ci { margin-bottom: 4px; }
+.comp .c { font-family: var(--f-mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-60); }
+.comp .v { font-family: var(--f-mono); font-size: 16px; }
+.comp .w { font-family: var(--f-hand); color: var(--accent); font-size: 14px; line-height: 1.3; }
+.rung .n { display: grid; place-items: center; }
+.sheet h3 { display: flex; align-items: center; gap: 6px; }
+.wk { display: flex; align-items: center; gap: 8px; }
+
+/* design questions */
+.essay { display: grid; gap: 8px; }
+.essay textarea { width: 100%; min-height: 180px; resize: vertical; font-family: var(--f-ui); font-size: 15.5px; line-height: 1.55; padding: 12px 14px; background: transparent; color: var(--ink); border: 1px solid var(--ink-30); border-radius: 0; }
+.essay textarea:focus { border-color: var(--ink); outline: none; }
+.essay textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.essay textarea:disabled { color: var(--ink-60); }
+.essay-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.essay-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn.mic { display: inline-flex; align-items: center; gap: 6px; border-style: dashed; }
+#timer { font-variant-numeric: tabular-nums; }
+.v2note { margin: 0; font-size: 12.5px; color: var(--ink-60); display: flex; gap: 6px; align-items: center; }
+.kps { display: grid; gap: 0; }
+.kp { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--ink-14); font-size: 14.5px; cursor: pointer; }
+.kp input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--ink); }
+.kp.flag input { accent-color: var(--accent); }
+.kp.flag .kp-t { color: var(--ink); }
+.kp.flag b { color: var(--accent); }
+.kp-m { display: flex; gap: 8px; align-items: center; }
+.kp-m b { font-family: var(--f-mono); font-weight: 500; font-size: 13px; min-width: 28px; text-align: right; }
+.kp input:checked + .kp-t { text-decoration: underline; text-decoration-color: var(--ink-30); text-underline-offset: 4px; }
+.model { margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.6; text-wrap: pretty; }
+.followup { border-left: 2px solid var(--accent); padding: 4px 0 4px 14px; display: grid; gap: 2px; }
+.followup .hand { color: var(--accent); font-size: 18px; line-height: 1.35; }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></symbol>
+    <symbol id="i-cache" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="9"/><path d="M5.5 16v3M9.5 16v3M14.5 16v3M18.5 16v3"/><path d="M13 9l-2.5 3.2h3L11 15.5"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="7"/><rect x="3.5" y="13.5" width="17" height="7"/><path d="M7 7h2M7 17h2M13 7h4M13 17h4"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/></symbol>
+    <symbol id="i-queue" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="13" height="4"/><rect x="5.5" y="10" width="13" height="4"/><rect x="8.5" y="15.5" width="13" height="4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 6.5V12l3.8 2.2"/></symbol>
+    <symbol id="i-rate" viewBox="0 0 24 24"><path d="M2.5 13h4l2.2-6.5 4.4 12 2.4-7.5H21.5"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.4 2.6 3.5 5.4 3.5 8.5s-1.1 5.9-3.5 8.5c-2.4-2.6-3.5-5.4-3.5-8.5s1.1-5.9 3.5-8.5z"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3.5 19.5c.5-3.2 2.7-5 5.5-5s5 1.8 5.5 5"/><circle cx="17" cy="9" r="2.3"/><path d="M15.8 14.3c2.5-.2 4.3 1.4 4.8 4.4"/></symbol>
+    <symbol id="i-conn" viewBox="0 0 24 24"><path d="M4.5 11a10.5 10.5 0 0 1 15 0"/><path d="M7.5 14a6.2 6.2 0 0 1 9 0"/><path d="M12 17v4"/><circle cx="12" cy="17" r="1"/></symbol>
+    <symbol id="i-wire" viewBox="0 0 24 24"><path d="M3 8.5h16l-3.5-3.5M21 15.5H5l3.5 3.5"/></symbol>
+    <symbol id="i-id" viewBox="0 0 24 24"><path d="M9.5 3.5 7.5 20.5M16.5 3.5l-2 17M4 9h16.5M3.5 15H20"/></symbol>
+    <symbol id="i-size" viewBox="0 0 24 24"><path d="M12 3 21 8l-9 5-9-5 9-5z"/><path d="M3 12.5l9 5 9-5M3 16.5l9 5 9-5"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1.2-4.6L16 4.6l3.4 3.4L8.6 18.8 4 20z"/><path d="M13.8 6.8l3.4 3.4"/><path d="M13 20h7"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+    <symbol id="i-fork" viewBox="0 0 24 24"><path d="M12 21v-7M12 14 6.5 8.5V3.5M12 14l5.5-5.5V3.5M4.5 5.5l2-2 2 2M15.5 5.5l2-2 2 2"/></symbol>
+  </defs>
+</svg>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <h1>NAPKIN</h1>
+      <span class="tag">back-of-envelope math, graded on orders of magnitude</span>
+    </div>
+    <div class="stats" id="stats"></div>
+  </header>
+  <div class="grid">
+    <main class="box" id="play" aria-live="polite"></main>
+    <aside class="rail">
+      <section class="box" id="ladder"></section>
+      <section class="box" id="scenarios"></section>
+      <section class="box weak" id="weak"></section>
+      <section class="box"><details class="sheet" id="sheet"><summary><h2 class="label">Numbers to know</h2><span class="cost">peeking = ×0.75 pts</span></summary><div id="sheetBody"></div></details></section>
+      <section class="box settings" id="settings"></section>
+    </aside>
+  </div>
+</div>
+
+<script id="engine">
+/* ---------- formatting ---------- */
+const SUP = { '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
+const sup = n => String(n).split('').map(c => SUP[c] ?? c).join('');
+function trim(n, d) { return String(Number(n.toFixed(d))); }
+function sig(n) {
+  const a = Math.abs(n);
+  if (a >= 100) return String(Math.round(n));
+  if (a >= 10) return trim(n, 1);
+  if (a >= 1) return trim(n, 2);
+  if (a === 0) return '0';
+  return String(Number(n.toPrecision(2)));
+}
+function sci(n) {
+  if (n === 0) return '0';
+  const e = Math.floor(Math.log10(Math.abs(n)) + 1e-9);
+  const m = n / 10 ** e;
+  const ms = trim(m, 2);
+  return (ms === '1' ? '' : ms + '×') + '10' + sup(e);
+}
+function scaled(n, steps) {
+  for (const [v, s] of steps) if (Math.abs(n) >= v) return sig(n / v) + s;
+  return sig(n);
+}
+const fmtCount = n => scaled(n, [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'k']]);
+const fmtRate = n => fmtCount(n) + '/s';
+const fmtBytes = n => scaled(n, [[1e15, ' PB'], [1e12, ' TB'], [1e9, ' GB'], [1e6, ' MB'], [1e3, ' KB']]) + (Math.abs(n) < 1e3 ? ' B' : '');
+const fmtBits = n => scaled(n, [[1e12, ' Tbps'], [1e9, ' Gbps'], [1e6, ' Mbps'], [1e3, ' Kbps']]) + (Math.abs(n) < 1e3 ? ' bps' : '');
+function fmtMs(n) { if (n >= 1000) return sig(n / 1000) + ' s'; return (n < 10 ? trim(n, 1) : String(Math.round(n))) + ' ms'; }
+function fmtUnit(v, unit) {
+  switch (unit) {
+    case 'rate': return fmtRate(v);
+    case 'bytes': return fmtBytes(v);
+    case 'bitrate': return fmtBits(v);
+    case 'ms': return fmtMs(v);
+    case 'int': return String(v);
+    default: return fmtCount(v);
+  }
+}
+
+/* ---------- parsing ---------- */
+const COUNT_SUFFIX = { '': 1, k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mil: 1e6, million: 1e6, b: 1e9, bn: 1e9, billion: 1e9, t: 1e12, trillion: 1e12 };
+const BYTE_SUFFIX = { b: 1, kb: 1e3, k: 1e3, kib: 1024, mb: 1e6, mib: 2 ** 20, gb: 1e9, g: 1e9, gib: 2 ** 30, tb: 1e12, t: 1e12, tib: 2 ** 40, pb: 1e15, pib: 2 ** 50 };
+const BIT_SUFFIX = { bps: 1, kbps: 1e3, mbps: 1e6, gbps: 1e9, tbps: 1e12, gb: 1e9, g: 1e9, mb: 1e6, m: 1e6 };
+const MS_SUFFIX = { '': 1, ms: 1, msec: 1, s: 1000, sec: 1000, secs: 1000, us: 0.001, 'µs': 0.001, min: 60000 };
+function parseAnswer(raw, unit) {
+  let s = String(raw).trim().replace(/[,_~≈]/g, '').replace(/\s+/g, ' ');
+  if (!s) return { err: 'Type an answer' };
+  const m = s.match(/^([0-9]*\.?[0-9]+(?:e[+-]?[0-9]+)?)\s*(.*)$/i);
+  if (!m) return { err: 'Start with a number, like 1.2k or 3e5' };
+  const num = parseFloat(m[1]);
+  let suf = m[2].trim();
+  if (unit === 'bitrate' && /B\/s$/.test(suf)) {
+    const k = suf.replace(/\/s$/, '').toLowerCase();
+    if (BYTE_SUFFIX[k] == null) return { err: 'Unknown unit "' + suf + '"' };
+    return { value: num * BYTE_SUFFIX[k] * 8, note: 'bytes/s × 8' };
+  }
+  suf = suf.toLowerCase().replace(/\s*(\/s|\/sec|per second|qps|rps|ops|req\/s|msgs?\/s|tps)$/, '').trim();
+  let table;
+  if (unit === 'bytes') { table = BYTE_SUFFIX; if (suf === '') return { err: 'Add a unit, like 400 GB' }; }
+  else if (unit === 'bitrate') { table = BIT_SUFFIX; if (suf === '') return { value: num * 1e9, note: 'read as Gbps' }; }
+  else if (unit === 'ms') table = MS_SUFFIX;
+  else table = COUNT_SUFFIX;
+  const mult = table[suf];
+  if (mult == null) {
+    if (unit !== 'bytes' && BYTE_SUFFIX[suf] != null && suf.length > 1) return { err: 'That looks like bytes; this answer is a ' + (unit === 'ms' ? 'time' : 'count') };
+    return { err: 'Unknown unit "' + m[2].trim() + '"' };
+  }
+  const value = num * mult;
+  if (unit === 'int' && !Number.isFinite(value)) return { err: 'Type a whole number' };
+  return { value };
+}
+
+/* ---------- grading ---------- */
+function scoreNumber(a, t, full, zero) {
+  if (!(a > 0)) return { score: 0, r: Infinity };
+  const r = Math.max(a / t, t / a);
+  if (r <= full) return { score: 100, r };
+  if (r >= zero) return { score: 0, r };
+  return { score: Math.round(100 * (1 - Math.log(r / full) / Math.log(zero / full))), r };
+}
+function scoreInt(a, step) {
+  a = Math.round(a);
+  if (step.exact) return a === step.answer ? 100 : Math.abs(a - step.answer) === 1 ? 40 : 0;
+  const [lo, hi] = step.range;
+  if (a >= lo && a <= hi) return 100;
+  if (a <= 0) return 0;
+  return scoreNumber(a < lo ? lo / a : a / hi, 1, 1, 3).score;
+}
+function verdictFor(a, t, r, full, unit) {
+  if (r <= full) return { text: 'Spot on', bad: false };
+  const dir = a > t ? 'high' : 'low';
+  if (r > 7 && r < 9.2 && (unit === 'bitrate' || unit === 'rate')) return { text: 'Off by ~8× ' + dir + '. Bits vs bytes?', bad: true };
+  if (r > 700 && r < 1400) return { text: 'Off by ~1000× ' + dir + '. Unit slip?', bad: true };
+  if (r > 70 && r < 140) return { text: 'Off by ~100× ' + dir + '. Missed a factor?', bad: true };
+  if (r <= 2) return { text: 'Within 2×', bad: false };
+  if (r <= 3) return { text: 'Within 3× (' + dir + ')', bad: true };
+  return { text: 'Off by ' + Math.round(r) + '× ' + dir, bad: true };
+}
+
+/* ---------- randomness ---------- */
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const randInt = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const ceil = Math.ceil;
+
+/* ---------- reference numbers ---------- */
+const LAT = { sameAZ: 0.5, crossAZ: 1.5, crossRegion: 100, cache: 1, dbMem: 3, dbDisk: 15, commit: 10, kafka: 3 };
+const SHEET = [
+  { group: 'Conventions', rows: [['Seconds per day', '86,400 ≈ 10⁵'], ['Peak vs average', '2–3× typical; events 10×+'], ['Bytes → bits', '× 8 (25 Gbps ≈ 3 GB/s)'], ['log₁₀ 62', '≈ 1.79 (62⁶ ≈ 57B, 62⁷ ≈ 3.5T)'], ['2¹⁰ / 2³⁰ / 2⁴⁰', '≈ 10³ / 10⁹ / 10¹²'], ['App server req/s', 'cores ÷ CPU-sec per req × 0.7']] },
+  { group: 'Latency', rows: [['Same AZ round trip', '< 1 ms (use 0.5)'], ['Cross-AZ, same region', '1–2 ms'], ['Cross-region', '50–150 ms (use 100)'], ['Cache read', '< 1 ms (≈ 1 with network)'], ['DB read, in memory', '1–5 ms'], ['DB read, from disk', '5–30 ms'], ['DB commit', '5–15 ms'], ['Kafka end to end', '1–5 ms in region']] },
+  { group: 'Cache (Redis)', rows: [['Throughput', '100k–200k ops/s per node', 'scale > 100k sustained'], ['Memory', 'up to ~1 TB per node', 'scale near 1 TB'], ['Read latency', '< 1 ms', 'needs < 0.5 ms? scale']] },
+  { group: 'Database (Postgres / MySQL)', rows: [['Reads', 'up to 50k TPS'], ['Writes', '10k–20k TPS, simple writes', 'scale > 10k sustained'], ['Storage', '64 TiB (Aurora 256)', 'shard near 50 TiB'], ['Connections', '5k–20k']] },
+  { group: 'App server', rows: [['Connections', '100k+ per instance', 'scale near 100k'], ['CPU', '8–64 cores', 'scale > 70–80%'], ['Network', '25 Gbps standard'], ['Memory', '64–512 GB']] },
+  { group: 'Kafka broker', rows: [['Throughput', 'up to 1M msgs/s', 'scale near 800k'], ['Storage', 'up to 50 TB'], ['Partitions', '~200k per cluster']] },
+];
+
+/* ---------- step constructors ---------- */
+function num(o) { return Object.assign({ kind: 'number', full: 1.3, zero: 10, know: [] }, o); }
+function intQ(o) { return Object.assign({ kind: 'int', know: [], unit: 'int' }, o); }
+function written(o) { return Object.assign({ kind: 'written', skill: 'design', know: [], solution: [] }, o); }
+function choice(o) {
+  return Object.assign({ kind: 'choice', know: [] }, o, {
+    options: shuffle(o.options.map(([label, correct, note]) => ({ label, correct, note }))),
+  });
+}
+const KNOW = {
+  day: '86,400 s/day ≈ 10⁵',
+  bits: 'Networks are quoted in bits: ÷ 8 for bytes',
+  b62: 'log₁₀ 62 ≈ 1.79 · 6 chars ≈ 57B, 7 chars ≈ 3.5T',
+  dbW: 'DB primary: 10–20k simple writes/s',
+  dbR: 'DB: up to 50k reads/s per node',
+  dbS: 'DB: 64 TiB per instance, shard near 50 TiB',
+  dbLat: 'Indexed DB read: 1–5 ms cached, 5–30 ms disk',
+  commit: 'DB commit: 5–15 ms',
+  cOps: 'Cache: 100k–200k ops/s per node',
+  cMem: 'Cache: up to ~1 TB per node',
+  cLat: 'Cache read: < 1 ms',
+  conns: 'App server: 100k+ concurrent connections',
+  nic: 'App server: 25 Gbps NIC',
+  cpu: 'Scale app servers at 70–80% CPU',
+  kafka: 'Kafka: ~1M msgs/s per broker, scale near 800k',
+  kLat: 'Kafka: 1–5 ms end to end in region',
+  xr: 'Cross-region: 50–150 ms · cross-AZ: 1–2 ms · same AZ: < 1 ms',
+};
+const ACTIONS = [
+  { n: 'posts', k: [1, 2, 5] }, { n: 'likes', k: [10, 20, 50] }, { n: 'messages', k: [20, 40, 100] }, { n: 'searches', k: [3, 5, 10] }, { n: 'orders', k: [1, 2] },
+];
+
+/* ---------- skills and generators ---------- */
+const TIERS = [
+  { n: 1, name: 'Units', desc: 'Base-N lengths, bytes, per-second, bits on the wire' },
+  { n: 2, name: 'Rates', desc: 'Users to requests/s, peaks, reads, bandwidth, connections' },
+  { n: 3, name: 'Latency', desc: 'Hop costs, fan-out, budgets, when a cache actually helps' },
+  { n: 4, name: 'Limits', desc: 'Does one box hold it? How many nodes? What binds?' },
+  { n: 5, name: 'Scenarios', desc: 'Interview prompts: chain it all into a capacity sketch' },
+];
+
+const GEN = {
+  base_n: { tier: 1, name: 'Base-N length', make() {
+    const base = pick([62, 62, 62, 62, 36, 16, 2]);
+    let N, k;
+    do { N = pick([1, 2, 3.5, 5, 8]) * 10 ** randInt(5, 12); k = ceil(Math.log(N) / Math.log(base) - 1e-9); }
+    while (Math.abs(Math.log(N) / Math.log(base) - Math.round(Math.log(N) / Math.log(base))) < 0.03);
+    const l = Math.log10(N), lb = Math.log10(base);
+    return intQ({ skill: 'base_n', exact: true, answer: k, chars: { k, base },
+      prompt: base === 2
+        ? `A counter will reach <b>${fmtCount(N)}</b>. How many <b>bits</b> does the largest value need?`
+        : `A monotonic counter will reach <b>${fmtCount(N)}</b> IDs. How many <b>base${base}</b> characters does the largest ID need?`,
+      hint: 'characters (a whole number)',
+      solution: [`log₁₀(${sci(N)}) ≈ ${l.toFixed(2)}`, `÷ log₁₀(${base}) ≈ ${lb.toFixed(2)} → ${(l / lb).toFixed(2)}`, `round up → ${k}`, `check: ${base}${sup(k - 1)} ≈ ${sci(base ** (k - 1))} < ${sci(N)} ≤ ${base}${sup(k)} ≈ ${sci(base ** k)}`],
+      know: [base === 2 ? '2¹⁰ ≈ 10³, so bits ≈ 3.32 × decimal digits' : base === 62 ? KNOW.b62 : `log₁₀ ${base} ≈ ${lb.toFixed(2)}`] });
+  } },
+  size_total: { tier: 1, name: 'Dataset size', make() {
+    const d = pick([
+      { what: 'businesses', n: [1e6, 10e6, 50e6], s: [1000, 2000] },
+      { what: 'user profiles', n: [100e6, 500e6, 1e9], s: [1000, 2000, 5000] },
+      { what: 'short links', n: [1e9, 10e9], s: [500] },
+      { what: 'leaderboard rows (36 B id + 4 B score)', n: [1e9, 10e9], s: [40] },
+      { what: 'product listings', n: [10e6, 100e6], s: [5000, 10000] },
+      { what: 'chat messages', n: [10e9, 100e9], s: [200, 1000] },
+    ]);
+    const n = pick(d.n), s = pick(d.s), t = n * s;
+    return num({ skill: 'size_total', unit: 'bytes', answer: t, hint: 'with a unit: GB, TB…', meter: { v: t, warn: 5e13, max: 7.04e13, unit: 'bytes', label: 'vs one DB instance (64 TiB)' },
+      prompt: `<b>${fmtCount(n)}</b> ${d.what} at <b>${fmtBytes(s)}</b> each. Total size?`,
+      solution: [`${sci(n)} × ${s} B = ${sci(t)} B`, `≈ ${fmtBytes(t)}`, t < 5e13 ? 'fits one DB instance (64 TiB) easily' : 'over ~50 TiB: this one needs sharding'],
+      know: ['10⁹ B = 1 GB · 10¹² B = 1 TB', KNOW.dbS] });
+  } },
+  per_sec: { tier: 1, name: 'Per day → per second', make() {
+    const what = pick(['orders', 'uploads', 'API calls', 'messages', 'rides', 'page views']);
+    const X = pick([5e6, 10e6, 50e6, 100e6, 500e6, 1e9, 5e9]);
+    return num({ skill: 'per_sec', unit: 'rate', answer: X / 86400, hint: 'per second',
+      prompt: `<b>${fmtCount(X)}</b> ${what} a day. Average per second?`,
+      solution: [`${fmtCount(X)} ÷ 86,400 s`, `≈ ${fmtCount(X)} ÷ 10⁵ = ${fmtRate(X / 1e5)}`, `(exact ${fmtRate(X / 86400)}; the shortcut runs ~15% high, fine)`],
+      know: [KNOW.day] });
+  } },
+  nic: { tier: 1, name: 'Bandwidth ↔ throughput', make() {
+    const g = pick([10, 25, 25, 50, 100]), S = pick([10e3, 100e3, 1e6, 5e6]);
+    const t = g * 1e9 / 8 / S;
+    return num({ skill: 'nic', unit: 'rate', answer: t, hint: 'responses per second', pipe: { gbps: g, size: S },
+      prompt: `One server has a <b>${g} Gbps</b> NIC. Responses average <b>${fmtBytes(S)}</b>. Max responses/s on bandwidth alone?`,
+      solution: [`${g} Gbps ÷ 8 = ${fmtBytes(g * 1e9 / 8)}/s`, `÷ ${fmtBytes(S)} = ${fmtRate(t)}`],
+      know: [KNOW.bits, KNOW.nic] });
+  } },
+
+  avg_rate: { tier: 2, name: 'Average rate', make() {
+    const DAU = pick([1e6, 5e6, 10e6, 50e6, 100e6, 500e6]), a = pick(ACTIONS), k = pick(a.k), t = DAU * k / 86400;
+    return num({ skill: 'avg_rate', unit: 'rate', answer: t, hint: 'per second',
+      prompt: `<b>${fmtCount(DAU)}</b> daily active users each make <b>${k}</b> ${a.n} a day. Average ${a.n} per second?`,
+      solution: [`${fmtCount(DAU)} × ${k} = ${fmtCount(DAU * k)}/day`, `÷ 10⁵ s ≈ ${fmtRate(DAU * k / 1e5)} (exact ${fmtRate(t)})`],
+      know: [KNOW.day] });
+  } },
+  peak_rate: { tier: 2, name: 'Peak rate', make() {
+    const DAU = pick([5e6, 10e6, 50e6, 100e6, 300e6]), a = pick(ACTIONS), k = pick(a.k), f = pick([2, 3, 3, 5, 10]);
+    const avg = DAU * k / 86400, t = avg * f;
+    return num({ skill: 'peak_rate', unit: 'rate', answer: t, hint: 'per second',
+      prompt: `<b>${fmtCount(DAU)}</b> DAU, <b>${k}</b> ${a.n} each per day, and the busiest hour runs <b>${f}×</b> the average. Peak ${a.n}/s?`,
+      solution: [`average ≈ ${fmtCount(DAU * k)} ÷ 10⁵ ≈ ${fmtRate(DAU * k / 1e5)}`, `× ${f} ≈ ${fmtRate(DAU * k / 1e5 * f)} (exact ${fmtRate(t)})`, t > 10000 ? 'if these are DB writes: above 10k/s, start thinking about write scaling' : 'if these are DB writes: one primary handles this'],
+      know: [KNOW.day, KNOW.dbW] });
+  } },
+  read_rate: { tier: 2, name: 'Read/write ratio', make() {
+    const W = pick([500, 1000, 2000, 5000, 10000]), r = pick([10, 50, 100, 1000]), t = W * r;
+    return num({ skill: 'read_rate', unit: 'rate', answer: t, hint: 'reads per second', meter: { v: t, warn: 4e4, max: 5e4, unit: 'rate', label: 'vs one DB node (~50k reads/s)' },
+      prompt: `Writes run at <b>${fmtRate(W)}</b> and the service is read-heavy at <b>${r}:1</b> reads to writes. Reads per second?`,
+      solution: [`${fmtRate(W)} × ${r} = ${fmtRate(t)}`, t > 50000 ? `over one DB's ~50k reads/s: cache or replicas` : `under one DB's ~50k reads/s`],
+      know: [KNOW.dbR, KNOW.cOps] });
+  } },
+  bandwidth: { tier: 2, name: 'Bandwidth from traffic', make() {
+    const P = pick([2e3, 10e3, 50e3, 200e3]), S = pick([2e3, 20e3, 200e3, 2e6]), t = P * S * 8;
+    return num({ skill: 'bandwidth', unit: 'bitrate', answer: t, hint: 'Gbps, Mbps…', meter: { v: t, warn: 2e10, max: 25e9, unit: 'bitrate', label: 'vs one 25 Gbps NIC' },
+      prompt: `Peak <b>${fmtRate(P)}</b> responses averaging <b>${fmtBytes(S)}</b>. Egress bandwidth?`,
+      solution: [`${fmtRate(P)} × ${fmtBytes(S)} = ${fmtBytes(P * S)}/s`, `× 8 = ${fmtBits(t)}`, `≈ ${sig(t / 25e9)} servers' worth of 25 Gbps NICs`],
+      know: [KNOW.bits, KNOW.nic] });
+  } },
+  concurrency: { tier: 2, name: 'Concurrent users', make() {
+    const DAU = pick([10e6, 50e6, 100e6, 500e6]), p = pick([5, 10, 20]), t = DAU * p / 100;
+    return num({ skill: 'concurrency', unit: 'count', answer: t, hint: 'open connections', nodes: { n: ceil(t / 1e5), icon: 'conn', label: 'connection servers at 100k each' },
+      prompt: `A chat app has <b>${fmtCount(DAU)}</b> DAU; at peak <b>${p}%</b> hold an open WebSocket. Concurrent connections?`,
+      solution: [`${fmtCount(DAU)} × ${p / 100} = ${fmtCount(t)}`, `÷ 100k per server ≈ ${ceil(t / 1e5)} connection servers`],
+      know: [KNOW.conns] });
+  } },
+
+  path_latency: { tier: 3, name: 'Request path latency', make() {
+    const pool = [
+      ['read from the cache', LAT.cache, 'cache'], ['indexed DB read (row in memory)', LAT.dbMem, 'db'], ['DB read that goes to disk', LAT.dbDisk, 'db'],
+      ['DB commit (write)', LAT.commit, 'db'], ['publish to Kafka and wait for the ack', LAT.kafka, 'queue'], ['call a service in another AZ', LAT.crossAZ, 'server'],
+      ['call a service in the same AZ', LAT.sameAZ, 'server'],
+    ];
+    const n = randInt(3, 5);
+    const hops = [];
+    for (let i = 0; i < n; i++) hops.push(pick(pool));
+    if (Math.random() < 0.35) hops.splice(randInt(0, hops.length), 0, ['synchronous call to a service in another region', LAT.crossRegion, 'globe']);
+    const t = hops.reduce((s, h) => s + h[1], 0);
+    return num({ skill: 'path_latency', unit: 'ms', answer: t, full: 1.6, zero: 5, hint: 'milliseconds',
+      prompt: `An app server handles a request by doing these one after another. Rough server-side latency?`,
+      path: hops.map(h => [h[0], h[2]]), stack: hops.map(h => [h[0], h[1], h[2]]),
+      solution: hops.map(h => `${h[0]}: ~${fmtMs(h[1])}`).concat([`total ≈ ${fmtMs(t)}`]),
+      know: [KNOW.xr, KNOW.dbLat, KNOW.commit] });
+  } },
+  fanout: { tier: 3, name: 'Fan-out latency', make() {
+    const N = pick([10, 20, 50]), L = pick([5, 10, 20]), par = Math.random() < 0.5;
+    const t = par ? L * 1.5 : N * L;
+    return num({ skill: 'fanout', unit: 'ms', answer: t, full: par ? 1.6 : 1.3, zero: 6, hint: 'milliseconds', fan: { n: N, l: L, par },
+      prompt: `A query fans out to <b>${N}</b> shards, each answering in about <b>${L} ms</b>, ${par ? '<b>all in parallel</b>' : '<b>one after another</b>'}. Rough latency for the whole query?`,
+      solution: par
+        ? [`parallel: wait for the slowest shard, not the sum`, `≈ ${L} ms plus some tail (≈ ${fmtMs(t)})`, `with ${N} shards, p99 of the slowest dominates`]
+        : [`sequential: add them up`, `${N} × ${L} ms = ${fmtMs(t)}`, `parallelize it and you'd be near ${L} ms`],
+      know: ['Parallel calls cost the slowest one; sequential calls add'] });
+  } },
+  budget: { tier: 3, name: 'Latency budget', make() {
+    const S = pick([200, 300, 500]), k = randInt(1, 3), commit = Math.random() < 0.5;
+    const inside = LAT.cache + k * LAT.dbDisk + (commit ? LAT.commit : 0);
+    const t = S - LAT.crossRegion - inside;
+    return num({ skill: 'budget', unit: 'ms', answer: t, full: 1.4, zero: 4, hint: 'milliseconds left', stackTotal: S,
+      stack: [['user ↔ your region', LAT.crossRegion, 'globe'], ['cache read', LAT.cache, 'cache'], [k + ' disk read' + (k > 1 ? 's' : ''), k * LAT.dbDisk, 'db']].concat(commit ? [['commit', LAT.commit, 'db']] : []),
+      prompt: `p99 target is <b>${S} ms</b> end to end. The user is in another region from your servers (one round trip). The request does a cache read, <b>${k}</b> DB read${k > 1 ? 's' : ''} from disk${commit ? ' and one commit' : ''}. How many ms are left for app CPU and everything else?`,
+      solution: [`cross-region round trip ≈ ${LAT.crossRegion} ms`, `cache ≈ 1 ms, ${k} disk read${k > 1 ? 's' : ''} ≈ ${k * LAT.dbDisk} ms${commit ? ', commit ≈ 10 ms' : ''}`, `${S} − ${LAT.crossRegion} − ${inside} ≈ ${fmtMs(t)}`, 'the network to the user is the biggest line item'],
+      know: [KNOW.xr, KNOW.dbLat] });
+  } },
+  cache_need: { tier: 3, name: 'When to cache', make() {
+    const v = pick(['fast', 'fast', 'load', 'expensive']);
+    if (v === 'fast') {
+      const R = pick([2e3, 5e3, 10e3, 20e3]), S = pick([100, 200]);
+      return choice({ skill: 'cache_need', meter: { v: R, warn: 4e4, max: 5e4, unit: 'rate', label: 'reads vs one DB node' }, prompt: `Profile lookups by primary key: <b>${fmtRate(R)}</b> reads, p99 target <b>${S} ms</b>, one Postgres instance. Add a Redis cache?`,
+        options: [['No. An indexed read is a few ms, and the DB handles this rate.', true, 'Right: 1–5 ms per lookup, well under 50k reads/s.'],
+          ['Yes. DB reads are too slow for the target.', false, 'Overestimating latency: an indexed lookup is 1–5 ms (disk 5–30), far under the target.'],
+          ['Yes. One DB cannot serve that many reads.', false, `One node serves up to ~50k reads/s; ${fmtRate(R)} is fine.`]],
+        solution: [`indexed read ≈ 1–5 ms vs ${S} ms target`, `${fmtRate(R)} vs ~50k reads/s per node`, 'no cache needed; it would be extra infrastructure'], know: [KNOW.dbLat, KNOW.dbR] });
+    }
+    if (v === 'load') {
+      const R = pick([150e3, 300e3, 600e3]);
+      return choice({ skill: 'cache_need', meter: { v: R, warn: 4e4, max: 5e4, unit: 'rate', label: 'reads vs one DB node' }, prompt: `Product page reads by ID: <b>${fmtRate(R)}</b> at peak, p99 target 100 ms, one Postgres instance. Add a cache?`,
+        options: [['Yes, for throughput: the reads are far past one node.', true, 'Right: ~50k reads/s per node; a few cache nodes absorb this.'],
+          ['No. Indexed reads are only a few ms.', false, 'Latency is fine, but one node cannot serve this many reads/s.'],
+          ['Yes, to cut per-read latency from ~50 ms.', false, 'Indexed reads are 1–5 ms; the reason is throughput, not latency.']],
+        solution: [`${fmtRate(R)} vs ~50k reads/s per DB node`, `cache: ${fmtRate(R)} ÷ 100k ≈ ${ceil(R / 1e5)} nodes`], know: [KNOW.dbR, KNOW.cOps] });
+    }
+    return choice({ skill: 'cache_need', stackTotal: 100, stack: [['4-table join + aggregate', 400, 'db']], prompt: `A dashboard query joins four tables and aggregates a month of rows: about <b>400 ms</b>. p99 target 100 ms, 200 reads/s. Add a cache?`,
+      options: [['Yes: cache or precompute the expensive result.', true, 'Right: caching expensive queries is still wise.'],
+        ['No. DB reads are a few ms.', false, 'That holds for indexed row lookups, not heavy aggregations.'],
+        ['No. Add read replicas instead.', false, 'Replicas add throughput, but each query still takes ~400 ms.']],
+      solution: ['400 ms query vs 100 ms target', 'the work per query is the problem, not the read rate', 'cache the result or keep a materialized view'], know: ['Cheap indexed lookups: skip the cache. Expensive queries: cache them.'] });
+  } },
+  cross_region: { tier: 3, name: 'Cross-region writes', make() {
+    const S = pick([20, 50, 300]);
+    const fits = S >= 200;
+    return choice({ skill: 'cross_region', stackTotal: S, stack: [['commit', LAT.commit, 'db'], ['cross-region round trip', LAT.crossRegion, 'globe']], prompt: `Write p99 target: <b>${S} ms</b>. Should each write wait for synchronous replication to a second region before acknowledging?`,
+      options: [[fits ? 'Yes, it fits: a cross-region round trip adds ~50–150 ms.' : 'No: one cross-region round trip (50–150 ms) blows the budget; replicate async.', true, 'Right.'],
+        [fits ? 'No: cross-region replication takes seconds.' : 'Yes: cross-region adds only 1–2 ms.', false, '1–2 ms is cross-AZ. Cross-region is 50–150 ms.'],
+        ['Yes, if we replicate to another AZ instead.', false, 'Cross-AZ (1–2 ms) is a different question; it does not give regional redundancy.']],
+      solution: ['cross-region round trip ≈ 50–150 ms', 'commit ≈ 5–15 ms on top', fits ? `≈ 110 ms < ${S} ms: fits` : `≈ 110 ms > ${S} ms: does not fit`], know: [KNOW.xr, KNOW.commit] });
+  } },
+  queue_sync: { tier: 3, name: 'Queues in a request path', make() {
+    const S = pick([50, 100, 200]);
+    return choice({ skill: 'queue_sync', stackTotal: S, stack: [['Kafka publish + ack', LAT.kafka, 'queue']], prompt: `An API publishes an event to Kafka and waits for the ack before responding. p99 target <b>${S} ms</b>, same region. Is the queue too slow for a synchronous path?`,
+      options: [['No: ~1–5 ms end to end in region, fine while there is no backlog.', true, 'Right.'],
+        ['Yes: queues add hundreds of ms; make the API async.', false, 'Outdated: modern brokers are 1–5 ms in region.'],
+        ['Yes: Kafka acks take ~50 ms.', false, 'That is a cross-region number, not an in-region broker ack.']],
+      solution: ['Kafka publish + ack ≈ 1–5 ms', `vs ${S} ms target: plenty of room`, 'the risk is consumer backlog, not the publish'], know: [KNOW.kLat] });
+  } },
+
+  db_writes: { tier: 4, name: 'DB write limits', make() {
+    const low = Math.random() < 0.5, W = low ? pick([1e3, 3e3, 5e3, 8e3]) : pick([30e3, 50e3, 80e3]);
+    return choice({ skill: 'db_writes', meter: { v: W, warn: 1e4, max: 2e4, unit: 'rate', label: 'writes vs one primary' }, prompt: `Simple inserts with a couple of indexes at <b>${fmtRate(W)}</b> sustained. What does the write path need?`,
+      options: [['One Postgres primary (with replicas for HA).', low, low ? 'Right: a tuned primary takes 10–20k simple writes/s.' : `Missed bottleneck: ${fmtRate(W)} is past the 10–20k a primary sustains.`],
+        ['A message queue in front to buffer the writes.', false, low ? 'Over-engineering: nothing to buffer at this rate.' : 'A queue smooths spikes; it does not raise sustained capacity.'],
+        ['Partition writes across shards (or a write-scalable store).', !low, low ? 'Over-engineering: premature sharding.' : 'Right: sustained load past one primary.']],
+      solution: [`${fmtRate(W)} vs 10–20k writes/s per primary`, low ? 'one primary, no queue' : `≈ ${ceil(W / 15e3)}+ shards' worth of writes`], know: [KNOW.dbW] });
+  } },
+  db_storage: { tier: 4, name: 'DB storage limits', make() {
+    const T = pick([0.1, 0.5, 2, 10, 30, 90, 200]), low = T < 50;
+    return choice({ skill: 'db_storage', meter: { v: T * 1e12, warn: 5e13, max: 7.04e13, unit: 'bytes', label: 'vs one instance (64 TiB)' }, prompt: `Your tables plus indexes total <b>${T < 1 ? T * 1000 + ' GB' : T + ' TB'}</b>, growing slowly. Shard for storage?`,
+      options: [['No: one instance (plus replicas) holds it.', low, low ? 'Right: single instances hold up to 64 TiB.' : 'Missed bottleneck: past ~50 TiB, plan to shard.'],
+        ['Yes: shard now to be safe.', !low, low ? 'Premature sharding: the most common interview mistake.' : 'Right: past the ~50 TiB line.'],
+        ['Move it to S3 instead.', false, 'Object storage is for blobs, not rows you query.']],
+      solution: [`${T} TB vs ~50 TiB shard line (64 TiB max)`, low ? 'one instance' : 'shard'], know: [KNOW.dbS] });
+  } },
+  cache_fit: { tier: 4, name: 'Cache memory', make() {
+    let n, s, t;
+    do { n = pick([1e8, 5e8, 1e9, 5e9, 1e10, 5e10]); s = pick([40, 100, 500, 1000]); t = n * s; } while (t > 6e11 && t < 1.6e12);
+    const fits = t <= 6e11;
+    return choice({ skill: 'cache_fit', meter: { v: t, warn: 8e11, max: 1e12, unit: 'bytes', label: 'vs one cache node (~1 TB)' }, prompt: `Cache <b>${fmtCount(n)}</b> entries of <b>${fmtBytes(s)}</b> each. How should it be laid out?`,
+      options: [['One cache node (plus a replica) holds it all.', fits, fits ? `Right: ${fmtBytes(t)} fits in ~1 TB.` : `${fmtBytes(t)} is past one node's ~1 TB.`],
+        [`Shard across nodes by memory.`, !fits, fits ? 'Over-engineering: it fits on one node.' : `Right: ≈ ${ceil(t / 1e12)} nodes by memory.`],
+        ['Too big to cache; read from the DB.', false, 'Terabyte-scale caches are routine now.']],
+      solution: [`${sci(n)} × ${s} B = ${fmtBytes(t)}`, fits ? 'under ~1 TB: one node' : `÷ 1 TB ≈ ${ceil(t / 1e12)} nodes`], know: [KNOW.cMem] });
+  } },
+  cache_nodes: { tier: 4, name: 'Cache throughput', make() {
+    const O = pick([150e3, 300e3, 600e3, 1.2e6, 3e6]), a = ceil(O / 1e5);
+    return intQ({ skill: 'cache_nodes', answer: a, nodes: { n: a, icon: 'cache', label: 'cache nodes at 100k ops/s' }, range: [ceil(O / 2e5), ceil(O / 7e4)], hint: 'nodes',
+      prompt: `Peak cache traffic is <b>${fmtRate(O)}</b> simple GETs and SETs. How many cache nodes for throughput?`,
+      solution: [`${fmtRate(O)} ÷ 100k per node ≈ ${a}`, `(${ceil(O / 2e5)} at the optimistic 200k/node)`], know: [KNOW.cOps] });
+  } },
+  db_reads: { tier: 4, name: 'DB reads behind a cache', make() {
+    const R = pick([100e3, 300e3, 1e6]), h = pick([0.8, 0.9, 0.95, 0.99]), t = R * (1 - h);
+    return num({ skill: 'db_reads', unit: 'rate', answer: t, hint: 'reads per second', meter: { v: t, warn: 4e4, max: 5e4, unit: 'rate', label: 'DB reads vs one node' },
+      prompt: `<b>${fmtRate(R)}</b> reads at peak, cache hit rate <b>${Math.round(h * 100)}%</b>. Reads per second that reach the DB?`,
+      solution: [`misses: ${fmtRate(R)} × ${trim(1 - h, 2)} = ${fmtRate(t)}`, t <= 5e4 ? 'under ~50k: one primary + replicas' : 'over ~50k: more replicas, or raise the hit rate'], know: [KNOW.dbR] });
+  } },
+  app_servers: { tier: 4, name: 'App servers from CPU', make() {
+    const P = pick([5e3, 20e3, 100e3, 400e3]), ms = pick([2, 5, 10, 20]), c = pick([16, 32, 64]);
+    const raw = c / (ms / 1000), cap = raw * 0.7, a = Math.max(1, ceil(P / cap));
+    const lo = Math.max(1, ceil(P / (raw * 0.8))), hi = Math.max(2, ceil(P / (raw * 0.6)));
+    return intQ({ skill: 'app_servers', answer: a, nodes: { n: a, icon: 'server', label: 'app servers at 70% CPU' }, range: [lo, Math.max(hi, a)], hint: 'servers',
+      prompt: `Peak <b>${fmtRate(P)}</b>. Each request burns <b>${ms} ms</b> of CPU. Servers have <b>${c} cores</b>; run them at 70%. How many app servers?`,
+      solution: [`one core: 1000 ÷ ${ms} = ${sig(1000 / ms)} req/s`, `× ${c} cores × 0.7 ≈ ${fmtRate(cap)} per server`, `${fmtRate(P)} ÷ ${fmtRate(cap)} → ${a} servers`], know: [KNOW.cpu] });
+  } },
+  ws_servers: { tier: 4, name: 'Connection servers', make() {
+    const C = pick([500e3, 2e6, 5e6, 20e6]), a = ceil(C / 1e5);
+    return intQ({ skill: 'ws_servers', answer: a, nodes: { n: a, icon: 'conn', label: 'servers at 100k connections' }, range: [ceil(C / 1.2e5), ceil(C / 5e4)], hint: 'servers',
+      prompt: `<b>${fmtCount(C)}</b> concurrent WebSocket connections, mostly idle. How many connection servers?`,
+      solution: [`${fmtCount(C)} ÷ 100k per server ≈ ${a}`, 'idle sockets cost memory, not much CPU'], know: [KNOW.conns] });
+  } },
+  brokers: { tier: 4, name: 'Kafka brokers', make() {
+    const M = pick([200e3, 1e6, 3e6, 8e6]), a = ceil(M / 8e5);
+    return intQ({ skill: 'brokers', answer: a, nodes: { n: a, icon: 'queue', label: 'brokers at ~800k msgs/s' }, range: [ceil(M / 1e6), Math.max(ceil(M / 5e5), a)], hint: 'brokers (throughput only)',
+      prompt: `<b>${fmtRate(M)}</b> small messages into Kafka. Ignoring replication, how many brokers for throughput?`,
+      solution: [`${fmtRate(M)} ÷ ~800k per broker ≈ ${a}`, 'add replication (×3 copies) for durability on top'], know: [KNOW.kafka] });
+  } },
+  bottleneck: { tier: 4, name: 'Binding constraint', make() {
+    let D, O, m, o;
+    do { D = pick([5e10, 2e11, 6e11, 2e12, 5e12]); O = pick([5e4, 2e5, 8e5, 3e6]); m = ceil(D / 1e12); o = ceil(O / 1e5); } while (Math.max(m, o) < 2 * Math.min(m, o));
+    const memWins = m > o;
+    return choice({ skill: 'bottleneck', duel: [['memory', m, 'cache'], ['ops/s', o, 'rate']], prompt: `A cache must hold <b>${fmtBytes(D)}</b> and serve <b>${fmtRate(O)}</b> of small reads. What sets the node count?`,
+      options: [['Memory', memWins, `By memory: ${m} node${m > 1 ? 's' : ''}; by ops: ${o}.`], ['Operations per second', !memWins, `By ops: ${o} node${o > 1 ? 's' : ''}; by memory: ${m}.`],
+        ['Network bandwidth', false, 'Small values: far under 25 Gbps.']],
+      solution: [`memory: ${fmtBytes(D)} ÷ 1 TB → ${m}`, `ops: ${fmtRate(O)} ÷ 100k → ${o}`, `the larger wins: ${Math.max(m, o)} nodes (${memWins ? 'memory' : 'ops'})`], know: [KNOW.cMem, KNOW.cOps] });
+  } },
+};
+
+/* ---------- scenarios (tier 5) ---------- */
+const SCENARIOS = {
+  shortener: { name: 'URL shortener', sub: 'Create short links, redirect fast.', build() {
+    const D = pick([50e6, 100e6, 200e6]), N = pick([100e9, 1e12]), ratio = 100, f = 3, hit = 0.95, ms = 1, cores = 16;
+    const w = D / 86400 * f, r = w * ratio, cap = cores / (ms / 1000) * 0.7, apps = ceil(r / cap), cn = ceil(r / 1e5), k = ceil(Math.log(N) / Math.log(62));
+    const facts = [['New links/day', fmtCount(D), 'rate'], ['Read : write', ratio + ':1', 'rate'], ['Peak factor', f + '×', 'rate'], ['Plan IDs for', fmtCount(N), 'id'], ['Cache hit rate', hit * 100 + '%', 'cache'], ['CPU per redirect', ms + ' ms · ' + cores + ' cores', 'cpu']];
+    const steps = [
+      num({ skill: 'peak_rate', unit: 'rate', answer: w, hint: 'per second', prompt: 'Peak link creations per second?', meter: { v: w, warn: 1e4, max: 2e4, unit: 'rate', label: 'writes vs one primary' }, solution: [`${fmtCount(D)} ÷ 10⁵ ≈ ${fmtRate(D / 1e5)} avg`, `× ${f} ≈ ${fmtRate(w)}`], know: [KNOW.day] }),
+      num({ skill: 'read_rate', unit: 'rate', answer: r, hint: 'per second', prompt: 'Peak redirects (reads) per second?', meter: { v: r, warn: 4e4, max: 5e4, unit: 'rate', label: 'reads vs one DB node' }, solution: [`${fmtRate(w)} × ${ratio} = ${fmtRate(r)}`], know: [KNOW.dbR] }),
+      choice({ skill: 'db_writes', prompt: `Do link creations (${fmtRate(w)} peak) need anything beyond one DB primary?`, meter: { v: w, warn: 1e4, max: 2e4, unit: 'rate', label: 'writes vs one primary' },
+        options: [['No: one primary takes it.', true, 'Right: under 10–20k simple writes/s.'], ['Yes: put a queue in front.', false, 'Over-engineering: nothing to buffer.'], ['Yes: shard by short code.', false, 'Premature sharding: writes are well under one primary.']],
+        solution: [`${fmtRate(w)} vs 10–20k/s per primary`, 'one primary + replicas'], know: [KNOW.dbW] }),
+      intQ({ skill: 'base_n', exact: true, answer: k, chars: { k, base: 62 }, hint: 'characters', prompt: `Codes come from a counter planned for <b>${fmtCount(N)}</b> IDs, base62. Code length?`, solution: [`log₁₀(${sci(N)}) = ${Math.log10(N).toFixed(1)}`, `÷ 1.79 ≈ ${(Math.log10(N) / 1.79).toFixed(2)} → ${k}`], know: [KNOW.b62] }),
+      intQ({ skill: 'cache_nodes', answer: cn, range: [ceil(r / 2e5), ceil(r / 7e4)], nodes: { n: cn, icon: 'cache', label: 'cache nodes at 100k ops/s' }, hint: 'nodes', prompt: `Redirects read from cache first. Cache nodes for ${fmtRate(r)}?`, solution: [`${fmtRate(r)} ÷ 100k ≈ ${cn}`], know: [KNOW.cOps] }),
+      num({ skill: 'db_reads', unit: 'rate', answer: r * (1 - hit), hint: 'per second', prompt: `At ${hit * 100}% hit rate, reads/s that reach the DB?`, meter: { v: r * (1 - hit), warn: 4e4, max: 5e4, unit: 'rate', label: 'DB reads vs one node' }, solution: [`${fmtRate(r)} × 0.05 = ${fmtRate(r * (1 - hit))}`, r * (1 - hit) <= 5e4 ? 'one primary + replicas handles it' : 'past ~50k: add replicas'], know: [KNOW.dbR] }),
+      intQ({ skill: 'app_servers', answer: apps, range: [ceil(r / (cap / 0.7 * 0.8)), ceil(r / (cap / 0.7 * 0.6))], nodes: { n: apps, icon: 'server', label: 'app servers at 70% CPU' }, hint: 'servers', prompt: `App servers for the redirect peak at 70% CPU?`, solution: [`${cores} ÷ 0.001 s × 0.7 ≈ ${fmtRate(cap)} each`, `${fmtRate(r)} ÷ ${fmtRate(cap)} → ${apps}`], know: [KNOW.cpu] }),
+      num({ skill: 'path_latency', unit: 'ms', answer: LAT.sameAZ + LAT.cache, full: 2, zero: 8, hint: 'milliseconds', prompt: 'Server-side latency of a redirect on a cache hit, same AZ?', path: [['load balancer → app', 'server'], ['read from the cache', 'cache']], stack: [['LB → app hop', LAT.sameAZ, 'server'], ['cache read', LAT.cache, 'cache']], solution: ['LB → app hop ≈ 0.5 ms', 'cache read ≈ 1 ms', `≈ ${fmtMs(LAT.sameAZ + LAT.cache)}: the user's network dominates`], know: [KNOW.cLat, KNOW.xr] }),
+    ];
+    const sketch = [['App tier', apps + ' servers', 'CPU-bound', 'server'], ['Cache', cn + ' nodes', 'ops/s, not memory', 'cache'], ['Database', '1 primary + replicas', `${fmtRate(w)} writes is light`, 'db'], ['Queue', 'none', 'nothing to buffer', 'queue']];
+    steps.push(written({ sketch,
+      prompt: `Non-functional requirements: redirects p99 under <b>50 ms</b> for users worldwide, <b>99.99%</b> availability, short codes never collide. Which direction do you scale, and why? What tells you whether to scale reads or writes, and where is the contention?`,
+      points: [['Read-heavy (' + ratio + ':1): scale the read path with cache and read replicas', 'read scaling', 25],
+        [`Writes (~${fmtRate(w)} peak) fit one primary: no write sharding, no queue`, 'write scaling', 20],
+        ['50 ms worldwide is under one cross-region round trip: serve redirects from regional or edge caches', 'latency', 20],
+        ['One global counter is contended: hand each server a block of IDs (ranges), or hash with a collision check', 'contention', 15],
+        ['Viral links are hot keys: replicate them across cache nodes or cache in-process', 'contention', 10],
+        ['Signals: cache ops/s per node vs 100k, DB reads vs 50k, replica lag, p99 latency', 'signals', 10]],
+      flags: ['Shards the database for writes', 'Puts a queue in front of the writes', 'Adds the cache to cut indexed-read latency instead of for volume and geography', 'Serves the whole world from one region'],
+      model: `This is read-heavy at ${ratio}:1, so the read path is where scale goes. Peak creations are about ${fmtRate(w)}, well under what one Postgres primary handles, so writes stay on one primary with replicas for failover; no sharding, no queue. Redirects hit a cache first (${cn} nodes, sized by ops/s, not memory) and only ~5% reach the DB. A 50 ms p99 worldwide is less than one cross-region round trip, so I'd put read caches in each region or at the edge and replicate links out asynchronously; a new link taking a second to appear elsewhere is fine. For collisions, one shared counter becomes a contention point, so each app server leases a block of IDs and encodes them in base62 (${k} characters). Viral links become hot keys, so I'd replicate those or cache them in-process. I'd scale when cache nodes approach 100k ops/s, DB reads approach 50k/s, replica lag grows, or p99 drifts toward the budget.`,
+      followup: 'An app server crashes halfway through its ID block. What happens, and does it matter?' }));
+    return { facts, steps, sketch };
+  } },
+  chat: { name: 'Chat app', sub: '1:1 and group messages over WebSockets.', build() {
+    const DAU = pick([20e6, 50e6, 100e6]), on = 0.1, k = 40, f = 3;
+    const C = DAU * on, ws = ceil(C / 1e5), m = DAU * k / 86400 * f, br = Math.max(1, ceil(m / 8e5));
+    const facts = [['DAU', fmtCount(DAU), 'users'], ['Online at peak', on * 100 + '%', 'conn'], ['Messages/user/day', k, 'rate'], ['Peak factor', f + '×', 'rate'], ['Message size', '~1 KB', 'size'], ['Delivery', 'via Kafka between servers', 'queue']];
+    const steps = [
+      num({ skill: 'concurrency', unit: 'count', answer: C, hint: 'connections', prompt: 'Concurrent WebSocket connections at peak?', solution: [`${fmtCount(DAU)} × ${on} = ${fmtCount(C)}`], know: [KNOW.conns] }),
+      intQ({ skill: 'ws_servers', answer: ws, range: [ceil(C / 1.2e5), ceil(C / 5e4)], nodes: { n: ws, icon: 'conn', label: 'servers at 100k connections' }, hint: 'servers', prompt: 'How many connection servers?', solution: [`${fmtCount(C)} ÷ 100k ≈ ${ws}`], know: [KNOW.conns] }),
+      num({ skill: 'peak_rate', unit: 'rate', answer: m, hint: 'per second', prompt: 'Peak messages per second?', meter: { v: m, warn: 1e4, max: 2e4, unit: 'rate', label: 'if each is a DB write: vs one primary' }, solution: [`${fmtCount(DAU)} × ${k} = ${fmtCount(DAU * k)}/day`, `÷ 10⁵ × ${f} ≈ ${fmtRate(DAU * k / 1e5 * f)}`], know: [KNOW.day] }),
+      choice({ skill: 'db_writes', prompt: `Every message is persisted. At ${fmtRate(m)}, what does storage need?`, meter: { v: m, warn: 1e4, max: 2e4, unit: 'rate', label: 'writes vs one primary' },
+        options: [['One Postgres primary.', false, `Missed bottleneck: ${fmtRate(m)} is past 10–20k writes/s.`], ['Partition writes, e.g. by conversation id.', true, 'Right: sustained writes past one primary.'], ['A queue in front of one primary.', false, 'A queue does not raise sustained write capacity.']],
+        solution: [`${fmtRate(m)} vs 10–20k per primary`, `≈ ${ceil(m / 15e3)}+ shards' worth`], know: [KNOW.dbW] }),
+      intQ({ skill: 'brokers', answer: br, range: [1, 3], nodes: { n: br, icon: 'queue', label: 'brokers for throughput' }, meter: { v: m, warn: 8e5, max: 1e6, unit: 'rate', label: 'msgs vs one broker' }, hint: 'brokers (throughput only)', prompt: `Brokers needed for ${fmtRate(m)} messages, throughput only?`, solution: [`${fmtRate(m)} vs ~800k per broker → ${br}`, 'run 3 anyway for replication'], know: [KNOW.kafka] }),
+      num({ skill: 'path_latency', unit: 'ms', answer: LAT.kafka + LAT.sameAZ * 2, full: 2, zero: 8, hint: 'milliseconds', prompt: 'Server-side delivery latency in one region?', path: [["sender's connection server", 'conn'], ['Kafka', 'queue'], ["recipient's connection server", 'conn']], stack: [['hop to Kafka', LAT.sameAZ, 'server'], ['Kafka publish → consume', LAT.kafka, 'queue'], ['hop to socket', LAT.sameAZ, 'conn']], solution: ['Kafka publish to consume ≈ 1–5 ms', 'two same-AZ hops ≈ 1 ms', `≈ ${fmtMs(LAT.kafka + 1)}`], know: [KNOW.kLat] }),
+      num({ skill: 'budget', unit: 'ms', answer: LAT.kafka + 1 + LAT.crossRegion, full: 1.5, zero: 5, hint: 'milliseconds', prompt: 'Same message, but the recipient is connected in another region. Rough server-side latency now?', stack: [['in-region path', LAT.kafka + 1, 'queue'], ['cross-region hop', LAT.crossRegion, 'globe']], solution: [`in-region path ≈ ${fmtMs(LAT.kafka + 1)}`, '+ cross-region hop ≈ 100 ms', `≈ ${fmtMs(LAT.kafka + 1 + LAT.crossRegion)}`], know: [KNOW.xr] }),
+    ];
+    const sketch = [['Connection tier', ws + ' servers', 'connections, not CPU', 'conn'], ['Kafka', '3 brokers', 'replication, not throughput', 'queue'], ['Message store', 'partitioned', `${fmtRate(m)} writes`, 'db'], ['Latency', '~5 ms / ~100 ms', 'same region / cross region', 'clock']];
+    steps.push(written({ sketch,
+      prompt: `Non-functional requirements: messages arrive <b>in order within a conversation</b>, <b>99.9%</b> delivered within <b>1 s</b>, 99.95% availability. Which direction do you scale, and why? What tells you whether to scale reads or writes, and where is the contention?`,
+      points: [[`Writes (~${fmtRate(m)} peak) are past one primary: partition the message store by conversation id`, 'write scaling', 25],
+        ['Ordering only matters per conversation: key Kafka partitions and the store by conversation, so order comes from one partition', 'consistency', 20],
+        [`Connection servers scale by open sockets (~100k each, ${ws} servers), with a presence map to route to the right one`, 'partitioning', 15],
+        ['Large groups: fan out through the queue (or on read) instead of synchronous writes to every member', 'async', 15],
+        ['A cross-region recipient adds ~100 ms, well inside 1 s: route between regions, no global sync', 'latency', 10],
+        ['Signals: consumer lag, connections per server vs 100k, write rate per shard', 'signals', 15]],
+      flags: ['One database primary for all messages', 'A single global sequence for every message', 'Clients poll for new messages instead of holding a connection'],
+      model: `Peak traffic is about ${fmtRate(m)} messages, past what one primary sustains, so the message store is partitioned by conversation id. That also solves ordering: I only need order within a conversation, so keying both the Kafka topic and the store by conversation keeps each conversation on one partition and avoids a global sequence. The connection tier scales by sockets, about ${ws} servers at ~100k each, with a presence service mapping users to servers. Big groups fan out asynchronously through the queue. In-region delivery is ~5 ms and a cross-region hop adds ~100 ms, both far inside 1 s. I'd watch consumer lag, sockets per server, and writes per shard.`,
+      followup: 'A 50,000-member group gets a message. Walk me through the fan-out.' }));
+    return { facts, steps, sketch };
+  } },
+  rides: { name: 'Ride-share locations', sub: 'Drivers ping GPS; riders search nearby.', build() {
+    const D = pick([1e6, 2e6, 5e6]), s = pick([4, 5]), w = D / s, Rq = pick([20e3, 50e3]), ops = w + Rq * 5, mem = D * 100, cn = ceil(ops / 1e5);
+    const facts = [['Drivers online', fmtCount(D), 'users'], ['Ping every', s + ' s', 'clock'], ['Ping size', '~100 B', 'size'], ['Nearby searches', fmtRate(Rq), 'rate'], ['Ops per search', '~5 cache reads', 'cache']];
+    const steps = [
+      num({ skill: 'per_sec', unit: 'rate', answer: w, hint: 'per second', prompt: 'Location writes per second?', meter: { v: w, warn: 1e4, max: 2e4, unit: 'rate', label: 'vs one DB primary' }, solution: [`${fmtCount(D)} ÷ ${s} s = ${fmtRate(w)}`], know: [] }),
+      choice({ skill: 'db_writes', prompt: `Write every ping (${fmtRate(w)}) as a row in Postgres?`, meter: { v: w, warn: 1e4, max: 2e4, unit: 'rate', label: 'writes vs one primary' },
+        options: [['Yes, one primary handles it.', false, `Missed bottleneck: ${fmtRate(w)} is far past 10–20k writes/s.`], ['No: keep latest positions in an in-memory geo index; persist samples.', true, 'Right: you need the latest point, not every row.'], ['Yes, behind a queue.', false, 'A queue cannot fix a sustained rate 10×+ past capacity.']],
+        solution: [`${fmtRate(w)} vs 10–20k/s per primary`, 'store latest location in memory, sample to disk'], know: [KNOW.dbW] }),
+      num({ skill: 'size_total', unit: 'bytes', answer: mem, hint: 'GB, MB…', prompt: 'Memory to hold every driver\'s latest location?', meter: { v: mem, warn: 8e11, max: 1e12, unit: 'bytes', label: 'vs one cache node (~1 TB)' }, solution: [`${fmtCount(D)} × 100 B = ${fmtBytes(mem)}`, 'tiny: memory is not the issue'], know: [KNOW.cMem] }),
+      intQ({ skill: 'cache_nodes', answer: cn, range: [ceil(ops / 2e5), ceil(ops / 7e4)], nodes: { n: cn, icon: 'cache', label: 'cache nodes at 100k ops/s' }, hint: 'nodes', prompt: `Cache ops/s = writes + searches × 5 = ${fmtRate(ops)}. How many nodes?`, solution: [`${fmtRate(w)} + ${fmtRate(Rq)} × 5 = ${fmtRate(ops)}`, `÷ 100k → ${cn}`], know: [KNOW.cOps] }),
+      choice({ skill: 'bottleneck', prompt: 'What sets that node count?', duel: [['memory', 1, 'cache'], ['ops/s', cn, 'rate']], options: [['Memory', false, `${fmtBytes(mem)} fits one node many times over.`], ['Operations per second', true, 'Right.'], ['Network bandwidth', false, 'Check: next question.']], solution: [`memory ${fmtBytes(mem)} → 1 node`, `ops ${fmtRate(ops)} → ${cn} nodes`], know: [KNOW.cOps] }),
+      num({ skill: 'bandwidth', unit: 'bitrate', answer: w * 100 * 8, hint: 'Gbps, Mbps…', prompt: 'Ingress bandwidth for the pings?', meter: { v: w * 800, warn: 2e10, max: 25e9, unit: 'bitrate', label: 'vs one 25 Gbps NIC' }, solution: [`${fmtRate(w)} × 100 B = ${fmtBytes(w * 100)}/s`, `× 8 = ${fmtBits(w * 800)}`, 'well under one 25 Gbps NIC'], know: [KNOW.bits] }),
+    ];
+    const sketch = [['Geo cache', cn + ' nodes', 'ops/s', 'cache'], ['Database', 'sampled history', 'raw pings would need ~' + ceil(w / 15e3) + ' primaries', 'db'], ['Network', fmtBits(w * 800), 'not a factor', 'wire']];
+    steps.push(written({ sketch,
+      prompt: `Non-functional requirements: nearby-driver search p99 under <b>100 ms</b>, positions at most <b>5 s</b> old, survive the loss of a node. Which direction do you scale, and why? What tells you whether to scale reads or writes, and where is the contention?`,
+      points: [[`Write-heavy (~${fmtRate(w)}): keep only the latest position in memory, not a row per ping`, 'write scaling', 25],
+        ['Partition by geo cell (geohash or H3) so a search touches a few shards', 'partitioning', 20],
+        ['Hot cells (airports, stadiums) contend: split them finer or add read replicas for them', 'contention', 15],
+        ['5 s staleness allows last-write-wins and async persistence, no transactions', 'consistency', 15],
+        ['Search queries neighbouring cells in parallel; latency is the slowest shard', 'latency', 10],
+        ['Signals: ops/s per shard vs 100k, skew between shards, p99', 'signals', 15]],
+      flags: ['Writes every ping as a database row', 'Uses transactions or strong consistency for positions', 'Uses a queue to fix a sustained write rate'],
+      model: `This is write-heavy: about ${fmtRate(w)} location updates against a handful of searches, far past any single database. Only the latest point matters, so positions live in an in-memory geo index (${cn} nodes, bound by ops/s; the data is only ${fmtBytes(mem)}), and history is sampled to disk asynchronously. I'd partition by geo cell so a search reads the rider's cell and its neighbours in parallel, which keeps p99 near the slowest shard. Five-second staleness means last-write-wins is fine and no transactions are needed; a lost node repopulates within one ping interval. The contention is hot cells, airports and stadiums, so those get split finer or replicated. I'd watch ops/s per shard, skew, and p99.`,
+      followup: 'A concert lets out and 20,000 riders search the same cell. What breaks first?' }));
+    return { facts, steps, sketch };
+  } },
+  leaderboard: { name: 'Contest leaderboard', sub: 'Live rankings for coding contests.', build() {
+    const comps = pick([50e3, 100e3, 500e3]), users = 100e3, D = comps * users * 40, V = pick([1e6, 5e6]), every = 5, O = V / every;
+    const m = ceil(D / 1e12), o = ceil(O / 1e5), fits = D <= 1e12, n = Math.max(m, o);
+    const facts = [['Contests', fmtCount(comps), 'id'], ['Users per contest', '≤ ' + fmtCount(users), 'users'], ['Row', '36 B id + 4 B score', 'size'], ['Live viewers', fmtCount(V), 'users'], ['Refresh', 'every ' + every + ' s', 'clock']];
+    const steps = [
+      num({ skill: 'size_total', unit: 'bytes', answer: D, hint: 'GB, TB…', prompt: 'Total leaderboard data?', meter: { v: D, warn: 8e11, max: 1e12, unit: 'bytes', label: 'vs one cache node (~1 TB)' }, solution: [`${fmtCount(comps)} × ${fmtCount(users)} × 40 B`, `= ${fmtBytes(D)}`], know: ['10¹² B = 1 TB'] }),
+      choice({ skill: 'cache_fit', prompt: 'Keep it all in a cache (sorted sets)?', meter: { v: D, warn: 8e11, max: 1e12, unit: 'bytes', label: 'vs one cache node (~1 TB)' }, options: [['Yes, on one node.', fits, fits ? 'Right: under ~1 TB.' : `${fmtBytes(D)} is past ~1 TB.`], ['Yes, sharded by contest.', !fits, fits ? 'Over-engineering: it fits on one node.' : `Right: ≈ ${m} nodes by memory.`], ['No, too big for memory.', false, 'TB-scale caches are routine.']], solution: [`${fmtBytes(D)} vs ~1 TB per node`], know: [KNOW.cMem] }),
+      num({ skill: 'per_sec', unit: 'rate', answer: O, hint: 'per second', prompt: 'Leaderboard reads per second?', meter: { v: O, warn: 1e5, max: 2e5, unit: 'rate', label: 'vs one cache node (100k–200k ops/s)' }, solution: [`${fmtCount(V)} ÷ ${every} s = ${fmtRate(O)}`], know: [] }),
+      intQ({ skill: 'cache_nodes', answer: n, range: [Math.max(m, ceil(O / 2e5)), Math.max(m, ceil(O / 7e4))], nodes: { n, icon: 'cache', label: 'cache nodes' }, hint: 'nodes', prompt: 'Cache nodes, considering both memory and ops?', solution: [`memory → ${m}`, `ops ${fmtRate(O)} ÷ 100k → ${o}`, `take the larger: ${n}`], know: [KNOW.cOps, KNOW.cMem] }),
+      choice({ skill: 'bottleneck', prompt: 'What set that count?', duel: [['memory', m, 'cache'], ['ops/s', o, 'rate']], options: [['Memory', m > o, `memory ${m} vs ops ${o}`], ['Operations per second', o >= m, `ops ${o} vs memory ${m}`], ['Network bandwidth', false, 'Small responses; not the limit.']], solution: [`memory → ${m}, ops → ${o}`], know: [KNOW.cOps] }),
+    ];
+    const sketch = [['Cache', n + ' nodes', o >= m ? 'ops/s' : 'memory', 'cache'], ['Data', fmtBytes(D), fits ? 'fits one node' : 'shard by contest', 'size'], ['Database', 'scores of record', 'writes are light', 'db']];
+    steps.push(written({ sketch,
+      prompt: `Non-functional requirements: a new score shows up in rankings within <b>2 s</b>, during a 100k-user contest watched by <b>${fmtCount(V)}</b> viewers. Which direction do you scale, and why? What tells you whether to scale reads or writes, and where is the contention?`,
+      points: [['One contest is one sorted set: a hot key, all its writes land on one node', 'contention', 25],
+        [`Reads dominate (~${fmtRate(O)}): serve a top-N snapshot refreshed about every second, cached or behind a CDN`, 'read scaling', 20],
+        ['Spread contests across nodes; keep each contest whole on one node so ranks stay exact', 'partitioning', 15],
+        ['A personal rank is ZRANK, O(log n): cheap per request', 'caching', 10],
+        ['2 s freshness allows async score updates through a queue', 'async', 15],
+        ['Signals: ops/s on the hottest node, p99, replica lag', 'signals', 15]],
+      flags: ["Shards one contest's sorted set by user (breaks ranking)", 'Runs ORDER BY on the database for every view', 'Requires strong consistency for every viewer'],
+      model: `Reads dominate: ${fmtCount(V)} viewers refreshing every 5 s is about ${fmtRate(O)}, so the read path decides the node count (${n}), not the ${fmtBytes(D)} of data. The contention is that one contest is one sorted set, so its writes all land on one node; at a 100k-user contest that's still modest, so I keep each contest whole on one node and spread contests across nodes. Most viewers want the top of the board, so I'd publish a top-N snapshot every second and cache it, and answer personal ranks with ZRANK. Two seconds of freshness lets submissions update scores asynchronously through a queue. I'd watch the hottest node's ops/s, p99 and replica lag.`,
+      followup: 'The biggest contest grows to 1M users. Does one sorted set still work?' }));
+    return { facts, steps, sketch };
+  } },
+};
+</script>
+
+<script>
+/* ---------- icons and visuals ---------- */
+function icon(name, size) { return `<svg class="ic" width="${size}" height="${size}" aria-hidden="true"><use href="#i-${name}"/></svg>`; }
+const META = {
+  base_n: ['id', 'Length · characters'], size_total: ['size', 'Size · bytes'], per_sec: ['rate', 'Rate · per second'], nic: ['wire', 'Rate · per second'],
+  avg_rate: ['rate', 'Rate · per second'], peak_rate: ['rate', 'Rate · per second'], read_rate: ['rate', 'Rate · per second'], bandwidth: ['wire', 'Bandwidth · bits per second'],
+  concurrency: ['conn', 'Count · connections'], path_latency: ['clock', 'Time · milliseconds'], fanout: ['clock', 'Time · milliseconds'], budget: ['clock', 'Time · milliseconds'],
+  cache_need: ['cache', 'Decision'], cross_region: ['globe', 'Decision'], queue_sync: ['queue', 'Decision'], db_writes: ['db', 'Decision'], db_storage: ['db', 'Decision'],
+  cache_fit: ['cache', 'Decision'], cache_nodes: ['cache', 'Count · nodes'], db_reads: ['db', 'Rate · per second'], app_servers: ['cpu', 'Count · servers'],
+  ws_servers: ['conn', 'Count · servers'], brokers: ['queue', 'Count · brokers'], bottleneck: ['fork', 'Decision'],
+  design: ['pen', 'Written · design'],
+};
+const TIER_ICON = { 1: 'id', 2: 'rate', 3: 'clock', 4: 'server', 5: 'fork' };
+const SHEET_ICON = { 'Conventions': 'id', 'Latency': 'clock', 'Cache (Redis)': 'cache', 'Database (Postgres / MySQL)': 'db', 'App server': 'server', 'Kafka broker': 'queue' };
+
+function flowViz(path) {
+  const nodes = [['app server', 'server']].concat(path);
+  return `<div class="flow" aria-label="Request path">${nodes.map((p, j) => `${j ? '<span class="arrow" aria-hidden="true">→</span>' : ''}<div class="hop ${j ? '' : 'start'}">${icon(p[1], 20)}<span>${p[0]}</span></div>`).join('')}</div>`;
+}
+function stackViz(items, total) {
+  const sum = items.reduce((s, x) => s + x[1], 0);
+  const max = Math.max(sum, total || 0);
+  const big = items.reduce((b, x, j) => (x[1] > items[b][1] ? j : b), 0);
+  const left = total && total > sum ? total - sum : 0;
+  const segs = items.map((x, j) => {
+    const w = Math.max(0.8, x[1] / max * 100);
+    return `<span class="seg ${j === big ? 'big' : j % 2 ? 'alt' : ''}" style="width:${w}%" title="${esc(x[0])}: ${fmtMs(x[1])}">${w > 9 ? fmtMs(x[1]) : ''}</span>`;
+  }).join('') + (left ? `<span class="seg left" style="width:${left / max * 100}%">${left / max > 0.14 ? fmtMs(left) + ' left' : ''}</span>` : '');
+  const sla = total ? `<span class="sla ${sum > total ? 'over' : ''}" style="left:${total / max * 100}%"><b>target ${fmtMs(total)}</b></span>` : '';
+  const legend = items.map((x, j) => `<li>${icon(x[2], 16)}<span>${x[0]}</span><b class="${j === big ? 'hot' : ''}">${fmtMs(x[1])}</b></li>`).join('')
+    + (left ? `<li class="lf"><span class="sw"></span><span>left for app work</span><b>${fmtMs(left)}</b></li>` : '')
+    + (total && sum > total ? `<li class="lf"><span class="sw over"></span><span>over the target by</span><b class="hot">${fmtMs(sum - total)}</b></li>` : '');
+  return `<div class="viz"><div class="label">Where the time goes${total ? '' : ` · total ${fmtMs(sum)}`}</div><div class="stack">${segs}${sla}</div><ul class="legend">${legend}</ul></div>`;
+}
+function meterViz(m) {
+  const max = Math.max(m.v, m.max) * 1.12;
+  const pct = v => Math.min(100, v / max * 100);
+  const state = m.v > m.max ? 'over' : m.v > m.warn ? 'warn' : 'ok';
+  const word = state === 'over' ? `${sig(m.v / m.max)}× past one box` : state === 'warn' ? 'near the limit' : m.v / m.max < 0.01 ? 'barely registers' : `${Math.round(m.v / m.max * 100)}% of one box`;
+  return `<div class="viz"><div class="label">${m.label}</div><div class="meter ${state}"><span class="fill" style="width:${Math.max(0.6, pct(m.v))}%"></span><span class="mk warn" style="left:${pct(m.warn)}%"><i>scale ~${fmtUnit(m.warn, m.unit)}</i></span><span class="mk max" style="left:${pct(m.max)}%"><i>max ~${fmtUnit(m.max, m.unit)}</i></span></div><div class="meter-cap"><b>${fmtUnit(m.v, m.unit)}</b> · <span class="${state === 'ok' ? '' : 'hot'}">${word}</span></div></div>`;
+}
+function nodesViz(n) {
+  const show = Math.min(n.n, 40);
+  return `<div class="viz"><div class="label">${n.n} × ${n.label}</div><div class="nodes">${Array.from({ length: show }, () => icon(n.icon, 22)).join('')}${n.n > show ? `<span class="more">+${n.n - show}</span>` : ''}</div></div>`;
+}
+function fanViz(f) {
+  const W = 560, rows = Math.min(f.n, 8), seqW = f.n * f.l, sc = (W - 90) / seqW, bh = 7;
+  const parBars = Array.from({ length: rows }, (_, j) => { const len = f.l * (0.75 + ((j * 37) % 10) / 20) * (j === rows - 1 ? 1.5 / 1.2 : 1); return `<rect x="90" y="${14 + j * (bh + 3)}" width="${Math.max(2, len * sc)}" height="${bh}" fill="${f.par ? 'var(--ink)' : 'var(--ink-30)'}"/>`; }).join('');
+  const parH = 14 + rows * (bh + 3);
+  const seqY = parH + 18;
+  const seqBars = Array.from({ length: f.n }, (_, j) => `<rect x="${90 + j * f.l * sc}" y="${seqY}" width="${Math.max(1, f.l * sc - 1)}" height="${bh + 3}" fill="${f.par ? 'var(--ink-30)' : 'var(--ink)'}"/>`).join('');
+  const H = seqY + 30;
+  const t = (x, y, s, c, a) => `<text x="${x}" y="${y}" fill="${c}" font-family="IBM Plex Mono, monospace" font-size="10.5" text-anchor="${a || 'start'}">${s}</text>`;
+  return `<div class="viz"><div class="label">Same ${f.n} shards, both ways, one time scale</div><svg viewBox="0 0 ${W} ${H}" class="fan" role="img" aria-label="Parallel versus sequential fan-out">
+    ${t(0, 22, 'PARALLEL', f.par ? 'var(--accent)' : 'var(--ink-60)')}${t(0, 34, '≈ ' + fmtMs(f.l * 1.5), 'var(--ink-60)')}${parBars}${f.n > rows ? t(90, parH + 6, `… ${f.n - rows} more lanes`, 'var(--ink-60)') : ''}
+    ${t(0, seqY + 9, 'SEQUENTIAL', f.par ? 'var(--ink-60)' : 'var(--accent)')}${t(0, seqY + 21, '= ' + fmtMs(seqW), 'var(--ink-60)')}${seqBars}
+  </svg></div>`;
+}
+const B62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+function charsViz(c) {
+  const alpha = c.base === 2 ? '01' : B62.slice(0, c.base);
+  const cells = Array.from({ length: c.k }, () => `<span>${alpha[Math.floor(Math.random() * alpha.length)]}</span>`).join('');
+  return `<div class="viz"><div class="label">${c.k} ${c.base === 2 ? 'bits' : 'base' + c.base + ' characters'}, e.g.</div><div class="chars ${c.base === 2 ? 'bits' : ''}">${cells}</div></div>`;
+}
+function pipeViz(p) {
+  return `<div class="viz"><div class="label">Bits on the wire vs bytes per response</div><div class="pipe"><div class="pp">${icon('wire', 22)}<b>${p.gbps} Gbps</b></div><span class="op">÷ 8 =</span><div class="pp"><b>${fmtBytes(p.gbps * 1e9 / 8)}/s</b></div><span class="op">÷ ${fmtBytes(p.size)} =</span><div class="pp hot"><b>${fmtRate(p.gbps * 1e9 / 8 / p.size)}</b></div></div></div>`;
+}
+function duelViz(d) {
+  const max = Math.max(...d.map(x => x[1]));
+  return `<div class="viz"><div class="label">Nodes needed by each constraint</div><div class="duel">${d.map(x => `<div class="${x[1] === max ? 'win' : ''}">${icon(x[2], 18)}<span>${x[0]}</span><span class="dbar"><span style="width:${Math.max(3, x[1] / max * 100)}%"></span></span><b>${x[1]}</b></div>`).join('')}</div></div>`;
+}
+function visuals(st) {
+  let out = '';
+  if (st.stack) out += stackViz(st.stack, st.stackTotal);
+  if (st.fan) out += fanViz(st.fan);
+  if (st.meter) out += meterViz(st.meter);
+  if (st.nodes) out += nodesViz(st.nodes);
+  if (st.chars) out += charsViz(st.chars);
+  if (st.pipe) out += pipeViz(st.pipe);
+  if (st.duel) out += duelViz(st.duel);
+  return out ? `<div class="vizwrap">${out}</div>` : '';
+}
+function sketchViz(sk) {
+  const nodes = [['Clients', '', 'users traffic', 'users']].concat(sk);
+  return `<div class="arch">${nodes.map((s, j) => `${j ? '<span class="arrow" aria-hidden="true">→</span>' : ''}<div class="comp ${j ? '' : 'client'}"><div class="ci">${icon(s[3] || 'server', 26)}</div><div class="c">${s[0]}</div>${s[1] ? `<div class="v">${s[1]}</div>` : ''}${j ? `<div class="w">${s[2]}</div>` : ''}</div>`).join('')}</div>`;
+}
+
+const skillName = id => (id === 'design' ? 'Design question' : GEN[id]?.name ?? id);
+function selfScore(st, ticks, flags) {
+  const pts = st.points.reduce((sum, p, j) => sum + (ticks.has(j) ? p[2] : 0), 0);
+  return Math.max(0, pts - 10 * flags.size);
+}
+function writtenInput(st) {
+  const done = S.answered;
+  const text = done ? (S.res.text ?? '') : (S.draft ?? '');
+  return `<div class="essay">
+    <textarea id="essay" maxlength="3000" rows="8" placeholder="Talk it through like the interview: which way you scale, the numbers that say so, what you'd watch." aria-label="Your answer" ${done ? 'disabled' : ''}>${esc(text)}</textarea>
+    <div class="essay-bar">
+      <span class="label" id="essayCount">${text.length} / 3000</span>
+      <span class="essay-tools">
+        <button class="btn ghost mic" type="button" disabled title="Dictation arrives in v2 (whisper on the homelab)">${icon('mic', 16)} Dictate · v2</button>
+        ${done ? '' : `<button class="btn ghost" type="button" id="timerBtn">${S.timerEnd ? '<span id="timer">3:00</span>' : 'Start 3:00 timer'}</button>`}
+      </span>
+    </div>
+    ${done ? '' : `<div class="answer"><button class="btn" type="button" id="essayDone">Done · check yourself</button><button class="btn ghost" type="button" id="skipBtn">Show answer</button></div>`}
+    <p class="v2note">${icon('pen', 14)} In v2 Claude grades this against the same key points, quoting your answer.</p>
+  </div>`;
+}
+function writtenResult(st) {
+  const r = S.res, saved = r.saved != null;
+  const check = (p, j) => `<label class="kp ${saved && S.ticks.has(j) ? 'hit' : ''}"><input type="checkbox" data-tick="${j}" ${S.ticks.has(j) ? 'checked' : ''} ${saved || r.skipped ? 'disabled' : ''}><span class="kp-t">${p[0]}</span><span class="kp-m"><span class="chip">${p[1]}</span><b>${p[2]}</b></span></label>`;
+  const flag = (f, j) => `<label class="kp flag"><input type="checkbox" data-flag="${j}" ${S.flags.has(j) ? 'checked' : ''} ${saved || r.skipped ? 'disabled' : ''}><span class="kp-t">${f}</span><span class="kp-m"><b>−10</b></span></label>`;
+  const scoreLine = r.skipped ? `<div class="verdict"><span class="what">Key points and a model answer</span><span class="cmp">skipped · not scored</span></div>`
+    : `<div class="verdict"><span class="score" id="selfScore">${selfScore(st, S.ticks, S.flags)}<small>/100</small></span><span class="what">${saved ? 'Self-check saved' : 'Tick what you covered'}</span><span class="cmp">self-graded · not counted toward XP or unlocks</span></div>`;
+  return `<div class="result">${scoreLine}
+    <div class="viz"><div class="label">Key points · did you say this?</div><div class="kps">${st.points.map(check).join('')}</div></div>
+    <div class="viz"><div class="label">Red flags · did you say this?</div><div class="kps">${st.flags.map(flag).join('')}</div></div>
+    <div class="viz"><div class="label">Model answer</div><p class="model">${st.model}</p></div>
+    <div class="followup"><span class="label">Interviewer follows up</span><span class="hand">${st.followup}</span></div>
+    <div class="nextrow">${saved || r.skipped ? '' : '<button class="btn ghost" id="saveSelf">Save self-check</button>'}<button class="btn" id="nextBtn">${S.i + 1 < S.steps.length ? 'Next' : 'Finish'}</button></div>
+  </div>`;
+}
+function essayDone() {
+  const st = S.steps[S.i];
+  const text = $('essay').value.trim();
+  if (!text) { $('essayCount').textContent = 'Write something first, or use Show answer'; $('essayCount').classList.add('hot'); return; }
+  stopTimer();
+  S.res = { written: true, text }; S.answered = true;
+  render();
+}
+function saveSelf() {
+  const st = S.steps[S.i];
+  const score = selfScore(st, S.ticks, S.flags);
+  S.res.saved = score;
+  S.results.push({ skill: 'design', score, pts: 0, self: true });
+  render();
+  $('nextBtn')?.focus({ preventScroll: true });
+}
+function stopTimer() { if (S && S.timerId) { clearInterval(S.timerId); S.timerId = null; } if (S) S.timerEnd = null; }
+function startTimer() {
+  S.timerEnd = Date.now() + 180000;
+  const tick = () => {
+    const el = $('timer'); const left = Math.max(0, S.timerEnd - Date.now());
+    if (el) { el.textContent = Math.floor(left / 60000) + ':' + String(Math.floor(left / 1000) % 60).padStart(2, '0'); el.classList.toggle('hot', left < 30000); }
+    if (!left) { clearInterval(S.timerId); S.timerId = null; if (el) el.textContent = 'time · wrap up'; }
+  };
+  S.timerId = setInterval(tick, 250);
+  renderPlay(); tick();
+}
+
+/* ---------- persistence ---------- */
+const KEY = 'napkin-poc-v1';
+function blank() { return { xp: 0, answered: 0, skills: {}, tiers: {}, unlockAll: false }; }
+function load() { try { const s = JSON.parse(localStorage.getItem(KEY)); return s && s.skills ? Object.assign(blank(), s) : blank(); } catch { return blank(); } }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch { /* storage unavailable */ } }
+let P = load();
+
+const avg = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+const last = (a, n) => (a || []).slice(-n);
+function tierUnlocked(n) {
+  if (n === 1 || P.unlockAll) return true;
+  const prev = last(P.tiers[n - 1], 5);
+  return prev.length >= 5 && avg(prev) >= 75;
+}
+function skillAvg(id) { const s = P.skills[id]; return s && s.length ? avg(last(s, 8)) : null; }
+
+/* ---------- session ---------- */
+let S = null;
+const DRILL_LEN = 8;
+function pickWeighted(ids) {
+  const w = ids.map(id => { const a = skillAvg(id); return 1 + (100 - (a ?? 55)) / 25; });
+  let x = Math.random() * w.reduce((s, v) => s + v, 0);
+  for (let i = 0; i < ids.length; i++) { x -= w[i]; if (x <= 0) return ids[i]; }
+  return ids[ids.length - 1];
+}
+function startDrill(opts) {
+  let pool;
+  if (opts.skill) pool = [opts.skill];
+  else if (opts.tier) pool = Object.keys(GEN).filter(k => GEN[k].tier === opts.tier);
+  else pool = Object.keys(GEN).filter(k => tierUnlocked(GEN[k].tier));
+  const steps = [];
+  let prev = null;
+  for (let i = 0; i < DRILL_LEN; i++) {
+    let id = pickWeighted(pool);
+    if (pool.length > 1 && id === prev) id = pickWeighted(pool.filter(p => p !== prev));
+    prev = id;
+    const st = GEN[id].make(); st.tier = GEN[id].tier;
+    steps.push(st);
+  }
+  const title = opts.skill ? 'Practice · ' + GEN[opts.skill].name : opts.tier ? 'Drill · Tier ' + opts.tier + ' ' + TIERS[opts.tier - 1].name : 'Mixed drill';
+  S = { title, steps, i: 0, results: [], facts: null, sketch: null, tier: opts.tier, skill: opts.skill };
+  beginStep();
+}
+function startScenario(id) {
+  const sc = SCENARIOS[id], b = sc.build();
+  b.steps.forEach(s => (s.tier = 5));
+  S = { scenId: id, title: 'Scenario · ' + sc.name, scName: sc.name, scSub: sc.sub, steps: b.steps, i: 0, results: [], facts: b.facts, sketch: b.sketch, tier: 5 };
+  beginStep();
+}
+function beginStep() {
+  if (S.timerId) clearInterval(S.timerId);
+  S.answered = false; S.sel = null; S.openBook = document.getElementById('sheet').open; S.res = null;
+  S.draft = ''; S.ticks = new Set(); S.flags = new Set(); S.timerEnd = null; S.timerId = null;
+  render();
+  const inp = document.getElementById('ans'); if (inp) inp.focus({ preventScroll: true });
+}
+
+function submit() {
+  const st = S.steps[S.i];
+  let score, res = {};
+  if (st.kind === 'choice') {
+    if (S.sel == null) return;
+    const o = st.options[S.sel]; score = o.correct ? 100 : 0; res = { opt: o };
+  } else {
+    const p = parseAnswer(document.getElementById('ans').value, st.unit === 'int' ? 'int' : st.unit);
+    if (p.err) { showParse(); return; }
+    res.value = p.value; res.raw = document.getElementById('ans').value;
+    if (st.kind === 'int') score = scoreInt(p.value, st);
+    else { const g = scoreNumber(p.value, st.answer, st.full, st.zero); score = g.score; res.r = g.r; res.v = verdictFor(p.value, st.answer, g.r, st.full, st.unit); }
+  }
+  const mult = [1, 1.5, 2, 2.5, 3][st.tier - 1] * (S.openBook ? 0.75 : 1);
+  const pts = Math.round(score * mult / 10);
+  res.score = score; res.pts = pts;
+  S.res = res; S.answered = true;
+  S.results.push({ skill: st.skill, score, pts, open: S.openBook });
+  (P.skills[st.skill] = P.skills[st.skill] || []).push(score);
+  P.skills[st.skill] = last(P.skills[st.skill], 30);
+  if (!S.openBook || st.tier <= 3) { (P.tiers[st.tier] = P.tiers[st.tier] || []).push(score); P.tiers[st.tier] = last(P.tiers[st.tier], 30); }
+  P.xp += pts; P.answered += 1;
+  save();
+  render();
+  document.getElementById('nextBtn')?.focus({ preventScroll: true });
+}
+function skip() {
+  const st = S.steps[S.i];
+  S.res = { skipped: true, score: 0, pts: 0 }; S.answered = true;
+  if (st.kind === 'choice') S.sel = st.options.findIndex(o => o.correct);
+  if (st.kind === 'written') stopTimer();
+  S.results.push({ skill: st.skill, score: 0, pts: 0, skipped: true });
+  render();
+  document.getElementById('nextBtn')?.focus({ preventScroll: true });
+}
+function next() { S.i += 1; if (S.i < S.steps.length) beginStep(); else { render(); } }
+
+/* ---------- rendering ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function renderStats() {
+  const best = Math.max(...TIERS.map(t => (tierUnlocked(t.n) ? t.n : 0)));
+  const all = Object.values(P.skills).flat();
+  $('stats').innerHTML = `<div>XP<b>${P.xp}</b></div><div>Answered<b>${P.answered}</b></div><div>Accuracy<b>${all.length ? Math.round(avg(last(all, 40))) + '%' : '—'}</b></div><div>Tier<b>${best} / 5</b></div>`;
+}
+function renderLadder() {
+  $('ladder').innerHTML = `<h2 class="label">Ladder · unlock at 75 avg over 5</h2><div class="ladder">${TIERS.map(t => {
+    const un = tierUnlocked(t.n), a = avg(last(P.tiers[t.n], 5)), w = a == null ? 0 : a;
+    const act = !un ? `<span class="lock">locked</span>` : t.n === 5 ? `<span class="lock">below</span>` : `<button class="btn ghost" data-tier="${t.n}">Drill</button>`;
+    return `<div class="rung ${un ? '' : 'locked'}"><span class="n">${icon(TIER_ICON[t.n], 22)}</span><span class="t">${t.name}${a != null ? ` <span class="label">· ${Math.round(a)}</span>` : ''}</span>${act}<span class="d">${t.desc}</span><span class="bar" title="last 5 average"><span style="width:${w}%"></span><em></em></span></div>`;
+  }).join('')}</div><div class="modes" style="margin-top:12px"><button class="btn" data-mixed="1">Mixed drill · weakest first</button></div>`;
+}
+function renderScenarios() {
+  const un = tierUnlocked(5);
+  $('scenarios').innerHTML = `<h2 class="label">Scenarios · tier 5</h2>${un ? '' : '<p class="empty">Preview: open before unlock. Use Show answer to click through without solving.</p>'}<div class="scen-list">${Object.entries(SCENARIOS).map(([id, s]) =>
+    `<div class="scen"><div><b>${s.name}</b><span>${s.sub}</span></div><button class="btn ghost" data-scen="${id}">Start</button></div>`).join('')}</div>`;
+}
+function renderWeak() {
+  const rows = Object.keys(GEN).map(id => ({ id, a: skillAvg(id), n: (P.skills[id] || []).length })).filter(r => r.n >= 2).sort((x, y) => x.a - y.a).slice(0, 5);
+  $('weak').innerHTML = `<h2 class="label">Weakest skills</h2>${rows.length ? `<ul>${rows.map(r => `<li><span class="wk">${icon((META[r.id] || ['id'])[0], 16)} ${GEN[r.id].name}</span><span><span class="s ${r.a < 70 ? 'low' : ''}" style="${r.a < 70 ? 'color:var(--accent)' : ''}">${Math.round(r.a)}</span> &nbsp;<button class="linkbtn" data-skill="${r.id}">practice</button></span></li>`).join('')}</ul>` : '<p class="empty">Answer a few questions; skills you miss most show up here with a practice drill.</p>'}`;
+}
+function renderSheet() {
+  $('sheetBody').innerHTML = SHEET.map(g => `<h3>${icon(SHEET_ICON[g.group] || 'id', 14)} ${g.group}</h3><dl>${g.rows.map(r => `<dt>${r[0]}</dt><dd>${r[1]}${r[2] ? `<i>${r[2]}</i>` : ''}</dd>`).join('')}</dl>`).join('');
+}
+function renderSettings(confirming) {
+  $('settings').innerHTML = `<h2 class="label" style="margin:0">Preview settings</h2>
+    <label><input type="checkbox" id="unlockAll" ${P.unlockAll ? 'checked' : ''}> Open all tiers (try anything)</label>
+    ${confirming ? `<div class="confirm">Erase XP and all scores? <button class="btn" id="resetYes">Erase</button><button class="btn ghost" id="resetNo">Keep</button></div>` : `<div><button class="linkbtn" id="reset">Reset progress</button></div>`}
+    <p class="empty">Progress stays in this browser only.</p>`;
+}
+
+function scaleSvg(a, t, full, zero, unit) {
+  const W = 600, H = 78, cx = W / 2, span = 260;
+  const X = v => cx + Math.max(-1, Math.min(1, Math.log10(v / t))) * span;
+  const ticks = [[0.1, '÷10'], [1 / 3, '÷3'], [0.5, '÷2'], [1, 'exact'], [2, '×2'], [3, '×3'], [10, '×10']];
+  const fx0 = X(1 / full * t), fx1 = X(full * t);
+  const ax = X(a), clipped = Math.abs(Math.log10(a / t)) > 1;
+  const zl = zero < 10 ? `<line x1="${X(t / zero)}" x2="${X(t / zero)}" y1="22" y2="46" stroke="var(--ink-30)" stroke-dasharray="3 3"/><line x1="${X(t * zero)}" x2="${X(t * zero)}" y1="22" y2="46" stroke="var(--ink-30)" stroke-dasharray="3 3"/>` : '';
+  const lab = clipped ? (a > t ? '▶ ' : '◀ ') + fmtUnit(a, unit) : fmtUnit(a, unit);
+  const lx = Math.max(60, Math.min(W - 60, ax));
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Your answer on a log scale against the true value">
+    <defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="none"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--ink-30)" stroke-width="2"/></pattern></defs>
+    <rect x="${fx0}" y="24" width="${fx1 - fx0}" height="20" fill="url(#hatch)" stroke="var(--ink-30)"/>
+    <line x1="${cx - span}" x2="${cx + span}" y1="34" y2="34" stroke="var(--ink-60)"/>
+    ${zl}
+    ${ticks.map(([v, l]) => `<line x1="${X(v * t)}" x2="${X(v * t)}" y1="30" y2="38" stroke="var(--ink-60)"/><text x="${X(v * t)}" y="58" fill="var(--ink-60)" font-family="IBM Plex Mono, monospace" font-size="10" text-anchor="middle">${l}</text>`).join('')}
+    <line x1="${cx}" x2="${cx}" y1="18" y2="50" stroke="var(--ink)" stroke-width="2"/>
+    <text x="${cx}" y="74" fill="var(--ink)" font-family="IBM Plex Mono, monospace" font-size="11" text-anchor="middle">${esc(fmtUnit(t, unit))}</text>
+    <line x1="${ax}" x2="${ax}" y1="12" y2="44" stroke="var(--accent)" stroke-width="2.5"/>
+    <circle cx="${ax}" cy="12" r="3.5" fill="var(--accent)"/>
+    <text x="${lx}" y="8" fill="var(--accent)" font-family="IBM Plex Mono, monospace" font-size="11" text-anchor="middle" dy="-1">you: ${esc(lab)}</text>
+  </svg>`;
+}
+
+function renderPlay() {
+  const el = $('play');
+  if (!S) { el.innerHTML = ''; return; }
+  if (S.i >= S.steps.length) { el.innerHTML = renderSummary(); return; }
+  const st = S.steps[S.i];
+  const ticks = S.steps.map((_, j) => `<i class="${j < S.i ? 'done' : j === S.i ? 'now' : ''}"></i>`).join('');
+  const facts = S.facts ? `<div class="facts"><p class="sc-title">${S.scName}</p><p class="sc-sub">${S.scSub}</p><dl>${S.facts.map(f => `<div class="fact"><span class="fi">${icon(f[2] || 'id', 18)}</span><div><dt>${f[0]}</dt><dd>${f[1]}</dd></div></div>`).join('')}</dl></div>` : '';
+  const meta = META[st.skill] || ['fork', 'DECISION'];
+  const chips = `<div class="qhead"><span class="qicon">${icon(meta[0], 30)}</span><div><div class="qtype">${meta[1]}</div><div class="skillline"><span class="chip">${skillName(st.skill)}</span><span class="chip">Tier ${st.tier}</span>${st.kind === 'written' ? '<span class="chip">Non-functional requirements</span>' : ''}${S.openBook && st.kind !== 'written' ? '<span class="chip warn">Open book ×0.75</span>' : ''}</div></div></div>`;
+  const ctxSketch = st.sketch ? `<div class="label" style="margin:4px 0 0">Your capacity sketch</div>${sketchViz(st.sketch)}` : '';
+  const path = st.path ? flowViz(st.path) : '';
+  let input;
+  if (st.kind === 'written') {
+    input = writtenInput(st);
+  } else if (st.kind === 'choice') {
+    input = `<div class="opts" role="radiogroup">${st.options.map((o, j) => {
+      let cls = S.sel === j ? 'sel' : '';
+      if (S.answered) cls = o.correct ? 'right' : S.sel === j ? 'wrong' : '';
+      const note = S.answered && (o.correct || S.sel === j) ? `<span class="note">${o.note}</span>` : '';
+      return `<button class="opt ${cls}" role="radio" aria-checked="${S.sel === j}" data-opt="${j}" ${S.answered ? 'disabled' : ''}><span class="k">${'ABC'[j]}</span><span>${o.label}${note}</span></button>`;
+    }).join('')}</div>${S.answered ? '' : `<div class="answer"><button class="btn" id="submitBtn" ${S.sel == null ? 'disabled' : ''}>Check</button><button class="btn ghost" type="button" id="skipBtn">Show answer</button></div>`}`;
+  } else {
+    const prev = S.answered ? esc(S.res.raw ?? '') : '';
+    input = `<form class="answer" id="ansForm" autocomplete="off"><input id="ans" inputmode="text" placeholder="${st.unit === 'bytes' ? 'e.g. 400 GB' : st.unit === 'bitrate' ? 'e.g. 1.4 Gbps' : st.unit === 'ms' ? 'e.g. 25 ms' : st.kind === 'int' ? 'e.g. 7' : 'e.g. 1.2k, 3e5, 35k'}" aria-label="Your answer" ${S.answered ? 'disabled' : ''} value="${prev}"><button class="btn" type="submit" ${S.answered ? 'disabled' : ''}>Check</button>${S.answered ? '' : '<button class="btn ghost" type="button" id="skipBtn">Show answer</button>'}</form>
+      <div class="unit-hint">Answer in ${st.hint || 'numbers'} · suffixes k M B, units KB GB TB, Mbps Gbps, ms s</div><div class="parsed" id="parsed"></div>`;
+  }
+  el.innerHTML = `<div class="playhead"><span class="label">${S.title} · ${S.i + 1}/${S.steps.length}</span><span class="ticks">${ticks}</span></div>${facts}${chips}${ctxSketch}<p class="prompt">${st.prompt}</p>${path}${input}${S.answered ? (st.kind === 'written' ? writtenResult(st) : renderResult(st)) : ''}`;
+}
+function renderResult(st) {
+  const r = S.res;
+  let head, viz = '';
+  if (r.skipped) {
+    const ans = st.kind === 'choice' ? 'see the marked option' : st.kind === 'int' ? (st.exact || st.range[0] === st.range[1] ? String(st.answer) : `${st.answer} (accepted ${st.range[0]}–${st.range[1]})`) : '≈ ' + esc(fmtUnit(st.answer, st.unit));
+    head = `<div class="verdict"><span class="what">Answer: ${ans}</span><span class="cmp">skipped · not scored</span></div>`;
+  } else if (st.kind === 'choice') {
+    head = `<div class="verdict"><span class="score">${r.score}<small>/100</small></span><span class="what ${r.score ? '' : 'bad'}">${r.score ? 'Correct' : 'Not quite'}</span><span class="cmp">+${r.pts} XP</span></div>`;
+  } else if (st.kind === 'int') {
+    const exp = st.exact ? String(st.answer) : st.range[0] === st.range[1] ? String(st.answer) : `${st.answer} (accepted ${st.range[0]}–${st.range[1]})`;
+    head = `<div class="verdict"><span class="score">${r.score}<small>/100</small></span><span class="what ${r.score === 100 ? '' : 'bad'}">${r.score === 100 ? 'Spot on' : r.score >= 40 ? 'Close' : 'Off'}</span><span class="cmp">you ${Math.round(r.value)} · answer ${exp} · +${r.pts} XP</span></div>`;
+  } else {
+    head = `<div class="verdict"><span class="score">${r.score}<small>/100</small></span><span class="what ${r.v.bad ? 'bad' : ''}">${r.v.text}</span><span class="cmp">you ${esc(fmtUnit(r.value, st.unit))} · answer ≈ ${esc(fmtUnit(st.answer, st.unit))} · +${r.pts} XP</span></div>`;
+    viz = `<div class="scale">${scaleSvg(r.value, st.answer, st.full, st.zero, st.unit)}</div>`;
+  }
+  const know = st.know.length ? `<div class="know">${st.know.map(k => `<span>${k}</span>`).join('')}</div>` : '';
+  return `<div class="result">${head}${viz}${visuals(st)}<ul class="work">${st.solution.map(l => `<li>${l}</li>`).join('')}</ul>${know}<div class="nextrow"><button class="btn" id="nextBtn">${S.i + 1 < S.steps.length ? 'Next' : 'Finish'}</button></div></div>`;
+}
+function renderSummary() {
+  const scored = S.results.filter(r => !r.skipped && !r.self);
+  const sc = scored.length ? Math.round(avg(scored.map(r => r.score))) : '—';
+  const xp = S.results.reduce((s, r) => s + r.pts, 0);
+  const rows = S.results.map((r, j) => `<tr><td class="num">${j + 1}</td><td>${skillName(r.skill)}${r.open ? ' <span class="chip warn">open</span>' : ''}${r.self ? ' <span class="chip">self-check</span>' : ''}</td><td class="num ${!r.skipped && !r.self && r.score < 70 ? 'low' : ''}">${r.skipped ? 'skip' : r.score}</td><td class="num">+${r.pts}</td></tr>`).join('');
+  const sketch = S.sketch ? `<h2 class="label" style="margin-top:6px">Capacity sketch</h2>${sketchViz(S.sketch)}` : '';
+  const selfRow = S.results.find(r => r.self);
+  const again = S.facts ? `<button class="btn" data-again="1">Same scenario, new numbers</button>` : `<button class="btn" data-again="1">Another drill</button>`;
+  return `<div class="playhead"><span class="label">${S.title} · done</span></div>
+    <div class="sum-head"><div class="big">${sc}<small> avg</small></div><div><div class="label">XP earned</div><div style="font-family:var(--f-mono);font-size:22px">+${xp}</div></div>${selfRow ? `<div><div class="label">Design · self-check</div><div style="font-family:var(--f-mono);font-size:22px">${selfRow.score}</div></div>` : ''}<div class="hand" style="color:var(--accent);font-size:18px;max-width:36ch">${sc === '—' ? 'Previewed. Play it for real when ready.' : sc >= 85 ? 'Interview-ready on this set. Climb a tier.' : sc >= 65 ? 'Close. Redo the red rows from memory.' : 'Read the worked lines, then run the practice drills on the right.'}</div></div>
+    ${sketch}<div class="tablewrap"><table><thead><tr><th>#</th><th>Skill</th><th style="text-align:right">Score</th><th style="text-align:right">XP</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="nextrow" style="margin-top:16px">${again}<button class="btn ghost" data-mixed="1">Mixed drill</button></div>`;
+}
+function render() { renderStats(); renderLadder(); renderScenarios(); renderWeak(); renderPlay(); }
+
+function showParse() {
+  const st = S.steps[S.i], inp = $('ans'), out = $('parsed');
+  if (!inp || !out) return;
+  if (!inp.value.trim()) { out.textContent = ''; out.className = 'parsed'; return; }
+  const p = parseAnswer(inp.value, st.unit === 'int' ? 'int' : st.unit);
+  if (p.err) { out.textContent = p.err; out.className = 'parsed err'; }
+  else { out.textContent = '= ' + fmtUnit(st.kind === 'int' ? Math.round(p.value) : p.value, st.unit) + (p.note ? ' (' + p.note + ')' : ''); out.className = 'parsed'; }
+}
+
+/* ---------- events ---------- */
+document.addEventListener('input', e => {
+  if (e.target.id === 'ans') showParse();
+  if (e.target.id === 'essay') { S.draft = e.target.value; const c = $('essayCount'); c.textContent = e.target.value.length + ' / 3000'; c.classList.remove('hot'); }
+});
+document.addEventListener('submit', e => {
+  if (e.target.id === 'ansForm') { e.preventDefault(); if (!S.answered) submit(); }
+});
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.opt != null && !S.answered) { S.sel = +t.dataset.opt; renderPlay(); $('submitBtn')?.focus({ preventScroll: true }); return; }
+  if (t.id === 'submitBtn') return submit();
+  if (t.id === 'skipBtn') return skip();
+  if (t.id === 'essayDone') return essayDone();
+  if (t.id === 'saveSelf') return saveSelf();
+  if (t.id === 'timerBtn') { if (!S.timerEnd) startTimer(); return; }
+  if (t.id === 'nextBtn') return next();
+  if (t.dataset.tier) return startDrill({ tier: +t.dataset.tier });
+  if (t.dataset.mixed) return startDrill({});
+  if (t.dataset.skill) return startDrill({ skill: t.dataset.skill });
+  if (t.dataset.scen) return startScenario(t.dataset.scen);
+  if (t.dataset.again) return S.scenId ? startScenario(S.scenId) : startDrill(S.skill ? { skill: S.skill } : S.tier ? { tier: S.tier } : {});
+  if (t.id === 'reset') return renderSettings(true);
+  if (t.id === 'resetNo') return renderSettings(false);
+  if (t.id === 'resetYes') { P = blank(); save(); renderSettings(false); render(); return; }
+});
+document.addEventListener('change', e => {
+  const st = S && S.steps[S.i];
+  if (st && st.kind === 'written' && (e.target.dataset.tick != null || e.target.dataset.flag != null)) {
+    const set = e.target.dataset.tick != null ? S.ticks : S.flags, j = +(e.target.dataset.tick ?? e.target.dataset.flag);
+    e.target.checked ? set.add(j) : set.delete(j);
+    const el = $('selfScore'); if (el) el.innerHTML = selfScore(st, S.ticks, S.flags) + '<small>/100</small>';
+    return;
+  }
+  if (e.target.id === 'unlockAll') { P.unlockAll = e.target.checked; save(); render(); } });
+document.addEventListener('keydown', e => {
+  if (!S || S.i >= S.steps.length) return;
+  const st = S.steps[S.i];
+  if (e.target.matches && e.target.matches('textarea, input[type="checkbox"]')) return;
+  if (e.key === 'Enter' && S.answered && document.activeElement?.id !== 'ans') { e.preventDefault(); next(); }
+  else if (st.kind === 'choice' && !S.answered && ['1', '2', '3', 'a', 'b', 'c'].includes(e.key.toLowerCase()) && !e.target.matches('input')) {
+    S.sel = '123abc'.indexOf(e.key.toLowerCase()) % 3; renderPlay();
+  } else if (st.kind === 'choice' && !S.answered && e.key === 'Enter' && S.sel != null) { e.preventDefault(); submit(); }
+});
+$('sheet').addEventListener('toggle', () => { if ($('sheet').open && S && !S.answered && S.i < S.steps.length) { S.openBook = true; renderPlay(); } });
+
+renderSheet(); renderSettings(false);
+startDrill({ tier: 1 });
+</script>
