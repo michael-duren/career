@@ -30,7 +30,8 @@ const query = `query questionData($titleSlug: String!) { question(titleSlug: $ti
 // ErrProblemNotFound means LeetCode answered that no such problem exists.
 var ErrProblemNotFound = errors.New("no such problem")
 
-// Errors for a failed fetch. Their text is stored as the fetch error.
+// Errors for a failed fetch. Worker.Step logs them; the store keeps only the
+// retry count.
 var (
 	errRequestFailed      = errors.New("request failed")
 	errStatus             = errors.New("LeetCode answered with status")

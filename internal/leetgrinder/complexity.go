@@ -81,10 +81,10 @@ func NeedsComplexity(outcome string) bool {
 }
 
 // NormalizeDetails normalises the attempt's stated complexities in place and
-// checks them and the captured code. Complexity is required for solved and
-// struggled attempts. Code and its language are both set or both empty. An
-// empty mode becomes ModeFull; a quick review must carry only its grade,
-// complexities, notes and, when partial, what it missed.
+// checks them and the captured code. Complexity is required when
+// NeedsComplexity(outcome) is true. Code and its language are both set or
+// both empty. An empty mode becomes ModeFull; a quick review must carry only
+// its grade, complexities, notes and, when partial, what it missed.
 func (a *Attempt) NormalizeDetails() error {
 	if err := a.normalizeMode(); err != nil {
 		return err

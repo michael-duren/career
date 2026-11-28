@@ -24,7 +24,8 @@ var codeFormatter = html.New(html.WithClasses(true), html.PreventSurroundingPre(
 
 // HighlightCode renders code as HTML spans with chroma's token classes (see
 // style.css), for inside a <code> element. Chroma escapes the code; an
-// unknown language or a lexer failure falls back to escaped plain text.
+// unknown language or a lexer failure falls back to escaped plain text. The
+// result is trusted, already-escaped HTML to render with templ.Raw.
 func HighlightCode(code, lang string) string {
 	name := lang
 	if n, ok := chromaLexers[lang]; ok {
