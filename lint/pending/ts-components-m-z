@@ -1,0 +1,4 @@
+# React components M-Z, ui/ and dev/: ESLint and strictest tsc cleanup.
+src/components/[M-Z]*
+src/components/ui/**
+src/components/dev/**

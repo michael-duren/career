@@ -58,6 +58,56 @@ jobs:
         run: npm test
       - if: matrix.task == 'test'
         run: npm run tc
+  # Strict format, tidy and lint checks (make check runs the same locally). Areas listed in
+  # lint/pending/ are skipped until their cleanup lands; everything else, new code included, must pass.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          cache: npm
+      - run: npm ci
+      - run: go tool templ generate
+      - run: make fmt-check
+      - run: make tidy-check
+      - run: go vet ./...
+      - run: make lint
+  # Pull request title follows conventional commits, and no commit or the body carries AI attribution.
+  pr-hygiene:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Conventional title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if ! printf '%s' "$TITLE" | grep -Eq '^(feat|fix|docs|chore|refactor|test|perf|ci|build|style|revert)(\([a-z0-9-]+\))?!?: .+'; then
+            echo "::error::PR title must follow conventional commits, e.g. 'feat(napkin): add the engine'"
+            exit 1
+          fi
+      - name: No AI attribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json commits,body \
+            -q '[.body, (.commits[] | .messageHeadline, .messageBody)] | join("\n")' > pr.txt
+          if grep -Ei 'co-authored-by:.*(cl[a]ude|anthrop[i]c)|generated with \[?cl[a]ude|noreply@anthrop[i]c\.com' pr.txt; then
+            echo "::error::Remove AI attribution from the PR body and commit messages"
+            exit 1
+          fi
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20

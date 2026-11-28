@@ -136,3 +136,40 @@ generate: ## Generate Go code from templ components
 	go tool templ generate
 
 .PHONY: generate
+
+# Strict checks. `make check` is what every change must pass before it is pushed (see AGENTS.md).
+GO_FILES = $$(git ls-files '*.go')
+
+fmt: ## Format Go, templ and frontend files in place
+	gofmt -w $(GO_FILES)
+	go tool templ fmt internal
+	npx prettier --write --log-level warn .
+
+fmt-check: ## Fail if any Go, templ or frontend file is not formatted
+	@out=$$(gofmt -l $(GO_FILES)); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
+	go tool templ fmt -fail internal
+	npx prettier --check --log-level warn .
+
+tidy-check: ## Fail if go.mod or go.sum (app or tools) need go mod tidy
+	go mod tidy -diff
+	cd tools && go mod tidy -diff
+
+lint: generate ## Strict Go and TypeScript lint, skipping areas in lint/pending/
+	node scripts/lint.mjs all
+
+lint-go: generate ## Strict Go lint (golangci-lint), skipping areas in lint/pending/
+	node scripts/lint.mjs go
+
+lint-ts: ## Strict TypeScript lint (ESLint and strictest tsc), skipping areas in lint/pending/
+	node scripts/lint.mjs ts
+
+lint-all: generate ## Strict lint of everything, ignoring lint/pending/
+	node scripts/lint.mjs all --all
+
+check: generate fmt-check tidy-check lint ## Everything a change must pass: format, tidy, lint, types, tests
+	go vet ./...
+	go test -race ./...
+	npm test
+	npm run tc
+
+.PHONY: fmt fmt-check tidy-check lint lint-go lint-ts lint-all check

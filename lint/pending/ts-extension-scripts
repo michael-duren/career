@@ -1,0 +1,6 @@
+# Browser extension, scripts and root config files: ESLint and strictest tsc cleanup.
+extension/**
+scripts/**
+public/**
+*.mjs
+*.ts

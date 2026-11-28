@@ -1,0 +1,6 @@
+# src/lib, pages, layouts and content config: ESLint and strictest tsc cleanup.
+src/lib/**
+src/pages/**
+src/layouts/**
+src/content.config.ts
+src/*.ts

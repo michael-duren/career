@@ -1,0 +1,17 @@
+dist/
+.astro/
+node_modules/
+docs/
+playwright-report*/
+test-results*/
+tests/visual/__screenshots__/
+public/ui/fonts/
+**/*.md
+**/*.mdx
+**/*.html
+package-lock.json
+src/content/
+extension/leetgrinder/neetcode-slugs.js
+internal/leetgrinder/neetcode_slugs.json
+internal/leetgrinder/catalog_seed.json
+**/testdata/

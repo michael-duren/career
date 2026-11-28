@@ -1,0 +1,10 @@
+# The remaining Go packages: Go lint cleanup.
+cmd/**
+internal/config/**
+internal/linkedin/**
+internal/modules/**
+internal/otel/**
+internal/running/**
+internal/scheduler/**
+internal/shell/**
+internal/timefmt/**

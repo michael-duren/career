@@ -15,7 +15,11 @@
     "test:e2e": "playwright test",
     "test:visual": "bash scripts/visual-tests.sh",
     "mcp": "node scripts/career-mcp.mjs",
-    "check:mcp-oauth": "node scripts/check-mcp-oauth.mjs"
+    "check:mcp-oauth": "node scripts/check-mcp-oauth.mjs",
+    "lint": "node scripts/lint.mjs all",
+    "lint:ts": "node scripts/lint.mjs ts",
+    "format": "prettier --write --log-level warn .",
+    "format:check": "prettier --check --log-level warn ."
   },
   "dependencies": {
     "@astrojs/check": "^0.9.12",
@@ -48,11 +52,20 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.64.1",
     "@types/bcryptjs": "^3.0.0",
     "@types/cookie": "^1.0.0",
     "@types/jsonwebtoken": "^9.0.10",
+    "eslint": "^9.39.5",
+    "eslint-plugin-astro": "^1.7.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "fake-indexeddb": "^6.2.6",
-    "playwright": "^1.64.1"
+    "globals": "^17.14.0",
+    "playwright": "^1.64.1",
+    "prettier": "^3.10.1",
+    "prettier-plugin-astro": "^1.1.2",
+    "typescript-eslint": "^8.74.0"
   }
 }
