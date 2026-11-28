@@ -7,8 +7,20 @@ export type SegmentedTab<T extends string> = { value: T; label: string };
 // SegmentedTabs: a tablist of bordered segments; the selected one is solid ink. Keyboard per
 // the WAI-ARIA tabs pattern: Tab enters at the selected tab, arrows move and select, Home/End
 // jump. controls is the id of the panel the tabs switch (aria-controls on every tab).
-export function SegmentedTabs<T extends string>({ tabs, value, onChange, label, controls, className }: {
-  tabs: readonly SegmentedTab<T>[]; value: T; onChange: (value: T) => void; label: string; controls?: string; className?: string;
+export function SegmentedTabs<T extends string>({
+  tabs,
+  value,
+  onChange,
+  label,
+  controls,
+  className,
+}: {
+  tabs: readonly SegmentedTab<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  label: string;
+  controls?: string;
+  className?: string;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const selected = tabs.findIndex(tab => tab.value === value);
@@ -30,7 +42,9 @@ export function SegmentedTabs<T extends string>({ tabs, value, onChange, label, 
       {tabs.map((tab, index) => (
         <button
           key={tab.value}
-          ref={element => { refs.current[index] = element; }}
+          ref={element => {
+            refs.current[index] = element;
+          }}
           type="button"
           role="tab"
           aria-selected={index === selected}

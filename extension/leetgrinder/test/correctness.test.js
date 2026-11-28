@@ -1,8 +1,26 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const lib = require('../lib.js');
-const answers = { claim: 'Returns the target pair.', invariant: 'Seen contains earlier values.', initially: 'Seen is empty.', afterStep: 'Insert the current value.', therefore: 'All earlier values are represented.', termination: 'Every index has been checked.' };
-const fields = { id: '3f2c1a4e-8b9d-4c6e-9f0a-1b2c3d4e5f60', problemSlug: 'two-sum', outcome: 'solved', minutes: 18, assisted: false, notes: '', isReview: false, timeComplexity: 'O(n)', spaceComplexity: 'O(n)', ...answers };
+const answers = {
+  claim: 'Returns the target pair.',
+  invariant: 'Seen contains earlier values.',
+  initially: 'Seen is empty.',
+  afterStep: 'Insert the current value.',
+  therefore: 'All earlier values are represented.',
+  termination: 'Every index has been checked.',
+};
+const fields = {
+  id: '3f2c1a4e-8b9d-4c6e-9f0a-1b2c3d4e5f60',
+  problemSlug: 'two-sum',
+  outcome: 'solved',
+  minutes: 18,
+  assisted: false,
+  notes: '',
+  isReview: false,
+  timeComplexity: 'O(n)',
+  spaceComplexity: 'O(n)',
+  ...answers,
+};
 test('correctness answers survive building and outbox cleaning', () => {
   const built = lib.buildAttempt(fields, null, false);
   const cleaned = lib.cleanAttempt(JSON.parse(JSON.stringify(built)));

@@ -31,34 +31,77 @@ function source(body: string): string {
 }
 const line = (value: string) => value.replace(/[\r\n]+/g, ' ');
 export function journalMarkdown(data: Workspace, kind: 'work' | 'personal' | 'running'): string {
-  const entries = kind === 'running' ? [...(data.runningNotes ?? [])].sort((a,b)=>b.startedAt.localeCompare(a.startedAt)) : agentContext({ data, revision: null }).journals[kind];
+  const entries =
+    kind === 'running'
+      ? [...(data.runningNotes ?? [])].sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+      : agentContext({ data, revision: null }).journals[kind];
   const heading = kind === 'running' ? 'Audio thoughts' : kind === 'work' ? 'Work journal' : 'Personal journal';
-  return `# ${heading}\n\nHistorical context. Current goals and dates come from /agents.\n\n` +
-    (entries.length ? entries.map(entry => {
-      const title = 'week' in entry ? `Week ${entry.week} · ${entry.dates}` : entry.title;
-      const metadata = 'week' in entry
-        ? { id: entry.slug, dates: entry.dates, hours: entry.hours, targets: entry.targets, tags: entry.tags, updatedAt: entry.updatedAt }
-        : 'runDate' in entry ? { id: entry.id, runDate: entry.runDate, durationMin: entry.durationMin, tags: entry.tags } : { id: entry.id, date: entry.date || null, description: entry.description, tags: entry.tags, updatedAt: entry.updatedAt };
-      return `## ${line(title)}\n\n${source(JSON.stringify(metadata, null, 2))}\n\n${source(entry.body)}\n`;
-    }).join('\n') : 'No entries yet.\n');
+  return (
+    `# ${heading}\n\nHistorical context. Current goals and dates come from /agents.\n\n` +
+    (entries.length
+      ? entries
+          .map(entry => {
+            const title = 'week' in entry ? `Week ${entry.week} · ${entry.dates}` : entry.title;
+            const metadata =
+              'week' in entry
+                ? {
+                    id: entry.slug,
+                    dates: entry.dates,
+                    hours: entry.hours,
+                    targets: entry.targets,
+                    tags: entry.tags,
+                    updatedAt: entry.updatedAt,
+                  }
+                : 'runDate' in entry
+                  ? { id: entry.id, runDate: entry.runDate, durationMin: entry.durationMin, tags: entry.tags }
+                  : {
+                      id: entry.id,
+                      date: entry.date || null,
+                      description: entry.description,
+                      tags: entry.tags,
+                      updatedAt: entry.updatedAt,
+                    };
+            return `## ${line(title)}\n\n${source(JSON.stringify(metadata, null, 2))}\n\n${source(entry.body)}\n`;
+          })
+          .join('\n')
+      : 'No entries yet.\n')
+  );
 }
 
 export function contextMarkdown(snapshot: Snapshot): string {
   const context = agentContext(snapshot);
-  const goals = context.goals.map(goal => `## ${line(goal.title)}\n\n` +
-    `- ID: ${goal.id}\n- Status: ${goal.status}\n- Depends on: ${(goal.dependsOn ?? []).join(', ') || 'None'}\n- Scheduled: ${goal.startDate} → ${goal.endDate}\n- Updated: ${goal.updatedAt}\n` +
-    `- Mini goals complete: ${goal.steps.filter(s => s.done).length}/${goal.steps.length}\n\n` +
-    `### Mini goals\n\n${goal.steps.map(s => `- [${s.done ? 'x' : ' '}] ${line(s.title)}`).join('\n') || 'No mini goals.'}\n\n` +
-    `### Metadata\n\n${source(JSON.stringify(goal.metadata, null, 2))}\n\n` +
-    `### Goal notes\n\n${goal.notes.map(n => `Recorded: ${n.createdAt}\n\n${source(n.body)}`).join('\n\n') || 'No notes.'}\n`).join('\n');
-  const references = Object.entries(context.references).map(([kind, entries]) =>
-    `## ${kind}\n\n` + entries.map(entry => {
-      const { body, ...metadata } = entry;
-      return `### ${line(entry.title)}\n\n${source(JSON.stringify(metadata, null, 2))}\n\n${source(body)}\n`;
-    }).join('\n')).join('\n');
-  return `# Agent context\n\nWorkspace revision: ${snapshot.revision ?? 'initial'}\n\n` +
-    context.rules.map(rule => `- ${rule}`).join('\n') + '\n\n' +
+  const goals = context.goals
+    .map(
+      goal =>
+        `## ${line(goal.title)}\n\n` +
+        `- ID: ${goal.id}\n- Status: ${goal.status}\n- Depends on: ${(goal.dependsOn ?? []).join(', ') || 'None'}\n- Scheduled: ${goal.startDate} → ${goal.endDate}\n- Updated: ${goal.updatedAt}\n` +
+        `- Mini goals complete: ${goal.steps.filter(s => s.done).length}/${goal.steps.length}\n\n` +
+        `### Mini goals\n\n${goal.steps.map(s => `- [${s.done ? 'x' : ' '}] ${line(s.title)}`).join('\n') || 'No mini goals.'}\n\n` +
+        `### Metadata\n\n${source(JSON.stringify(goal.metadata, null, 2))}\n\n` +
+        `### Goal notes\n\n${goal.notes.map(n => `Recorded: ${n.createdAt}\n\n${source(n.body)}`).join('\n\n') || 'No notes.'}\n`,
+    )
+    .join('\n');
+  const references = Object.entries(context.references)
+    .map(
+      ([kind, entries]) =>
+        `## ${kind}\n\n` +
+        entries
+          .map(entry => {
+            const { body, ...metadata } = entry;
+            return `### ${line(entry.title)}\n\n${source(JSON.stringify(metadata, null, 2))}\n\n${source(body)}\n`;
+          })
+          .join('\n'),
+    )
+    .join('\n');
+  return (
+    `# Agent context\n\nWorkspace revision: ${snapshot.revision ?? 'initial'}\n\n` +
+    context.rules.map(rule => `- ${rule}`).join('\n') +
+    '\n\n' +
     `# Current timeline goals (${context.goals.length})\n\n${goals || 'No goals are currently saved. Do not infer active goals from historical context.\n'}\n` +
-    journalMarkdown(snapshot.data, 'work') + '\n' + journalMarkdown(snapshot.data, 'personal') + '\n' +
-    `# Supporting references (historical context, not the current schedule)\n\n${references}`;
+    journalMarkdown(snapshot.data, 'work') +
+    '\n' +
+    journalMarkdown(snapshot.data, 'personal') +
+    '\n' +
+    `# Supporting references (historical context, not the current schedule)\n\n${references}`
+  );
 }

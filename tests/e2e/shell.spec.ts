@@ -12,7 +12,11 @@ const inlineLinks = (page: Page) => page.locator('[data-app-menu] > li[data-modu
 
 async function patchSettings(page: Page, patch: object) {
   return page.evaluate(async body => {
-    const response = await fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const response = await fetch('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
     if (!response.ok) throw new Error(`PATCH /api/settings: ${response.status}`);
     return response.json();
   }, patch);
@@ -20,7 +24,19 @@ async function patchSettings(page: Page, patch: object) {
 
 test('lists Home and every module with the current page marked', async ({ page }) => {
   await page.goto('/books');
-  await expect(inlineLinks(page)).toHaveText(['HOME', 'TIMELINE', 'SCHEDULE', 'LEET', 'COMPANIES', 'PEOPLE', 'BOOKS', 'JOURNAL', 'NOTES', 'AUDIO', 'AGENTS']);
+  await expect(inlineLinks(page)).toHaveText([
+    'HOME',
+    'TIMELINE',
+    'SCHEDULE',
+    'LEET',
+    'COMPANIES',
+    'PEOPLE',
+    'BOOKS',
+    'JOURNAL',
+    'NOTES',
+    'AUDIO',
+    'AGENTS',
+  ]);
   await expect(menu(page).locator('[aria-current="page"]')).toHaveText(['BOOKS']);
   await expect(page.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings/modules');
   await expect(page.getByRole('button', { name: 'MORE +' })).toBeHidden();
@@ -44,22 +60,44 @@ test('the Go-rendered Leetgrinder pages get the same header with LEET current', 
 test('the menu follows module changes without a reload, in this tab and others', async ({ page, context }) => {
   await page.goto('/books');
   await expect(inlineLinks(page)).toHaveCount(11);
-  await page.evaluate(() => { (window as unknown as { sameDocument: boolean }).sameDocument = true; });
+  await page.evaluate(() => {
+    (window as unknown as { sameDocument: boolean }).sameDocument = true;
+  });
   const original = await page.evaluate(async () => (await fetch('/api/settings')).json());
   try {
     // Simulates what saveSettings() announces (tests/shell.test.ts covers that it does):
     // career:settings on this window...
     const saved = await patchSettings(page, { modules: { notes: false, timeline: false } });
-    await page.evaluate(settings => window.dispatchEvent(new CustomEvent('career:settings', { detail: settings })), saved);
+    await page.evaluate(
+      settings => window.dispatchEvent(new CustomEvent('career:settings', { detail: settings })),
+      saved,
+    );
     // Turning Timeline off also hides Schedule and Agents (they depend on it).
     await expect(inlineLinks(page)).toHaveText(['HOME', 'LEET', 'COMPANIES', 'PEOPLE', 'BOOKS', 'JOURNAL', 'AUDIO']);
 
     // ...and a career-settings BroadcastChannel message from another tab.
     const other = await context.newPage();
     await other.goto('/books');
-    const reordered = await patchSettings(other, { modules: { notes: true, timeline: true }, moduleOrder: ['notes', 'bookshelf'] });
-    await other.evaluate(settings => { new BroadcastChannel('career-settings').postMessage(settings); }, reordered);
-    await expect(inlineLinks(page)).toHaveText(['HOME', 'NOTES', 'BOOKS', 'TIMELINE', 'SCHEDULE', 'LEET', 'COMPANIES', 'PEOPLE', 'JOURNAL', 'AUDIO', 'AGENTS']);
+    const reordered = await patchSettings(other, {
+      modules: { notes: true, timeline: true },
+      moduleOrder: ['notes', 'bookshelf'],
+    });
+    await other.evaluate(settings => {
+      new BroadcastChannel('career-settings').postMessage(settings);
+    }, reordered);
+    await expect(inlineLinks(page)).toHaveText([
+      'HOME',
+      'NOTES',
+      'BOOKS',
+      'TIMELINE',
+      'SCHEDULE',
+      'LEET',
+      'COMPANIES',
+      'PEOPLE',
+      'JOURNAL',
+      'AUDIO',
+      'AGENTS',
+    ]);
     expect(await page.evaluate(() => (window as unknown as { sameDocument?: boolean }).sameDocument)).toBe(true);
     await other.close();
   } finally {
@@ -113,12 +151,60 @@ test('"/" jumps to the search field, but not while typing', async ({ page }) => 
 // seven journal matches and a document, as the API returns them (kinds in any order).
 const SEARCH_ANSWER = {
   results: [
-    { kind: 'document', id: 'home', title: 'Home', module: '', context: '', excerpt: '# Focus\n\nAlloy work this week', titleMatch: false },
-    { kind: 'goal', id: 'g1', title: 'Contribute to Alloy', module: 'timeline', context: 'Active · Sep 14 → Dec 31', excerpt: '', titleMatch: true },
-    { kind: 'week', id: '2026/week-26', title: 'Week 26 · Oct 16', module: 'journal', context: '', excerpt: 'Did some stuff on **Alloy** in the morning.', titleMatch: false },
-    { kind: 'personal', id: 'p1', title: 'Alloy day', module: 'journal', context: 'Oct 17, 2026', excerpt: 'More Alloy', titleMatch: true },
-    { kind: 'session', id: 's1', title: 'Contribute to Alloy', module: 'schedule', context: 'Today · 7:00 PM – 8:00 PM', excerpt: '', titleMatch: true },
-    { kind: 'problem', id: 'alloy-tower', title: 'Alloy Tower', module: 'leetgrinder', context: '#9999 · Hard', excerpt: '', titleMatch: true },
+    {
+      kind: 'document',
+      id: 'home',
+      title: 'Home',
+      module: '',
+      context: '',
+      excerpt: '# Focus\n\nAlloy work this week',
+      titleMatch: false,
+    },
+    {
+      kind: 'goal',
+      id: 'g1',
+      title: 'Contribute to Alloy',
+      module: 'timeline',
+      context: 'Active · Sep 14 → Dec 31',
+      excerpt: '',
+      titleMatch: true,
+    },
+    {
+      kind: 'week',
+      id: '2026/week-26',
+      title: 'Week 26 · Oct 16',
+      module: 'journal',
+      context: '',
+      excerpt: 'Did some stuff on **Alloy** in the morning.',
+      titleMatch: false,
+    },
+    {
+      kind: 'personal',
+      id: 'p1',
+      title: 'Alloy day',
+      module: 'journal',
+      context: 'Oct 17, 2026',
+      excerpt: 'More Alloy',
+      titleMatch: true,
+    },
+    {
+      kind: 'session',
+      id: 's1',
+      title: 'Contribute to Alloy',
+      module: 'schedule',
+      context: 'Today · 7:00 PM – 8:00 PM',
+      excerpt: '',
+      titleMatch: true,
+    },
+    {
+      kind: 'problem',
+      id: 'alloy-tower',
+      title: 'Alloy Tower',
+      module: 'leetgrinder',
+      context: '#9999 · Hard',
+      excerpt: '',
+      titleMatch: true,
+    },
   ],
   totals: { document: 1, goal: 1, week: 6, personal: 1, session: 1, problem: 1 },
 };
@@ -139,11 +225,23 @@ test('the header search groups results by module with counts, context and recent
     if (sessionStorage.getItem('seeded')) return;
     sessionStorage.setItem('seeded', '1');
     localStorage.removeItem('career-recent-searches');
-    localStorage.setItem('career-shell-settings', JSON.stringify({ modules: {}, moduleOrder: ['journal', 'timeline', 'schedule', 'leetgrinder'] }));
+    localStorage.setItem(
+      'career-shell-settings',
+      JSON.stringify({ modules: {}, moduleOrder: ['journal', 'timeline', 'schedule', 'leetgrinder'] }),
+    );
   });
-  await page.route('**/api/settings', route => route.request().method() === 'GET'
-    ? route.fulfill({ json: { modules: {}, moduleOrder: ['journal', 'timeline', 'schedule', 'leetgrinder'], theme: 'dark', setupCompletedAt: '2026-01-01T00:00:00Z' } })
-    : route.fallback());
+  await page.route('**/api/settings', route =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          json: {
+            modules: {},
+            moduleOrder: ['journal', 'timeline', 'schedule', 'leetgrinder'],
+            theme: 'dark',
+            setupCompletedAt: '2026-01-01T00:00:00Z',
+          },
+        })
+      : route.fallback(),
+  );
   await page.goto('/books');
   const search = page.getByRole('searchbox', { name: 'Search everything' });
   await search.fill('alloy');
@@ -155,9 +253,18 @@ test('the header search groups results by module with counts, context and recent
   const journal = panel.getByRole('list', { name: 'Journal' });
   await expect(panel.locator('.search-group-count')).toHaveText(['2 of 7', '1', '1', '1', '1']);
   // Title matches show their metadata; body matches show the text around the match.
-  await expect(journal.getByRole('link')).toHaveText(['Week 26 · Oct 16Did some stuff on Alloy in the morning.', 'Alloy dayOct 17, 2026']);
-  await expect(panel.getByRole('link', { name: /Contribute to Alloy\s*Active/ })).toHaveAttribute('href', '/timeline?goal=g1');
-  await expect(panel.getByRole('list', { name: 'Problems' }).getByRole('link')).toHaveAttribute('href', '/leetgrinder/problem/alloy-tower');
+  await expect(journal.getByRole('link')).toHaveText([
+    'Week 26 · Oct 16Did some stuff on Alloy in the morning.',
+    'Alloy dayOct 17, 2026',
+  ]);
+  await expect(panel.getByRole('link', { name: /Contribute to Alloy\s*Active/ })).toHaveAttribute(
+    'href',
+    '/timeline?goal=g1',
+  );
+  await expect(panel.getByRole('list', { name: 'Problems' }).getByRole('link')).toHaveAttribute(
+    'href',
+    '/leetgrinder/problem/alloy-tower',
+  );
 
   // Arrow keys walk the results in order and back to the field.
   await search.press('ArrowDown');
@@ -169,7 +276,12 @@ test('the header search groups results by module with counts, context and recent
   await expect(search).toBeFocused();
 
   // Enter opens the first result and remembers the query.
-  await Promise.all([page.waitForURL(url => url.pathname === '/journal' && url.searchParams.get('id') === '2026/week-26', { waitUntil: 'commit' }), search.press('Enter')]);
+  await Promise.all([
+    page.waitForURL(url => url.pathname === '/journal' && url.searchParams.get('id') === '2026/week-26', {
+      waitUntil: 'commit',
+    }),
+    search.press('Enter'),
+  ]);
   await page.goto('/books');
   await page.locator('body').press('/');
   const chips = page.getByRole('group', { name: 'Recent' }).getByRole('button');
@@ -188,7 +300,13 @@ test('the header search works on the Go-rendered Leetgrinder pages', async ({ pa
   await page.goto('/leetgrinder/problems');
   await page.locator('body').press('/');
   await page.keyboard.type('alloy');
-  await expect(page.locator('#search-panel .search-group h2')).toHaveText(['Goals', 'Schedule', 'Problems', 'Journal', 'Documents']);
+  await expect(page.locator('#search-panel .search-group h2')).toHaveText([
+    'Goals',
+    'Schedule',
+    'Problems',
+    'Journal',
+    'Documents',
+  ]);
 });
 
 test.describe('phone (< 768px)', () => {
@@ -206,7 +324,8 @@ test.describe('phone (< 768px)', () => {
     // 62px + 16px bottom padding (no safe-area inset in the test browser); the page is padded to match.
     expect((await tabBar(page).boundingBox())!.height).toBe(78);
     expect(await page.evaluate(() => getComputedStyle(document.body).paddingBottom)).toBe('78px');
-    for (const tab of await visibleTabs(page).all()) expect((await tab.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    for (const tab of await visibleTabs(page).all())
+      expect((await tab.boundingBox())!.width).toBeGreaterThanOrEqual(44);
     const toggle = (await page.getByRole('button', { name: 'Search everything' }).boundingBox())!;
     expect([toggle.width, toggle.height]).toEqual([44, 44]);
     // A module not in the bar marks More, which lists it.
@@ -241,7 +360,13 @@ test.describe('phone (< 768px)', () => {
     expect([box.x, box.width]).toEqual([0, page.viewportSize()!.width]);
     await expect(page.getByRole('group', { name: 'Recent' }).getByRole('button')).toHaveText(['kth largest', 'raft']);
     await search.fill('alloy');
-    await expect(page.locator('.search-group h2')).toHaveText(['Goals', 'Schedule', 'Problems', 'Journal', 'Documents']);
+    await expect(page.locator('.search-group h2')).toHaveText([
+      'Goals',
+      'Schedule',
+      'Problems',
+      'Journal',
+      'Documents',
+    ]);
     await expect(page.getByRole('group', { name: 'Recent' })).toBeHidden();
     // Tapping inside the page keeps it open.
     await page.locator('#search-status').tap();
@@ -269,7 +394,10 @@ test.describe('phone (< 768px)', () => {
     await expect(more.getByRole('link').first()).toContainText('Companies');
     try {
       const saved = await patchSettings(page, { modules: { leetgrinder: false } });
-      await page.evaluate(settings => window.dispatchEvent(new CustomEvent('career:settings', { detail: settings })), saved);
+      await page.evaluate(
+        settings => window.dispatchEvent(new CustomEvent('career:settings', { detail: settings })),
+        saved,
+      );
       await expect(visibleTabs(page)).toHaveText(['HOME', 'TIMELINE', 'SCHEDULE', 'COMPANIES', 'MORE']);
       await expect(more.getByRole('link').first()).toContainText('People');
       await expect(page.getByRole('link', { name: /Modules/ })).toContainText('9 of 10 on');
@@ -288,7 +416,9 @@ test.describe('phone (< 768px)', () => {
       await page.getByText('VELLUM', { exact: true }).tap();
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'vellum');
       await expect(page.getByRole('radio', { name: 'VELLUM' })).toBeChecked();
-      await expect.poll(async () => (await page.evaluate(async () => (await fetch('/api/settings')).json())).theme).toBe('vellum');
+      await expect
+        .poll(async () => (await page.evaluate(async () => (await fetch('/api/settings')).json())).theme)
+        .toBe('vellum');
       await page.reload();
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'vellum');
     } finally {
@@ -300,12 +430,19 @@ test.describe('phone (< 768px)', () => {
   test('the next page draws tabs from the cached settings before /api/settings answers', async ({ page }) => {
     await page.goto('/books');
     // Let this page's own settings request land (it rewrites the cache) before seeding it.
-    await expect.poll(() => page.evaluate(() => localStorage.getItem('career-shell-settings'))).toContain('moduleOrder');
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('career-shell-settings')))
+      .toContain('moduleOrder');
     const cached = { modules: { timeline: true }, moduleOrder: ['notes', 'audio', 'bookshelf'], effective: {} };
     await page.evaluate(value => localStorage.setItem('career-shell-settings', JSON.stringify(value)), cached);
     let release = () => {};
-    const held = new Promise<void>(resolve => { release = resolve; });
-    await page.route('**/api/settings', async route => { await held; await route.continue(); });
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route('**/api/settings', async route => {
+      await held;
+      await route.continue();
+    });
     try {
       await page.goto('/books');
       await expect(visibleTabs(page)).toHaveText(['HOME', 'NOTES', 'AUDIO', 'BOOKS', 'MORE']);
@@ -321,7 +458,9 @@ test.describe('phone (< 768px)', () => {
     await page.evaluate(() => localStorage.setItem('career-shell-settings', '{not json'));
     await page.goto('/books');
     await expect(visibleTabs(page)).toHaveText(['HOME', 'TIMELINE', 'SCHEDULE', 'LEET', 'MORE']);
-    await expect.poll(() => page.evaluate(() => localStorage.getItem('career-shell-settings'))).toContain('moduleOrder');
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('career-shell-settings')))
+      .toContain('moduleOrder');
   });
 
   test.describe('sign out', () => {

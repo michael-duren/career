@@ -51,25 +51,14 @@ export interface WeekSummary {
   tags: string[];
 }
 
-const DAY_ORDER = [
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-  'Sunday',
-];
+const DAY_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 function dayIndexOf(name: string): number {
   const i = DAY_ORDER.indexOf(name);
   return i === -1 ? 6 : i;
 }
 
-const MONTHS = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** "2026-06-22 to 2026-06-28" → "Jun 22" (the week's start date). */
 export function shortDate(dates: string): string {
@@ -83,9 +72,7 @@ export function trackLabel(key: string): string {
   if (TRACK_META[key]) return TRACK_META[key].name;
   // Keys typed as names ("LeetCode", "System design") are shown as written.
   if (!/^[a-z]/.test(key)) return key;
-  return key
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/^./, (c) => c.toUpperCase());
+  return key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
 }
 
 // Split a block of lines into labeled parts. Lines beginning with a short marker
@@ -113,11 +100,11 @@ function toParts(lines: string[]): LogPart[] {
       parts.push(cur);
     }
   }
-  return parts.filter((p) => p.text.trim() !== '' || p.label !== '');
+  return parts.filter(p => p.text.trim() !== '' || p.label !== '');
 }
 
 function partsToMessage(parts: LogPart[]): string {
-  return parts.map((p) => (p.label ? `${p.label}: ${p.text}` : p.text)).join('\n');
+  return parts.map(p => (p.label ? `${p.label}: ${p.text}` : p.text)).join('\n');
 }
 
 function makeDoc(
@@ -153,7 +140,7 @@ export function buildLogDocs(weeks: WeekEntry[]): LogDoc[] {
   const docs: LogDoc[] = [];
 
   for (const w of weeks) {
-    const activeTracks = Object.keys(w.hours).filter((k) => (w.hours[k] || 0) > 0);
+    const activeTracks = Object.keys(w.hours).filter(k => (w.hours[k] || 0) > 0);
     const lines = (w.body || '').split('\n');
 
     let section: 'what' | 'blockers' | 'notes' | 'other' = 'other';
@@ -166,9 +153,7 @@ export function buildLogDocs(weeks: WeekEntry[]): LogDoc[] {
         const parts = toParts(buf);
         if (parts.length) {
           const day = dayHeading.split(/[\s—–-]/)[0].trim();
-          docs.push(
-            makeDoc(w, activeTracks, 'day', dayHeading, day, dayIndexOf(day), parts),
-          );
+          docs.push(makeDoc(w, activeTracks, 'day', dayHeading, day, dayIndexOf(day), parts));
         }
       }
       buf = [];
@@ -180,9 +165,7 @@ export function buildLogDocs(weeks: WeekEntry[]): LogDoc[] {
         const parts = toParts(buf);
         if (parts.length) {
           const label = section === 'blockers' ? 'Blockers' : 'Notes';
-          docs.push(
-            makeDoc(w, activeTracks, section, label, '', section === 'blockers' ? 7 : 8, parts),
-          );
+          docs.push(makeDoc(w, activeTracks, section, label, '', section === 'blockers' ? 7 : 8, parts));
         }
       }
       buf = [];

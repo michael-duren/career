@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { blockState, dayParts, goalHours, goalPatterns, hoursCell, isoWeek, weekRangeLabel } from '../src/lib/schedule-view.ts';
+import {
+  blockState,
+  dayParts,
+  goalHours,
+  goalPatterns,
+  hoursCell,
+  isoWeek,
+  weekRangeLabel,
+} from '../src/lib/schedule-view.ts';
 import { displayClock } from '../src/lib/scheduler.ts';
 
 test('isoWeek follows ISO 8601 across year boundaries', () => {
@@ -32,9 +40,22 @@ test('blockState distinguishes plans, recorded work and skips', () => {
   assert.equal(blockState({ actual: { status: 'skipped', date: '', start: '', end: '' } }), 'skipped');
 });
 test('goalHours plans recorded plus scheduled hours against the requirement', () => {
-  assert.deepEqual(goalHours({ requiredHours: 10.5, actualHours: 3, remainingScheduledHours: 2, uncoveredHours: 5.5 }), { required: 10.5, planned: 5, delta: -5.5, short: true });
-  assert.deepEqual(goalHours({ requiredHours: 4, actualHours: 1, remainingScheduledHours: 5, uncoveredHours: 0 }), { required: 4, planned: 6, delta: 2, short: false });
-  assert.deepEqual(goalHours({ requiredHours: null, actualHours: 0, remainingScheduledHours: 1, uncoveredHours: 0 }), { required: null, planned: 1, delta: null, short: false });
+  assert.deepEqual(
+    goalHours({ requiredHours: 10.5, actualHours: 3, remainingScheduledHours: 2, uncoveredHours: 5.5 }),
+    { required: 10.5, planned: 5, delta: -5.5, short: true },
+  );
+  assert.deepEqual(goalHours({ requiredHours: 4, actualHours: 1, remainingScheduledHours: 5, uncoveredHours: 0 }), {
+    required: 4,
+    planned: 6,
+    delta: 2,
+    short: false,
+  });
+  assert.deepEqual(goalHours({ requiredHours: null, actualHours: 0, remainingScheduledHours: 1, uncoveredHours: 0 }), {
+    required: null,
+    planned: 1,
+    delta: null,
+    short: false,
+  });
 });
 test('hoursCell shows one decimal, signs deltas and dashes missing values', () => {
   assert.equal(hoursCell(10.5), '10.5');

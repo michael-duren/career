@@ -12,11 +12,11 @@ services:
       POSTGRES_USER: career_dev
       POSTGRES_PASSWORD: career_dev_local
     ports:
-      - "127.0.0.1:${POSTGRES_LOCAL_PORT:-5433}:5432"
+      - '127.0.0.1:${POSTGRES_LOCAL_PORT:-5433}:5432'
     volumes:
       - career_postgres18:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U career_dev -d career_dev"]
+      test: ['CMD-SHELL', 'pg_isready -U career_dev -d career_dev']
       interval: 2s
       timeout: 3s
       retries: 30
@@ -35,8 +35,8 @@ services:
       - ./config/alloy:/etc/alloy:ro
       - alloy_data:/var/lib/alloy/data
     ports:
-      - "127.0.0.1:4317:4317" # OTLP gRPC
-      - "127.0.0.1:12345:12345" # Alloy UI
+      - '127.0.0.1:4317:4317' # OTLP gRPC
+      - '127.0.0.1:12345:12345' # Alloy UI
     depends_on:
       - prometheus
 
@@ -50,21 +50,21 @@ services:
     volumes:
       - prometheus_data:/prometheus
     ports:
-      - "127.0.0.1:9090:9090"
+      - '127.0.0.1:9090:9090'
 
   grafana:
     image: grafana/grafana:13.3.1
     restart: unless-stopped
     environment:
       # Local-only (bound to 127.0.0.1): skip the login screen.
-      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
-      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: 'true'
     volumes:
       - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
       - grafana_data:/var/lib/grafana
     ports:
-      - "127.0.0.1:3000:3000"
+      - '127.0.0.1:3000:3000'
     depends_on:
       - prometheus
 

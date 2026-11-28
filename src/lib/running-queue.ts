@@ -8,12 +8,22 @@ function database(): Promise<IDBDatabase> {
     request.onerror = () => reject(request.error);
   });
 }
-async function transaction<T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function transaction<T>(
+  mode: IDBTransactionMode,
+  operation: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
   const db = await database();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction('clips', mode); const req = operation(tx.objectStore('clips'));
-    tx.oncomplete = () => { db.close(); resolve(req.result); };
-    tx.onerror = tx.onabort = () => { db.close(); reject(tx.error ?? req.error ?? new Error('Local audio storage failed')); };
+    const tx = db.transaction('clips', mode);
+    const req = operation(tx.objectStore('clips'));
+    tx.oncomplete = () => {
+      db.close();
+      resolve(req.result);
+    };
+    tx.onerror = tx.onabort = () => {
+      db.close();
+      reject(tx.error ?? req.error ?? new Error('Local audio storage failed'));
+    };
   });
 }
 export const enqueueClip = (clip: QueuedClip) => transaction('readwrite', s => s.put(clip));
@@ -26,15 +36,23 @@ const queuedClip = (id: string) => transaction<QueuedClip | undefined>('readonly
  * with the nearest clip in the window, including takes from the same backlog, so a
  * matched take pulls in further takes within the window of it.
  */
-export function takesForThought(queued: QueuedClip[], noteId: string, clipTimes: string[], windowMs: number): QueuedClip[] {
+export function takesForThought(
+  queued: QueuedClip[],
+  noteId: string,
+  clipTimes: string[],
+  windowMs: number,
+): QueuedClip[] {
   const times = clipTimes.map(t => Date.parse(t)).filter(t => !Number.isNaN(t));
   const matched = new Set(queued.filter(clip => clip.noteId === noteId));
   for (let grew = true; grew;) {
     grew = false;
     for (const clip of queued) {
       const at = Date.parse(clip.recordedAt);
-      if (clip.noteId || matched.has(clip) || Number.isNaN(at) || !times.some(t => Math.abs(at - t) <= windowMs)) continue;
-      matched.add(clip); times.push(at); grew = true;
+      if (clip.noteId || matched.has(clip) || Number.isNaN(at) || !times.some(t => Math.abs(at - t) <= windowMs))
+        continue;
+      matched.add(clip);
+      times.push(at);
+      grew = true;
     }
   }
   return queued.filter(clip => matched.has(clip));
@@ -54,18 +72,38 @@ export function pauseSync(): { uploading: boolean; settled: Promise<void>; resum
   return {
     uploading: !!uploading,
     settled: (uploading ?? Promise.resolve()).catch(() => {}),
-    resume: () => { if (!resumed) { resumed = true; pauses--; } },
+    resume: () => {
+      if (!resumed) {
+        resumed = true;
+        pauses--;
+      }
+    },
   };
 }
 async function uploadTake(clip: QueuedClip, onChange: () => void) {
-  const form = new FormData(); form.set('audio', clip.audio, 'recording');
-  form.set('clientId', clip.clientId); form.set('recordedAt', clip.recordedAt); form.set('durationMs', String(clip.durationMs));
+  const form = new FormData();
+  form.set('audio', clip.audio, 'recording');
+  form.set('clientId', clip.clientId);
+  form.set('recordedAt', clip.recordedAt);
+  form.set('durationMs', String(clip.durationMs));
   if (clip.noteId) form.set('noteId', clip.noteId);
-  const response = await fetch('/api/running/clips', { method: 'POST', body: form, redirect: 'error', signal: AbortSignal.timeout(180000) });
-  if (!response.ok) throw new Error(response.status === 401 ? 'Sign in to upload saved clips.' : (await response.json()).error || 'Upload failed; audio remains on this device.');
+  const response = await fetch('/api/running/clips', {
+    method: 'POST',
+    body: form,
+    redirect: 'error',
+    signal: AbortSignal.timeout(180000),
+  });
+  if (!response.ok)
+    throw new Error(
+      response.status === 401
+        ? 'Sign in to upload saved clips.'
+        : (await response.json()).error || 'Upload failed; audio remains on this device.',
+    );
   const acknowledgement = await response.json();
-  if (acknowledgement.clipId !== clip.clientId || typeof acknowledgement.noteId !== 'string' || !acknowledgement.noteId) throw new Error('Upload acknowledgement invalid; audio remains on this device.');
-  await removeClip(clip.clientId); onChange();
+  if (acknowledgement.clipId !== clip.clientId || typeof acknowledgement.noteId !== 'string' || !acknowledgement.noteId)
+    throw new Error('Upload acknowledgement invalid; audio remains on this device.');
+  await removeClip(clip.clientId);
+  onChange();
   window.dispatchEvent(new Event('workspace-saved'));
 }
 export function syncClips(onChange: () => void): Promise<void> {
@@ -79,8 +117,14 @@ export function syncClips(onChange: () => void): Promise<void> {
       if (pauses) return;
       if (!clip) continue;
       uploading = uploadTake(clip, onChange);
-      try { await uploading; } finally { uploading = undefined; }
+      try {
+        await uploading;
+      } finally {
+        uploading = undefined;
+      }
     }
-  })().finally(() => { syncing = undefined; });
+  })().finally(() => {
+    syncing = undefined;
+  });
   return syncing;
 }

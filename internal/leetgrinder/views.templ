@@ -181,7 +181,7 @@ templ weeklyChart(d Dashboard) {
 	} else {
 		<div class="lg-weeks">
 			if d.Pace != "" {
-				<p class="ui-note lg-pace" title={ d.PaceTitle }>{ d.Pace }<span class="lg-pace-counts" aria-hidden="true"> · { d.PaceCounts }</span><span class="visually-hidden">: { d.PaceTitle }</span></p>
+				<p class="ui-note lg-pace" title={ d.PaceTitle }>{ d.Pace }<span class="lg-pace-counts" aria-hidden="true">· { d.PaceCounts }</span><span class="visually-hidden">: { d.PaceTitle }</span></p>
 			}
 			<div class="lg-weeks-plot" role="list" aria-label={ "Problems solved per week, last " + Count(len(d.Weeks)) + " weeks" }>
 				<div class="lg-guides" aria-hidden="true">
@@ -236,7 +236,7 @@ templ difficultyMix(d Dashboard) {
 				<li>
 					<span class="lg-difficulty-name">{ x.Name }</span>
 					<span class="ui-progress" aria-hidden="true"><span class="ui-progress__fill ui-hatch--diagonal" style={ "width: " + x.Width }></span><span class="ui-dim"></span></span>
-					<span class="lg-difficulty-value">{ x.Label }<span class="visually-hidden"> solved</span></span>
+					<span class="lg-difficulty-value">{ x.Label }<span class="visually-hidden">solved</span></span>
 				</li>
 			}
 		</ul>
@@ -331,7 +331,7 @@ templ nextTodos(items []TodoItem) {
 							}
 						</div>
 						<div class="problem-site-links">
-							<a class={ "button", templ.KV("primary", i == 0) } href={ templ.SafeURL(item.Problem.URL()) } target="_blank" rel="noopener noreferrer">Solve<span aria-hidden="true"> ↗</span><span class="visually-hidden"> { item.Problem.DisplayTitle() } on { item.Problem.Site() } (opens in a new tab)</span></a>
+							<a class={ "button", templ.KV("primary", i == 0) } href={ templ.SafeURL(item.Problem.URL()) } target="_blank" rel="noopener noreferrer">Solve<span aria-hidden="true">↗</span><span class="visually-hidden">{ item.Problem.DisplayTitle() } on { item.Problem.Site() } (opens in a new tab)</span></a>
 							@neetcodeLink(item.Problem, "button")
 						</div>
 					</li>
@@ -767,7 +767,7 @@ templ reviewCard(item ReviewItem, form AttemptForm, now time.Time) {
 			<p class="ui-note reason">{ item.Reason }</p>
 		}
 		<div class="review-card-actions">
-			<a class="ui-btn" href={ templ.SafeURL(item.Problem.URL()) } target="_blank" rel="noopener noreferrer">Open<span class="visually-hidden"> { item.Problem.DisplayTitle() } on { item.Problem.Site() } (opens in a new tab)</span></a>
+			<a class="ui-btn" href={ templ.SafeURL(item.Problem.URL()) } target="_blank" rel="noopener noreferrer">Open<span class="visually-hidden">{ item.Problem.DisplayTitle() } on { item.Problem.Site() } (opens in a new tab)</span></a>
 			<a class="ui-btn ui-btn--primary" href={ templ.SafeURL(ProblemURL(item.Problem.Slug)) }>Log attempt<span class="visually-hidden">: { item.Problem.DisplayTitle() }</span></a>
 		</div>
 		if link := item.Problem.NeetCodeURL(); link != "" || (!item.Done && item.Card.Reviews > 0 && item.Card.RequiredMode() == "") {
@@ -854,7 +854,10 @@ templ reviewTable(page ReviewsPage, cards []Card, flagged bool) {
 		<table>
 			<thead>
 				<tr>
-					<th scope="col">Problem</th><th scope="col">Last counted attempt</th><th scope="col">Due</th><th scope="col">Recall now</th>
+					<th scope="col">Problem</th>
+					<th scope="col">Last counted attempt</th>
+					<th scope="col">Due</th>
+					<th scope="col">Recall now</th>
 					if flagged {
 						<th scope="col">Flag</th>
 					}
@@ -1125,8 +1128,9 @@ templ Problems(page ProblemsPage) {
 										<span class="muted" aria-hidden="true">—</span><span class="visually-hidden">Not known yet</span>
 									}
 								</td>
-								<td class="optimal">@optimalCell(row.Problem)
-</td>
+								<td class="optimal">
+									@optimalCell(row.Problem)
+								</td>
 								<td class="status">
 									<div class="status-tags">
 										<span class={ StatusClass(row.Latest) }><span class="visually-hidden">Latest: </span>{ row.Latest }</span>
@@ -1153,7 +1157,7 @@ templ Problems(page ProblemsPage) {
 								</td>
 								<td>
 									<div class="problem-site-links">
-										<a href={ templ.SafeURL(row.Problem.URL()) } target="_blank" rel="noopener noreferrer">Open<span aria-hidden="true"> ↗</span><span class="visually-hidden"> { row.Problem.DisplayTitle() } on { row.Problem.Site() } (opens in a new tab)</span></a>
+										<a href={ templ.SafeURL(row.Problem.URL()) } target="_blank" rel="noopener noreferrer">Open<span aria-hidden="true">↗</span><span class="visually-hidden">{ row.Problem.DisplayTitle() } on { row.Problem.Site() } (opens in a new tab)</span></a>
 										@neetcodeLink(row.Problem, "")
 									</div>
 								</td>
@@ -1304,12 +1308,12 @@ templ attemptCode(slug string, a Attempt, latest string, review ProblemReview) {
 templ compareForm(slug string, attempts []Attempt, from string, to string, review ProblemReview) {
 	if len(attempts) >= 2 {
 		{{
-	if from == "" {
-		from = attempts[1].ID
-	}
-	if to == "" {
-		to = attempts[0].ID
-	}
+			if from == "" {
+				from = attempts[1].ID
+			}
+			if to == "" {
+				to = attempts[0].ID
+			}
 		}}
 		<form class="compare-form" method="get" action={ templ.SafeURL(ProblemURL(slug) + "/compare") }>
 			<label>
@@ -1348,11 +1352,13 @@ templ CompareCode(page CompareCodePage) {
 			{{ removed, added := DiffCounts(page.Lines) }}
 			<p class="small"><span class="diff-del-key">−{ Count(removed) }</span> <span class="diff-add-key">+{ Count(added) }</span> lines</p>
 			<div class="table-scroll">
-				<pre class="code-diff"><code>
-					for _, l := range page.Lines {
-						<span class={ DiffClass(l.Op) }><span class="diff-op" aria-hidden="true">{ string(l.Op) }</span><span class="visually-hidden">{ DiffLabel(l.Op) }</span>{ l.Text }</span>
-					}
-				</code></pre>
+				<pre class="code-diff">
+					<code>
+						for _, l := range page.Lines {
+							<span class={ DiffClass(l.Op) }><span class="diff-op" aria-hidden="true">{ string(l.Op) }</span><span class="visually-hidden">{ DiffLabel(l.Op) }</span>{ l.Text }</span>
+						}
+					</code>
+				</pre>
 			</div>
 		}
 	}
@@ -1583,7 +1589,8 @@ templ topicChart(topics []TopicStat) {
 					} else {
 						<a href={ templ.SafeURL("/leetgrinder/problems?topic=" + t.Key) }>{ t.Label }</a>
 					}
-					<span class="small muted">{ Count(t.Problems) } { plural(t.Problems, "problem", "problems") } · { Count(t.Solved) } solved
+					<span class="small muted">
+						{ Count(t.Problems) } { plural(t.Problems, "problem", "problems") } · { Count(t.Solved) } solved
 						if t.Due > 0 {
 							· <span class="topic-due">{ Count(t.Due) } due</span>
 						}
@@ -1744,7 +1751,7 @@ templ trendBar(label string, width string) {
 
 templ neetcodeLink(problem Problem, class string) {
 	if link := problem.NeetCodeURL(); link != "" {
-		<a class={ class } href={ templ.SafeURL(link) } target="_blank" rel="noopener noreferrer">NeetCode<span aria-hidden="true"> ↗</span><span class="visually-hidden"> { problem.DisplayTitle() } (opens in a new tab)</span></a>
+		<a class={ class } href={ templ.SafeURL(link) } target="_blank" rel="noopener noreferrer">NeetCode<span aria-hidden="true">↗</span><span class="visually-hidden">{ problem.DisplayTitle() } (opens in a new tab)</span></a>
 	}
 }
 

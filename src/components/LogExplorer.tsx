@@ -47,9 +47,19 @@ function Hl({ text, query }: { text: string; query: string }) {
   if (!tokens.length) return <>{text}</>;
   const re = new RegExp(`(${tokens.join('|')})`, 'gi');
   // split() with a capture group puts the matches at odd indexes.
-  return <>{text.split(re).map((part, i) => i % 2
-    ? <mark key={i} className="bg-transparent font-normal text-ink underline decoration-1 underline-offset-[3px]">{part}</mark>
-    : part)}</>;
+  return (
+    <>
+      {text.split(re).map((part, i) =>
+        i % 2 ? (
+          <mark key={i} className="bg-transparent font-normal text-ink underline decoration-1 underline-offset-[3px]">
+            {part}
+          </mark>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
 }
 
 // --- filtering --------------------------------------------------------------
@@ -70,7 +80,7 @@ function docMatchesQuery(doc: LogDoc, query: string): boolean {
     ' ' +
     doc.activeTracks.join(' ')
   ).toLowerCase();
-  return tokens.every((t) => hay.includes(t));
+  return tokens.every(t => hay.includes(t));
 }
 
 function docFieldValues(doc: LogDoc, field: FieldKey): string[] {
@@ -91,16 +101,12 @@ function docFieldValues(doc: LogDoc, field: FieldKey): string[] {
 }
 
 // Active filters group by field: OR within a field, AND across fields.
-function docMatchesFilters(
-  doc: LogDoc,
-  groups: Map<FieldKey, Set<string>>,
-  exceptField?: FieldKey,
-): boolean {
+function docMatchesFilters(doc: LogDoc, groups: Map<FieldKey, Set<string>>, exceptField?: FieldKey): boolean {
   for (const [field, values] of groups) {
     if (field === exceptField) continue;
     if (values.size === 0) continue;
     const dv = docFieldValues(doc, field);
-    if (!dv.some((v) => values.has(v))) return false;
+    if (!dv.some(v => values.has(v))) return false;
   }
   return true;
 }
@@ -137,29 +143,27 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
     return m;
   }, [filters]);
 
-  const isFilterActive = (field: FieldKey, value: string) =>
-    filters.some((f) => f.field === field && f.value === value);
+  const isFilterActive = (field: FieldKey, value: string) => filters.some(f => f.field === field && f.value === value);
 
   const toggleFilter = (field: FieldKey, value: string) => {
-    setFilters((prev) => {
-      const exists = prev.some((f) => f.field === field && f.value === value);
-      return exists
-        ? prev.filter((f) => !(f.field === field && f.value === value))
-        : [...prev, { field, value }];
+    setFilters(prev => {
+      const exists = prev.some(f => f.field === field && f.value === value);
+      return exists ? prev.filter(f => !(f.field === field && f.value === value)) : [...prev, { field, value }];
     });
   };
 
   const valueLabel = (field: FieldKey, value: string) =>
-    field === 'week' ? `${value} · ${weekDate.get(value) ?? ''}`.replace(/ · $/, '')
-      : field === 'type' ? (SECTION_LABEL[value] ?? value)
-        : field === 'track' ? trackLabel(value)
+    field === 'week'
+      ? `${value} · ${weekDate.get(value) ?? ''}`.replace(/ · $/, '')
+      : field === 'type'
+        ? (SECTION_LABEL[value] ?? value)
+        : field === 'track'
+          ? trackLabel(value)
           : value;
 
   // Documents matching the full query + all filters.
   const results = useMemo(() => {
-    const out = docs.filter(
-      (d) => docMatchesQuery(d, query) && docMatchesFilters(d, filterGroups),
-    );
+    const out = docs.filter(d => docMatchesQuery(d, query) && docMatchesFilters(d, filterGroups));
     out.sort((a, b) =>
       sortNewest ? b.year - a.year || b.sortKey - a.sortKey : a.year - b.year || a.sortKey - b.sortKey,
     );
@@ -179,7 +183,10 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
   // Facet value counts: a field's counts reflect the query + every OTHER field's
   // filters (so selecting a value in one facet doesn't zero out its siblings).
   const facetData = useMemo(() => {
-    const data = Object.fromEntries(FACETS.map(({ field }) => [field, []])) as unknown as Record<FieldKey, { value: string; count: number }[]>;
+    const data = Object.fromEntries(FACETS.map(({ field }) => [field, []])) as unknown as Record<
+      FieldKey,
+      { value: string; count: number }[]
+    >;
     for (const { field } of FACETS) {
       const counts = new Map<string, number>();
       for (const d of docs) {
@@ -191,13 +198,15 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
       }
       data[field] = Array.from(counts.entries())
         .map(([value, count]) => ({ value, count }))
-        .sort((a, b) => field === 'year' ? b.value.localeCompare(a.value) : b.count - a.count || a.value.localeCompare(b.value));
+        .sort((a, b) =>
+          field === 'year' ? b.value.localeCompare(a.value) : b.count - a.count || a.value.localeCompare(b.value),
+        );
     }
     return data;
   }, [docs, query, filterGroups]);
 
   const toggleExpand = (id: string) =>
-    setExpanded((prev) => {
+    setExpanded(prev => {
       const next = new Set(prev);
       next.has(id) ? next.delete(id) : next.add(id);
       return next;
@@ -211,9 +220,9 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
         key={field}
         label={label}
         values={values}
-        isActive={(v) => isFilterActive(field, v)}
-        onToggle={(v) => toggleFilter(field, v)}
-        renderValue={(v) => valueLabel(field, v)}
+        isActive={v => isFilterActive(field, v)}
+        onToggle={v => toggleFilter(field, v)}
+        renderValue={v => valueLabel(field, v)}
       />
     );
   });
@@ -235,7 +244,7 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
             type="search"
             placeholder="Search logs (every word must match)"
             value={query}
-            onChange={(e) => onQuery(e.target.value)}
+            onChange={e => onQuery(e.target.value)}
             className="min-w-0 flex-1 border-0 bg-transparent text-[18px] font-light text-ink outline-none placeholder:text-ink-60 focus-visible:!outline-none"
           />
         </label>
@@ -244,7 +253,9 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
           <details className="mt-2 border-b border-ink-14 [&[open]>summary>span:last-child]:rotate-90">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between [&::-webkit-details-marker]:hidden">
               <span className="ui-section-header__title">Filters{filters.length ? ` · ${filters.length}` : ''}</span>
-              <span aria-hidden="true" className="opacity-50 transition-transform">›</span>
+              <span aria-hidden="true" className="opacity-50 transition-transform">
+                ›
+              </span>
             </summary>
             <div className="flex flex-col gap-5 pb-4 pt-1">{facets}</div>
           </details>
@@ -255,7 +266,7 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
             {results.length} match{results.length === 1 ? '' : 'es'}
             {filters.length > 0 || query ? ' (filtered)' : ''}
           </Label>
-          <Button size="sm" onClick={() => setSortNewest((s) => !s)}>
+          <Button size="sm" onClick={() => setSortNewest(s => !s)}>
             {sortNewest ? '↓ Newest first' : '↑ Oldest first'}
           </Button>
         </div>
@@ -263,7 +274,7 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
         {/* Active filter chips */}
         {filters.length > 0 && (
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            {filters.map((f) => (
+            {filters.map(f => (
               <Button
                 key={`${f.field}:${f.value}`}
                 size="sm"
@@ -271,10 +282,15 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
                 aria-label={`Remove filter ${FACET_LABEL[f.field]}: ${valueLabel(f.field, f.value)}`}
                 className="normal-case tracking-normal"
               >
-                <span className="text-ink-60">{FACET_LABEL[f.field]}:</span>&nbsp;{valueLabel(f.field, f.value)}&nbsp;<span aria-hidden="true">×</span>
+                <span className="text-ink-60">{FACET_LABEL[f.field]}:</span>&nbsp;{valueLabel(f.field, f.value)}&nbsp;
+                <span aria-hidden="true">×</span>
               </Button>
             ))}
-            <button type="button" onClick={() => setFilters([])} className="ui-label cursor-pointer border-0 bg-transparent px-1 py-2 underline hover:text-ink">
+            <button
+              type="button"
+              onClick={() => setFilters([])}
+              className="ui-label cursor-pointer border-0 bg-transparent px-1 py-2 underline hover:text-ink"
+            >
               Clear all
             </button>
           </div>
@@ -282,11 +298,13 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
 
         {/* Record list */}
         {results.length === 0 ? (
-          <p className="m-0 border-b border-ink-14 py-8 text-sm font-light text-ink-60">No entries match your search.</p>
+          <p className="m-0 border-b border-ink-14 py-8 text-sm font-light text-ink-60">
+            No entries match your search.
+          </p>
         ) : (
           <>
             <ul className="m-0 list-none p-0">
-              {pageDocs.map((doc) => (
+              {pageDocs.map(doc => (
                 <DocRow
                   key={doc.id}
                   doc={doc}
@@ -305,11 +323,15 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
               </Label>
               {totalPages > 1 && (
                 <div className="flex items-center gap-2">
-                  <Button size="sm" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>‹ Prev</Button>
+                  <Button size="sm" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>
+                    ‹ Prev
+                  </Button>
                   <span className="px-2 font-mono text-xs">
                     {safePage} / {totalPages}
                   </span>
-                  <Button size="sm" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}>Next ›</Button>
+                  <Button size="sm" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}>
+                    Next ›
+                  </Button>
                 </div>
               )}
             </div>
@@ -342,12 +364,14 @@ function Facet({
     <div className="flex flex-col">
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(o => !o)}
         aria-expanded={open}
         className="ui-label flex min-h-8 cursor-pointer items-center justify-between border-0 bg-transparent p-0 text-left hover:text-ink"
       >
         <span>{label}</span>
-        <span aria-hidden="true" className={`transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
+        <span aria-hidden="true" className={`transition-transform ${open ? 'rotate-90' : ''}`}>
+          ›
+        </span>
       </button>
       {open && (
         <div className="flex flex-col">
@@ -369,7 +393,7 @@ function Facet({
           {values.length > 8 && (
             <button
               type="button"
-              onClick={() => setShowAll((s) => !s)}
+              onClick={() => setShowAll(s => !s)}
               className="ui-label cursor-pointer border-0 bg-transparent py-2 pl-2 text-left hover:text-ink"
             >
               {showAll ? 'Show less' : `+ ${values.length - 8} more`}
@@ -406,8 +430,12 @@ function DocRow({
         className="grid w-full cursor-pointer grid-cols-[96px_minmax(0,1fr)] gap-4 border-0 bg-transparent py-3.5 text-left text-ink hover:bg-ink-05 sm:grid-cols-[120px_minmax(0,1fr)] sm:gap-5"
       >
         <span className="flex flex-col gap-1">
-          <span className="font-mono text-xs uppercase">W{doc.week} · {shortDate(doc.weekDates)}</span>
-          <Label className="!text-[9px]"><Hl text={doc.day || SECTION_LABEL[doc.section] || doc.section} query={query} /></Label>
+          <span className="font-mono text-xs uppercase">
+            W{doc.week} · {shortDate(doc.weekDates)}
+          </span>
+          <Label className="!text-[9px]">
+            <Hl text={doc.day || SECTION_LABEL[doc.section] || doc.section} query={query} />
+          </Label>
         </span>
         <span className={`min-w-0 break-words text-[15px] font-light ${open ? '' : 'line-clamp-2'}`}>
           <Hl text={preview} query={query} />
@@ -430,10 +458,18 @@ function DocRow({
 
           {/* Field table */}
           <dl className="m-0 border-t border-ink-14 font-mono text-xs">
-            <FieldRow name="week" value={`W${doc.week} · ${shortDate(doc.weekDates)}`} onClick={() => onFilter('week', `W${doc.week}`)} />
+            <FieldRow
+              name="week"
+              value={`W${doc.week} · ${shortDate(doc.weekDates)}`}
+              onClick={() => onFilter('week', `W${doc.week}`)}
+            />
             <FieldRow name="dates" value={doc.weekDates} />
             {doc.day && <FieldRow name="day" value={doc.day} onClick={() => onFilter('day', doc.day)} />}
-            <FieldRow name="section" value={SECTION_LABEL[doc.section] ?? doc.section} onClick={() => onFilter('type', doc.section)} />
+            <FieldRow
+              name="section"
+              value={SECTION_LABEL[doc.section] ?? doc.section}
+              onClick={() => onFilter('type', doc.section)}
+            />
             {doc.tags.length > 0 && <FieldRow name="tags" value={doc.tags.join(', ')} />}
             {Object.entries(doc.hours)
               .filter(([, v]) => (v || 0) > 0)
@@ -441,7 +477,10 @@ function DocRow({
                 <FieldRow key={k} name={`hours.${k}`} value={`${v}h`} onClick={() => onFilter('track', k)} />
               ))}
           </dl>
-          <a href={doc.slug ? `/journal?id=${encodeURIComponent(doc.slug)}` : '/journal'} className="ui-label self-start py-1 hover:text-ink">
+          <a
+            href={doc.slug ? `/journal?id=${encodeURIComponent(doc.slug)}` : '/journal'}
+            className="ui-label self-start py-1 hover:text-ink"
+          >
             Open in journal →
           </a>
         </div>
@@ -456,7 +495,12 @@ function FieldRow({ name, value, onClick }: { name: string; value: string; onCli
       <dt className="w-28 shrink-0 text-ink-60">{name}</dt>
       <dd className="m-0 min-w-0 break-words">
         {onClick ? (
-          <button type="button" onClick={onClick} className="cursor-pointer border-0 bg-transparent p-0 text-left text-ink underline-offset-2 hover:underline" title="Filter on this value">
+          <button
+            type="button"
+            onClick={onClick}
+            className="cursor-pointer border-0 bg-transparent p-0 text-left text-ink underline-offset-2 hover:underline"
+            title="Filter on this value"
+          >
             {value}
           </button>
         ) : (

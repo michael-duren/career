@@ -14,12 +14,29 @@ export default async function globalSetup(config: FullConfig) {
       password: process.env.TEST_AUTH_PASSWORD || 'local-dev-password',
     }),
   });
-  if (!response.ok) throw new Error(`Login failed with status ${response.status}. Set AUTH_USERNAME/TEST_AUTH_PASSWORD to match the target workspace.`);
+  if (!response.ok)
+    throw new Error(
+      `Login failed with status ${response.status}. Set AUTH_USERNAME/TEST_AUTH_PASSWORD to match the target workspace.`,
+    );
   const session = response.headers.get('set-cookie')?.match(/^session=([^;]+)/)?.[1];
   if (!session) throw new Error('Login response had no session cookie.');
   fs.mkdirSync('playwright/.auth', { recursive: true });
-  fs.writeFileSync('playwright/.auth/state.json', JSON.stringify({
-    cookies: [{ name: 'session', value: session, domain: new URL(baseURL).hostname, path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' as const }],
-    origins: [],
-  }));
+  fs.writeFileSync(
+    'playwright/.auth/state.json',
+    JSON.stringify({
+      cookies: [
+        {
+          name: 'session',
+          value: session,
+          domain: new URL(baseURL).hostname,
+          path: '/',
+          expires: -1,
+          httpOnly: true,
+          secure: false,
+          sameSite: 'Lax' as const,
+        },
+      ],
+      origins: [],
+    }),
+  );
 }

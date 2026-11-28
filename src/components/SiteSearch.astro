@@ -2,16 +2,45 @@
 // Header search field and results panel. Styles: public/ui/shell.css; behavior: public/ui/site-search.js
 // (shared with the Go-rendered pages, which render the same markup in internal/shell/header.templ).
 ---
+
 <div id="site-search-box" class="site-search" role="search" aria-label="Site search">
   <div class="search-field">
-    <svg class="search-icon" aria-hidden="true" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1"><circle cx="6" cy="6" r="4.5"></circle><path d="M9.5 9.5 L13 13"></path></svg>
-    <label for="site-search" class="ui-sr-only">Search everything</label>
-    <input id="site-search" type="search" placeholder="Search everything" autocomplete="off"
-      aria-controls="search-panel" aria-expanded="false" aria-describedby="search-status" aria-keyshortcuts="/" />
-    <button id="search-clear" type="button" aria-label="Clear search" hidden>×</button>
-    <kbd class="search-shortcut" aria-hidden="true">/</kbd>
+    <svg
+      class="search-icon"
+      aria-hidden="true"
+      width="13"
+      height="13"
+      viewBox="0 0 14 14"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1"
+    >
+      <circle cx="6" cy="6" r="4.5"></circle>
+      <path d="M9.5 9.5 L13 13"></path>
+    </svg>
+    <label for="site-search" class="ui-sr-only">
+      Search everything
+    </label>
+    <input
+      id="site-search"
+      type="search"
+      placeholder="Search everything"
+      autocomplete="off"
+      aria-controls="search-panel"
+      aria-expanded="false"
+      aria-describedby="search-status"
+      aria-keyshortcuts="/"
+    />
+    <button id="search-clear" type="button" aria-label="Clear search" hidden>
+      ×
+    </button>
+    <kbd class="search-shortcut" aria-hidden="true">
+      /
+    </kbd>
   </div>
-  <button type="button" class="search-cancel" data-app-search-cancel>Cancel</button>
+  <button type="button" class="search-cancel" data-app-search-cancel>
+    Cancel
+  </button>
   <div id="search-panel" hidden>
     <p id="search-status" role="status"></p>
     <div id="search-results"></div>
@@ -19,7 +48,15 @@
       <h2 id="search-recent-title">Recent</h2>
       <div id="search-recent-list" role="group" aria-labelledby="search-recent-title"></div>
     </div>
-    <div class="search-panel-footer"><span><kbd>↑</kbd><kbd>↓</kbd> navigate <kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div>
+    <div class="search-panel-footer">
+      <span>
+        <kbd>↑</kbd>
+        <kbd>↓</kbd> navigate <kbd>↵</kbd> open
+      </span>
+      <span>
+        <kbd>esc</kbd> close
+      </span>
+    </div>
   </div>
 </div>
 <script is:inline type="module" src="/ui/site-search.js"></script>

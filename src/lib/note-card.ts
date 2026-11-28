@@ -3,7 +3,12 @@ import { formatDate } from './format.ts';
 
 export const WORDS_PER_MINUTE = 200;
 
-export interface NoteStats { words: number; minutes: number; todos: number; todosDone: number }
+export interface NoteStats {
+  words: number;
+  minutes: number;
+  todos: number;
+  todosDone: number;
+}
 
 export function countWords(body: string): number {
   const text = body.trim();
@@ -18,7 +23,10 @@ export function noteStats(note: Pick<Note, 'body' | 'todos' | 'summary'>): NoteS
   return { words, minutes: words ? Math.max(1, Math.round(words / WORDS_PER_MINUTE)) : 0, todos, todosDone };
 }
 
-export interface TopicCount { name: string; count: number }
+export interface TopicCount {
+  name: string;
+  count: number;
+}
 
 /** Topics in use with how many notes each holds, alphabetical. */
 export function topicCounts(notes: Pick<Note, 'topic'>[]): TopicCount[] {
@@ -28,15 +36,23 @@ export function topicCounts(notes: Pick<Note, 'topic'>[]): TopicCount[] {
 }
 
 /** True when the note's title, topic, summary or tags contain the query (case-insensitive). */
-export function matchesNoteSearch(note: Pick<Note, 'title' | 'topic' | 'description' | 'tags'>, query: string): boolean {
+export function matchesNoteSearch(
+  note: Pick<Note, 'title' | 'topic' | 'description' | 'tags'>,
+  query: string,
+): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
   return [note.title, note.topic, note.description ?? '', ...note.tags].join(' ').toLowerCase().includes(needle);
 }
 
 /** Notes in one topic (or all when topic is null) matching the search, most recently updated first. */
-export function filterNotes<T extends Pick<Note, 'title' | 'topic' | 'description' | 'tags' | 'updatedAt'>>(notes: T[], topic: string | null, query: string): T[] {
-  return notes.filter(note => (topic === null || note.topic === topic) && matchesNoteSearch(note, query))
+export function filterNotes<T extends Pick<Note, 'title' | 'topic' | 'description' | 'tags' | 'updatedAt'>>(
+  notes: T[],
+  topic: string | null,
+  query: string,
+): T[] {
+  return notes
+    .filter(note => (topic === null || note.topic === topic) && matchesNoteSearch(note, query))
     .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '') || a.title.localeCompare(b.title));
 }
 

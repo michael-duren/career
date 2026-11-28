@@ -29,26 +29,12 @@
       "description": "Astro, its integrations, and the Vite toolchain must move together: a mismatch leaves two Vite copies and breaks the app.",
       "groupName": "astro ecosystem",
       "matchManagers": ["npm"],
-      "matchPackageNames": [
-        "astro",
-        "@astrojs/**",
-        "vite",
-        "@vitejs/**",
-        "tailwindcss",
-        "@tailwindcss/**"
-      ]
+      "matchPackageNames": ["astro", "@astrojs/**", "vite", "@vitejs/**", "tailwindcss", "@tailwindcss/**"]
     },
     {
       "description": "Major Astro-ecosystem upgrades need manual migration work, so wait for approval on the dependency dashboard.",
       "matchManagers": ["npm"],
-      "matchPackageNames": [
-        "astro",
-        "@astrojs/**",
-        "vite",
-        "@vitejs/**",
-        "tailwindcss",
-        "@tailwindcss/**"
-      ],
+      "matchPackageNames": ["astro", "@astrojs/**", "vite", "@vitejs/**", "tailwindcss", "@tailwindcss/**"],
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true
     },

@@ -9,11 +9,11 @@
 // sizes and treats them only as a hint to open the confirm panel; nothing is
 // sent to the app without the learner pressing Submit.
 (() => {
-  "use strict";
+  'use strict';
   if (window.__leetgrinderDetect) return;
   window.__leetgrinderDetect = true;
 
-  const SOURCE = "leetgrinder-detect";
+  const SOURCE = 'leetgrinder-detect';
   // Submit checks poll /submissions/detail/<numeric id>/check/. "Run code"
   // uses runcode_<...> ids, which this deliberately does not match.
   const CHECK = /\/submissions\/detail\/(\d+)\/check\/?$/;
@@ -31,7 +31,7 @@
     seen.add(id);
     lastReport = now;
     armedUntil = 0;
-    window.postMessage({ source: SOURCE, type: "accepted", submissionId: id, via }, window.location.origin);
+    window.postMessage({ source: SOURCE, type: 'accepted', submissionId: id, via }, window.location.origin);
   }
 
   function checkId(url) {
@@ -52,7 +52,7 @@
   const delivered = new Set();
 
   function submitSlug(method, url) {
-    if (String(method || "GET").toUpperCase() !== "POST") return null;
+    if (String(method || 'GET').toUpperCase() !== 'POST') return null;
     try {
       const m = SUBMIT.exec(new URL(url, window.location.href).pathname);
       return m ? m[1] : null;
@@ -69,41 +69,58 @@
     } catch {
       return;
     }
-    if (!sent || typeof sent.lang !== "string" || typeof sent.typed_code !== "string") return;
+    if (!sent || typeof sent.lang !== 'string' || typeof sent.typed_code !== 'string') return;
     const raw = response && response.submission_id;
-    const id = typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0 ? String(raw) : typeof raw === "string" && /^\d{1,20}$/.test(raw) ? raw : null;
+    const id =
+      typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0
+        ? String(raw)
+        : typeof raw === 'string' && /^\d{1,20}$/.test(raw)
+          ? raw
+          : null;
     if (!id) return;
     submissions.set(id, { slug, lang: sent.lang, code: sent.typed_code });
     while (submissions.size > MAX_PENDING) submissions.delete(submissions.keys().next().value);
   }
 
   function inspect(id, body) {
-    if (!body || body.state !== "SUCCESS") return;
-    const status = typeof body.status_msg === "string" ? body.status_msg.slice(0, 64) : "";
+    if (!body || body.state !== 'SUCCESS') return;
+    const status = typeof body.status_msg === 'string' ? body.status_msg.slice(0, 64) : '';
     const captured = submissions.get(id);
     if (captured && !delivered.has(id)) {
       delivered.add(id);
       submissions.delete(id);
       // Posted before "accepted" so the panel can attach this code.
-      window.postMessage({ source: SOURCE, type: "submission", slug: captured.slug, submissionId: id, status, lang: captured.lang, code: captured.code }, window.location.origin);
+      window.postMessage(
+        {
+          source: SOURCE,
+          type: 'submission',
+          slug: captured.slug,
+          submissionId: id,
+          status,
+          lang: captured.lang,
+          code: captured.code,
+        },
+        window.location.origin,
+      );
     }
-    if (status === "Accepted") report(`submission-${id}`, "network");
+    if (status === 'Accepted') report(`submission-${id}`, 'network');
   }
 
   // Network: wrap fetch and XMLHttpRequest without changing their behavior.
   const originalFetch = window.fetch;
-  if (typeof originalFetch === "function") {
+  if (typeof originalFetch === 'function') {
     window.fetch = function (...args) {
       const [input, init] = args;
       let submit = null;
       try {
-        const isRequest = typeof Request === "function" && input instanceof Request;
+        const isRequest = typeof Request === 'function' && input instanceof Request;
         const url = isRequest ? input.url : String(input);
-        const slug = submitSlug((init && init.method) || (isRequest ? input.method : "GET"), url);
+        const slug = submitSlug((init && init.method) || (isRequest ? input.method : 'GET'), url);
         if (slug) {
           const body = init && init.body !== undefined ? init.body : null;
           // Read a Request's body from a clone before fetch consumes it.
-          const text = typeof body === "string" ? Promise.resolve(body) : isRequest && body === null ? input.clone().text() : null;
+          const text =
+            typeof body === 'string' ? Promise.resolve(body) : isRequest && body === null ? input.clone().text() : null;
           if (text) submit = { slug, text };
         }
       } catch {
@@ -111,27 +128,37 @@
       }
       const promise = originalFetch.apply(this, args);
       promise
-        .then((res) => {
+        .then(res => {
           if (submit) {
-            Promise.all([submit.text, res.clone().json()]).then(([text, body]) => remember(submit.slug, text, body), () => {});
+            Promise.all([submit.text, res.clone().json()]).then(
+              ([text, body]) => remember(submit.slug, text, body),
+              () => {},
+            );
             return;
           }
-          const id = checkId(res.url || (typeof input === "string" ? input : input && input.url) || "");
-          if (id) res.clone().json().then((body) => inspect(id, body), () => {});
+          const id = checkId(res.url || (typeof input === 'string' ? input : input && input.url) || '');
+          if (id)
+            res
+              .clone()
+              .json()
+              .then(
+                body => inspect(id, body),
+                () => {},
+              );
         })
         .catch(() => {});
       return promise;
     };
   }
 
-  const readJSON = (xhr) => (xhr.responseType === "json" ? xhr.response : JSON.parse(xhr.responseText));
+  const readJSON = xhr => (xhr.responseType === 'json' ? xhr.response : JSON.parse(xhr.responseText));
 
   const originalOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
     const id = checkId(String(url));
     this.__leetgrinderSubmit = submitSlug(method, String(url));
     if (id) {
-      this.addEventListener("load", () => {
+      this.addEventListener('load', () => {
         try {
           inspect(id, readJSON(this));
         } catch {
@@ -145,14 +172,18 @@
   const originalSend = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.send = function (body) {
     const slug = this.__leetgrinderSubmit;
-    if (slug && typeof body === "string") {
-      this.addEventListener("load", () => {
-        try {
-          remember(slug, body, readJSON(this));
-        } catch {
-          // Not JSON; ignore.
-        }
-      }, { once: true });
+    if (slug && typeof body === 'string') {
+      this.addEventListener(
+        'load',
+        () => {
+          try {
+            remember(slug, body, readJSON(this));
+          } catch {
+            // Not JSON; ignore.
+          }
+        },
+        { once: true },
+      );
     }
     return originalSend.apply(this, arguments);
   };
@@ -164,16 +195,16 @@
   const SUBMIT_SELECTOR = '[data-e2e-locator="console-submit-button"]';
   const ARM_MS = 5 * 60000;
   document.addEventListener(
-    "click",
-    (event) => {
+    'click',
+    event => {
       if (event.target instanceof Element && event.target.closest(SUBMIT_SELECTOR)) armedUntil = Date.now() + ARM_MS;
     },
     true,
   );
   document.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) armedUntil = Date.now() + ARM_MS;
+    'keydown',
+    event => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) armedUntil = Date.now() + ARM_MS;
     },
     true,
   );
@@ -181,9 +212,9 @@
   function scan() {
     for (const el of document.querySelectorAll(RESULT_SELECTOR)) {
       // Results can render as pending first and change text in place.
-      if (reported.has(el) || el.textContent.trim() !== "Accepted") continue;
+      if (reported.has(el) || el.textContent.trim() !== 'Accepted') continue;
       reported.add(el);
-      if (Date.now() < armedUntil) report(`dom-${Date.now()}`, "dom");
+      if (Date.now() < armedUntil) report(`dom-${Date.now()}`, 'dom');
     }
   }
   let pending = false;

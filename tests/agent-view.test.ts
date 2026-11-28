@@ -4,8 +4,17 @@ import { agentEndpoint, agentFileName, agentStats, padCount, previewText } from 
 import type { Goal } from '../src/lib/timeline.ts';
 
 const goal = (id: string, status: Goal['status'], endDate: string, steps: boolean[]): Goal => ({
-  id, title: id, status, dependsOn: [], startDate: '2026-01-01', endDate, color: '#fff',
-  createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', notes: [], metadata: {},
+  id,
+  title: id,
+  status,
+  dependsOn: [],
+  startDate: '2026-01-01',
+  endDate,
+  color: '#fff',
+  createdAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-01T00:00:00Z',
+  notes: [],
+  metadata: {},
   steps: steps.map((done, i) => ({ id: `${id}-${i}`, title: `Step ${i}`, done })),
 });
 

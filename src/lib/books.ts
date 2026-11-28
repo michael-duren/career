@@ -113,7 +113,9 @@ export interface ShelfData {
 
 // "- [x] 3. Processes" / "* [ ] Intro" → { done, label }
 function parseChapters(body: string): ChapterItem[] {
-  return checklist(body).filter(task => /^(chapters|modules|sections)$/.test(task.section)).map(task => ({ index: task.index, done: task.checked, label: task.label }));
+  return checklist(body)
+    .filter(task => /^(chapters|modules|sections)$/.test(task.section))
+    .map(task => ({ index: task.index, done: task.checked, label: task.label }));
 }
 
 // Dated reading notes under "## Log": "### 2026-06-15" headings followed by lines.
@@ -127,7 +129,7 @@ function parseLog(body: string): LogNote[] {
   const flush = () => {
     if (date) {
       const text = buf
-        .map((l) => l.replace(/^\s*[-*]\s+/, '').trim())
+        .map(l => l.replace(/^\s*[-*]\s+/, '').trim())
         .filter(Boolean)
         .join(' ');
       if (text) notes.push({ date, text });
@@ -160,7 +162,7 @@ function toBook(raw: RawBook): Book {
   const log = parseLog(raw.body);
 
   const checklistTotal = chapters.length;
-  const checklistDone = chapters.filter((c) => c.done).length;
+  const checklistDone = chapters.filter(c => c.done).length;
 
   // Frontmatter progress wins when present (page-counted books); otherwise the
   // checklist is the source of truth.
@@ -199,45 +201,42 @@ const PRIORITY_RANK: Record<'high' | 'medium' | 'low', number> = {
 
 export function buildShelf(raws: RawBook[]): ShelfData {
   const all = raws.map(toBook).sort((a, b) => {
-    if (STATUS_RANK[a.status] !== STATUS_RANK[b.status])
-      return STATUS_RANK[a.status] - STATUS_RANK[b.status];
+    if (STATUS_RANK[a.status] !== STATUS_RANK[b.status]) return STATUS_RANK[a.status] - STATUS_RANK[b.status];
     if (PRIORITY_RANK[a.priority] !== PRIORITY_RANK[b.priority])
       return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
     return a.title.localeCompare(b.title);
   });
 
   // The hero: explicit featured flag wins; else the first currently-reading book.
-  const reading = all.filter((b) => b.status === 'reading');
-  const featured = all.find((b) => b.featured) ?? reading[0] ?? null;
-  const currentlyReading = reading.filter((b) => b.slug !== featured?.slug);
+  const reading = all.filter(b => b.status === 'reading');
+  const featured = all.find(b => b.featured) ?? reading[0] ?? null;
+  const currentlyReading = reading.filter(b => b.slug !== featured?.slug);
 
   // Group by category, in the canonical category order.
-  const groups: CategoryGroup[] = BOOK_CATEGORIES.map((category) => ({
+  const groups: CategoryGroup[] = BOOK_CATEGORIES.map(category => ({
     category,
-    books: all.filter((b) => b.category === category),
-  })).filter((g) => g.books.length > 0);
+    books: all.filter(b => b.category === category),
+  })).filter(g => g.books.length > 0);
 
   // Roll-up stats.
   const unitsDone = all.reduce((s, b) => s + b.completed, 0);
   const unitsTotal = all.reduce((s, b) => s + b.total, 0);
-  const tracked = all.filter((b) => b.status !== 'backlog' && b.total > 0);
+  const tracked = all.filter(b => b.status !== 'backlog' && b.total > 0);
   const avgCompletion =
-    tracked.length > 0
-      ? Math.round(tracked.reduce((s, b) => s + b.percent, 0) / tracked.length)
-      : 0;
+    tracked.length > 0 ? Math.round(tracked.reduce((s, b) => s + b.percent, 0) / tracked.length) : 0;
 
-  const byCategory = groups.map((g) => ({
+  const byCategory = groups.map(g => ({
     category: g.category,
     count: g.books.length,
-    done: g.books.filter((b) => b.status === 'completed').length,
+    done: g.books.filter(b => b.status === 'completed').length,
   }));
 
   const stats: ShelfStats = {
-    totalBooks: all.filter((b) => b.type === 'book').length,
-    totalCourses: all.filter((b) => b.type === 'course').length,
+    totalBooks: all.filter(b => b.type === 'book').length,
+    totalCourses: all.filter(b => b.type === 'course').length,
     reading: reading.length,
-    completed: all.filter((b) => b.status === 'completed').length,
-    backlog: all.filter((b) => b.status === 'backlog').length,
+    completed: all.filter(b => b.status === 'completed').length,
+    backlog: all.filter(b => b.status === 'backlog').length,
     unitsDone,
     unitsTotal,
     avgCompletion,
@@ -265,30 +264,34 @@ function updatedKey(book: Book): number {
 /** In progress = started (completed units > 0) and not finished, most recently updated first. */
 export function inProgress(books: Book[]): Book[] {
   return books
-    .filter((b) => b.status !== 'completed' && b.completed > 0 && b.completed < b.total)
+    .filter(b => b.status !== 'completed' && b.completed > 0 && b.completed < b.total)
     .sort((a, b) => updatedKey(b) - updatedKey(a) || a.title.localeCompare(b.title));
 }
 
 /** Catalog order: priority, then status (reading first, completed last), then title. */
 export function sortCatalog(books: Book[]): Book[] {
-  return [...books].sort((a, b) =>
-    PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]
-    || STATUS_RANK[a.status] - STATUS_RANK[b.status]
-    || a.title.localeCompare(b.title));
+  return [...books].sort(
+    (a, b) =>
+      PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] ||
+      STATUS_RANK[a.status] - STATUS_RANK[b.status] ||
+      a.title.localeCompare(b.title),
+  );
 }
 
 /** Case-insensitive match on the title or any author. An empty query matches everything. */
 export function matchesBookSearch(book: Pick<Book, 'title' | 'authors'>, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return book.title.toLowerCase().includes(q) || book.authors.some((a) => a.toLowerCase().includes(q));
+  return book.title.toLowerCase().includes(q) || book.authors.some(a => a.toLowerCase().includes(q));
 }
 
 /** Categories that hold at least one item, alphabetically, with their counts. */
 export function shelves(books: Pick<Book, 'category'>[]): { category: string; count: number }[] {
   const counts = new Map<string, number>();
   for (const b of books) counts.set(b.category, (counts.get(b.category) ?? 0) + 1);
-  return [...counts].map(([category, count]) => ({ category, count })).sort((a, b) => a.category.localeCompare(b.category));
+  return [...counts]
+    .map(([category, count]) => ({ category, count }))
+    .sort((a, b) => a.category.localeCompare(b.category));
 }
 
 /**

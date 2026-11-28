@@ -9,42 +9,42 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --paper: #0C0C0B;
-  --ink: #ECEAE3;
+  --paper: #0c0c0b;
+  --ink: #eceae3;
   --ink-rgb: 236, 234, 227;
-  --accent: #E0533D;
-  --ink-hover: #FFFFFF;
+  --accent: #e0533d;
+  --ink-hover: #ffffff;
   /* Label alpha; raised per theme where 0.6 would fall below 4.5:1 on --paper. */
   --ink-60-alpha: 0.6;
 }
 
 [data-theme="vellum"] {
   color-scheme: light;
-  --paper: #F3F1EA;
-  --ink: #1A1A17;
+  --paper: #f3f1ea;
+  --ink: #1a1a17;
   --ink-rgb: 26, 26, 23;
-  --accent: #C2361E;
+  --accent: #c2361e;
   --ink-hover: #000000;
   --ink-60-alpha: 0.64;
 }
 
 [data-theme="cobalt"] {
   color-scheme: light;
-  --paper: #F7F7F4;
-  --ink: #0047AB;
+  --paper: #f7f7f4;
+  --ink: #0047ab;
   --ink-rgb: 0, 71, 171;
-  --accent: #D6402A;
-  --ink-hover: #002F73;
+  --accent: #d6402a;
+  --ink-hover: #002f73;
   --ink-60-alpha: 0.78;
 }
 
 [data-theme="concrete"] {
   color-scheme: dark;
-  --paper: #2C2D2F;
-  --ink: #EFEDE6;
+  --paper: #2c2d2f;
+  --ink: #efede6;
   --ink-rgb: 239, 237, 230;
-  --accent: #F2C230;
-  --ink-hover: #FFFFFF;
+  --accent: #f2c230;
+  --ink-hover: #ffffff;
   --ink-60-alpha: 0.6;
 }
 

@@ -11,12 +11,22 @@ import tabIcons from '../../internal/shell/tab-icons.json';
 const TAB_BAR_SIZE = 3;
 const path = Astro.url.pathname;
 const current = path === '/' ? 'home' : moduleForPath(path)?.id;
-const links = [{ id: 'home', short: 'HOME', routes: ['/'] }, ...MODULES.map(m => ({ id: m.id, short: m.short, routes: m.routes }))];
-const tabs = [...links.map((link, i) => ({ ...link, hidden: i > TAB_BAR_SIZE })), { id: 'more', short: 'MORE', routes: ['/more', '/settings'], hidden: false }];
+const links = [
+  { id: 'home', short: 'HOME', routes: ['/'] },
+  ...MODULES.map(m => ({ id: m.id, short: m.short, routes: m.routes })),
+];
+const tabs = [
+  ...links.map((link, i) => ({ ...link, hidden: i > TAB_BAR_SIZE })),
+  { id: 'more', short: 'MORE', routes: ['/more', '/settings'], hidden: false },
+];
 // Before shell.js runs: Home or a module in the first slots, else More (it lists the other modules and Settings).
 const firstTabs = tabs.filter(tab => !tab.hidden).map(tab => tab.id);
-const currentTab = current && firstTabs.includes(current) ? current
-  : current || /^\/(more|settings)(\/|$)/.test(path) ? 'more' : undefined;
+const currentTab =
+  current && firstTabs.includes(current)
+    ? current
+    : current || /^\/(more|settings)(\/|$)/.test(path)
+      ? 'more'
+      : undefined;
 const icons: Record<string, string[]> = tabIcons;
 ---
 
@@ -27,29 +37,80 @@ const icons: Record<string, string[]> = tabIcons;
       <ul class="app-menu" data-app-menu>
         {links.map(link => (
           <li data-module-id={link.id} data-routes={link.routes.join(' ')}>
-            <a class="app-link" href={link.routes[0]} aria-current={link.id === current ? 'page' : undefined}>{link.short}</a>
+            <a class="app-link" href={link.routes[0]} aria-current={link.id === current ? 'page' : undefined}>
+              {link.short}
+            </a>
           </li>
         ))}
         <li class="app-more" data-app-more hidden>
-          <button type="button" class="app-link" aria-expanded="false" aria-controls="app-more-menu">MORE +</button>
-          <ul id="app-more-menu" class="app-more-menu" data-app-more-menu hidden>
-          </ul>
+          <button type="button" class="app-link" aria-expanded="false" aria-controls="app-more-menu">
+            MORE +
+          </button>
+          <ul id="app-more-menu" class="app-more-menu" data-app-more-menu hidden></ul>
         </li>
       </ul>
     </nav>
     <SiteSearch />
-    <button type="button" class="app-search-toggle" aria-label="Search everything" aria-controls="site-search-box" aria-expanded="false" data-app-search-toggle>
-      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1"><circle cx="6" cy="6" r="4.5"></circle><path d="M9.5 9.5 L13 13"></path></svg>
+    <button
+      type="button"
+      class="app-search-toggle"
+      aria-label="Search everything"
+      aria-controls="site-search-box"
+      aria-expanded="false"
+      data-app-search-toggle
+    >
+      <svg
+        aria-hidden="true"
+        width="17"
+        height="17"
+        viewBox="0 0 14 14"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1"
+      >
+        <circle cx="6" cy="6" r="4.5"></circle>
+        <path d="M9.5 9.5 L13 13"></path>
+      </svg>
     </button>
     <a class="app-settings" href="/settings/modules" aria-label="Settings">
-      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1"><circle cx="8" cy="8" r="2.5"></circle><path d="M8 1 V3.5 M8 12.5 V15 M1 8 H3.5 M12.5 8 H15 M3 3 L4.8 4.8 M11.2 11.2 L13 13 M3 13 L4.8 11.2 M11.2 4.8 L13 3"></path></svg>
+      <svg
+        aria-hidden="true"
+        width="15"
+        height="15"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1"
+      >
+        <circle cx="8" cy="8" r="2.5"></circle>
+        <path d="M8 1 V3.5 M8 12.5 V15 M1 8 H3.5 M12.5 8 H15 M3 3 L4.8 4.8 M11.2 11.2 L13 13 M3 13 L4.8 11.2 M11.2 4.8 L13 3"></path>
+      </svg>
     </a>
     <time class="app-clock" data-app-clock></time>
   </div>
   <nav class="app-tabbar" aria-label="Main" data-app-tabbar>
     {tabs.map(tab => (
-      <a class="app-tab" href={tab.routes[0]} data-module-id={tab.id} data-routes={tab.routes.join(' ')} hidden={tab.hidden} aria-current={tab.id === currentTab ? 'page' : undefined}>
-        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.2">{icons[tab.id].map(d => <path d={d}></path>)}</svg>
+      <a
+        class="app-tab"
+        href={tab.routes[0]}
+        data-module-id={tab.id}
+        data-routes={tab.routes.join(' ')}
+        hidden={tab.hidden}
+        aria-current={tab.id === currentTab ? 'page' : undefined}
+      >
+        <svg
+          aria-hidden="true"
+          width="22"
+          height="22"
+          viewBox="0 0 22 22"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.2"
+        >
+          {icons[tab.id].map(d => (
+            <path d={d}></path>
+          ))}
+        </svg>
         {tab.short}
       </a>
     ))}

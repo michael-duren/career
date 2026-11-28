@@ -27,7 +27,10 @@ export function tickMarks(count: number, filled: number): Tick[] {
 // monogram is the two-letter logo fallback: the first letters of the first two words
 // ("Jane Street" -> "JS"), else the first two letters of a single word ("Ramp" -> "RA").
 export function monogram(name: string): string {
-  const words = name.replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean);
+  const words = name
+    .replace(/[^\p{L}\p{N} ]/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
   if (words.length === 0) return '?';
   const letters = words.length > 1 ? [...words[0]][0] + [...words[1]][0] : [...words[0]].slice(0, 2).join('');
   return letters.toUpperCase();
@@ -39,11 +42,16 @@ export function monogram(name: string): string {
 export function nextTabIndex(key: string, current: number, count: number): number | null {
   if (count <= 0) return null;
   switch (key) {
-    case 'ArrowRight': return (current + 1) % count;
-    case 'ArrowLeft': return (current - 1 + count) % count;
-    case 'Home': return 0;
-    case 'End': return count - 1;
-    default: return null;
+    case 'ArrowRight':
+      return (current + 1) % count;
+    case 'ArrowLeft':
+      return (current - 1 + count) % count;
+    case 'Home':
+      return 0;
+    case 'End':
+      return count - 1;
+    default:
+      return null;
   }
 }
 
@@ -67,6 +75,17 @@ export type ButtonSize = 'md' | 'sm';
 
 // buttonClassName returns the primitive classes for a button-looking element, so links
 // (<a>) can share the Button look: buttonClassName({ variant: 'primary' }).
-export function buttonClassName({ variant = 'secondary', size = 'md', icon = false }: { variant?: ButtonVariant; size?: ButtonSize; icon?: boolean } = {}): string {
-  return ['ui-btn', variant !== 'secondary' && `ui-btn--${variant}`, size === 'sm' && 'ui-btn--sm', icon && 'ui-btn--icon'].filter(Boolean).join(' ');
+export function buttonClassName({
+  variant = 'secondary',
+  size = 'md',
+  icon = false,
+}: { variant?: ButtonVariant; size?: ButtonSize; icon?: boolean } = {}): string {
+  return [
+    'ui-btn',
+    variant !== 'secondary' && `ui-btn--${variant}`,
+    size === 'sm' && 'ui-btn--sm',
+    icon && 'ui-btn--icon',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }

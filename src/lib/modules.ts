@@ -12,8 +12,19 @@ import { THEMES, type Theme } from './theme.ts';
  * checks the two agree.
  * See docs/redesign/modules.md.
  */
-export const MODULE_IDS = ['timeline', 'schedule', 'leetgrinder', 'companies', 'people', 'bookshelf', 'journal', 'notes', 'audio', 'agents'] as const;
-export type ModuleId = typeof MODULE_IDS[number];
+export const MODULE_IDS = [
+  'timeline',
+  'schedule',
+  'leetgrinder',
+  'companies',
+  'people',
+  'bookshelf',
+  'journal',
+  'notes',
+  'audio',
+  'agents',
+] as const;
+export type ModuleId = (typeof MODULE_IDS)[number];
 
 export interface ModuleDef {
   id: ModuleId;
@@ -43,19 +54,150 @@ export interface ModuleDef {
 }
 
 export const MODULES: readonly ModuleDef[] = [
-  { id: 'timeline', label: 'Timeline', short: 'TIMELINE', icon: 'timeline', routes: ['/timeline'], homeSection: 'Active goals', search: 'goals', kinds: ['goal'], mcpTools: [], apiPrefixes: ['/api/goals'], dependsOn: [] },
-  { id: 'schedule', label: 'Schedule', short: 'SCHEDULE', icon: 'schedule', routes: ['/weekly-scheduler'], homeSection: "Today's sessions, missed", search: 'sessions', kinds: [],
-    mcpTools: ['get_weekly_schedule', 'save_schedule_session', 'remove_schedule_session', 'save_schedule_rule', 'end_schedule_rule', 'record_schedule_actual', 'update_schedule_settings'], apiPrefixes: ['/api/scheduler'], dependsOn: ['timeline'] },
-  { id: 'leetgrinder', label: 'Leetgrinder', short: 'LEET', icon: 'leetgrinder', routes: ['/leetgrinder', '/bootcamp'], homeSection: 'Streak + review card', search: 'problems', kinds: [], reminders: 'ntfy',
-    mcpTools: ['get_leetgrinder_today', 'list_leetgrinder_reviews', 'get_leetgrinder_stats', 'log_leetgrinder_attempt', 'list_leetgrinder_todos', 'create_leetgrinder_todo_set', 'add_leetgrinder_todo_problem', 'reorder_leetgrinder_set', 'remove_leetgrinder_todo_problem', 'remove_leetgrinder_todo_set'], apiPrefixes: ['/api/leetgrinder'], dependsOn: [] },
-  { id: 'companies', label: 'Companies', short: 'COMPANIES', icon: 'companies', routes: ['/companies', '/manage/companies'], search: 'companies', kinds: ['company'], mcpTools: [], apiPrefixes: ['/api/companies'], dependsOn: [] },
-  { id: 'people', label: 'People', short: 'PEOPLE', icon: 'people', routes: ['/connections'], search: 'people', kinds: ['connection'], mcpTools: ['list_connection_companies', 'add_companies_to_queue'], apiPrefixes: ['/api/connections'], dependsOn: [],
-    partsNeed: [{ part: 'Catch-up queue', module: 'companies' }], toolsNeed: { list_connection_companies: 'companies', add_companies_to_queue: 'companies' } },
-  { id: 'bookshelf', label: 'Bookshelf', short: 'BOOKS', icon: 'bookshelf', routes: ['/books', '/manage/books'], search: 'books', kinds: ['book'], mcpTools: [], apiPrefixes: [], dependsOn: [] },
-  { id: 'journal', label: 'Journal', short: 'JOURNAL', icon: 'journal', routes: ['/journal', '/logs', '/personal-journal'], search: 'entries', kinds: ['week', 'personal'], mcpTools: [], apiPrefixes: ['/api/summaries/progress'], dependsOn: [] },
-  { id: 'notes', label: 'Notes', short: 'NOTES', icon: 'notes', routes: ['/notes'], search: 'notes', kinds: ['note'], mcpTools: [], apiPrefixes: [], dependsOn: [] },
-  { id: 'audio', label: 'Audio thoughts', short: 'AUDIO', icon: 'audio', routes: ['/audio-thoughts', '/running'], search: 'transcripts', kinds: ['run'], mcpTools: [], apiPrefixes: ['/api/running'], dependsOn: [] },
-  { id: 'agents', label: 'Agent context', short: 'AGENTS', icon: 'agents', routes: ['/agents'], kinds: [], mcpTools: [], apiPrefixes: ['/api/agent-context'], dependsOn: ['timeline'] },
+  {
+    id: 'timeline',
+    label: 'Timeline',
+    short: 'TIMELINE',
+    icon: 'timeline',
+    routes: ['/timeline'],
+    homeSection: 'Active goals',
+    search: 'goals',
+    kinds: ['goal'],
+    mcpTools: [],
+    apiPrefixes: ['/api/goals'],
+    dependsOn: [],
+  },
+  {
+    id: 'schedule',
+    label: 'Schedule',
+    short: 'SCHEDULE',
+    icon: 'schedule',
+    routes: ['/weekly-scheduler'],
+    homeSection: "Today's sessions, missed",
+    search: 'sessions',
+    kinds: [],
+    mcpTools: [
+      'get_weekly_schedule',
+      'save_schedule_session',
+      'remove_schedule_session',
+      'save_schedule_rule',
+      'end_schedule_rule',
+      'record_schedule_actual',
+      'update_schedule_settings',
+    ],
+    apiPrefixes: ['/api/scheduler'],
+    dependsOn: ['timeline'],
+  },
+  {
+    id: 'leetgrinder',
+    label: 'Leetgrinder',
+    short: 'LEET',
+    icon: 'leetgrinder',
+    routes: ['/leetgrinder', '/bootcamp'],
+    homeSection: 'Streak + review card',
+    search: 'problems',
+    kinds: [],
+    reminders: 'ntfy',
+    mcpTools: [
+      'get_leetgrinder_today',
+      'list_leetgrinder_reviews',
+      'get_leetgrinder_stats',
+      'log_leetgrinder_attempt',
+      'list_leetgrinder_todos',
+      'create_leetgrinder_todo_set',
+      'add_leetgrinder_todo_problem',
+      'reorder_leetgrinder_set',
+      'remove_leetgrinder_todo_problem',
+      'remove_leetgrinder_todo_set',
+    ],
+    apiPrefixes: ['/api/leetgrinder'],
+    dependsOn: [],
+  },
+  {
+    id: 'companies',
+    label: 'Companies',
+    short: 'COMPANIES',
+    icon: 'companies',
+    routes: ['/companies', '/manage/companies'],
+    search: 'companies',
+    kinds: ['company'],
+    mcpTools: [],
+    apiPrefixes: ['/api/companies'],
+    dependsOn: [],
+  },
+  {
+    id: 'people',
+    label: 'People',
+    short: 'PEOPLE',
+    icon: 'people',
+    routes: ['/connections'],
+    search: 'people',
+    kinds: ['connection'],
+    mcpTools: ['list_connection_companies', 'add_companies_to_queue'],
+    apiPrefixes: ['/api/connections'],
+    dependsOn: [],
+    partsNeed: [{ part: 'Catch-up queue', module: 'companies' }],
+    toolsNeed: { list_connection_companies: 'companies', add_companies_to_queue: 'companies' },
+  },
+  {
+    id: 'bookshelf',
+    label: 'Bookshelf',
+    short: 'BOOKS',
+    icon: 'bookshelf',
+    routes: ['/books', '/manage/books'],
+    search: 'books',
+    kinds: ['book'],
+    mcpTools: [],
+    apiPrefixes: [],
+    dependsOn: [],
+  },
+  {
+    id: 'journal',
+    label: 'Journal',
+    short: 'JOURNAL',
+    icon: 'journal',
+    routes: ['/journal', '/logs', '/personal-journal'],
+    search: 'entries',
+    kinds: ['week', 'personal'],
+    mcpTools: [],
+    apiPrefixes: ['/api/summaries/progress'],
+    dependsOn: [],
+  },
+  {
+    id: 'notes',
+    label: 'Notes',
+    short: 'NOTES',
+    icon: 'notes',
+    routes: ['/notes'],
+    search: 'notes',
+    kinds: ['note'],
+    mcpTools: [],
+    apiPrefixes: [],
+    dependsOn: [],
+  },
+  {
+    id: 'audio',
+    label: 'Audio thoughts',
+    short: 'AUDIO',
+    icon: 'audio',
+    routes: ['/audio-thoughts', '/running'],
+    search: 'transcripts',
+    kinds: ['run'],
+    mcpTools: [],
+    apiPrefixes: ['/api/running'],
+    dependsOn: [],
+  },
+  {
+    id: 'agents',
+    label: 'Agent context',
+    short: 'AGENTS',
+    icon: 'agents',
+    routes: ['/agents'],
+    kinds: [],
+    mcpTools: [],
+    apiPrefixes: ['/api/agent-context'],
+    dependsOn: ['timeline'],
+  },
 ];
 
 export function moduleById(id: ModuleId): ModuleDef {
@@ -79,7 +221,9 @@ export type Settings = z.infer<typeof settingsSchema>;
 /** Settings before any are saved: every module on, dark theme, setup not done. */
 export const DEFAULT_SETTINGS: Settings = {
   modules: Object.fromEntries(MODULE_IDS.map(id => [id, true])),
-  moduleOrder: [...MODULE_IDS], theme: 'dark', setupCompletedAt: null,
+  moduleOrder: [...MODULE_IDS],
+  theme: 'dark',
+  setupCompletedAt: null,
 };
 
 /** Whether a module is usable: switched on (missing counts as on) and every dependency usable. */
@@ -93,12 +237,16 @@ export function isEnabled(settings: Pick<Settings, 'modules'>, id: ModuleId, see
  * "needs Timeline". Empty when nothing blocks it.
  */
 export function lockedBy(settings: Pick<Settings, 'modules'>, id: ModuleId): string[] {
-  return moduleById(id).dependsOn.filter(dep => !isEnabled(settings, dep)).map(dep => moduleById(dep).label);
+  return moduleById(id)
+    .dependsOn.filter(dep => !isEnabled(settings, dep))
+    .map(dep => moduleById(dep).label);
 }
 
 /** Every module in the user's order: stored order first, then the rest in registry order. */
 export function orderedModules(settings: Pick<Settings, 'moduleOrder'>): ModuleDef[] {
-  const ids = [...new Set([...settings.moduleOrder, ...MODULE_IDS])].filter((id): id is ModuleId => (MODULE_IDS as readonly string[]).includes(id));
+  const ids = [...new Set([...settings.moduleOrder, ...MODULE_IDS])].filter((id): id is ModuleId =>
+    (MODULE_IDS as readonly string[]).includes(id),
+  );
   return ids.map(moduleById);
 }
 
@@ -140,17 +288,28 @@ export const MODULE_DESCRIPTIONS: Record<ModuleId, string> = {
 
 /** What GET /api/counts counts for a module, singular and plural ("paused · 7 recordings kept"). */
 const COUNT_NOUNS: Partial<Record<ModuleId, [string, string]>> = {
-  timeline: ['goal', 'goals'], leetgrinder: ['attempt', 'attempts'], companies: ['company', 'companies'],
-  people: ['person', 'people'], bookshelf: ['item', 'items'], journal: ['entry', 'entries'],
-  notes: ['note', 'notes'], audio: ['recording', 'recordings'],
+  timeline: ['goal', 'goals'],
+  leetgrinder: ['attempt', 'attempts'],
+  companies: ['company', 'companies'],
+  people: ['person', 'people'],
+  bookshelf: ['item', 'items'],
+  journal: ['entry', 'entries'],
+  notes: ['note', 'notes'],
+  audio: ['recording', 'recordings'],
 };
 
 /** Where a module shows up besides its page: the menu always, then Home, search and reminders. */
 export function appearsIn(m: ModuleDef): string[] {
-  return ['Menu', ...(m.homeSection ? ['Home'] : []), ...(m.search ? ['Search'] : []), ...(m.reminders ? ['Reminders'] : [])];
+  return [
+    'Menu',
+    ...(m.homeSection ? ['Home'] : []),
+    ...(m.search ? ['Search'] : []),
+    ...(m.reminders ? ['Reminders'] : []),
+  ];
 }
 
-const joinNames = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
+const joinNames = (names: string[]) =>
+  names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
 
 export interface ModuleStatus {
   text: string;
@@ -163,7 +322,11 @@ export interface ModuleStatus {
  * "paused · N kept" when off (N from GET /api/counts?all=1), a part another module blocks
  * ("catch-up queue needs Companies"), or which on modules use it. Null when there is nothing to say.
  */
-export function moduleStatus(settings: Pick<Settings, 'modules'>, id: ModuleId, counts: Partial<Record<string, number>> = {}): ModuleStatus | null {
+export function moduleStatus(
+  settings: Pick<Settings, 'modules'>,
+  id: ModuleId,
+  counts: Partial<Record<string, number>> = {},
+): ModuleStatus | null {
   const locked = lockedBy(settings, id);
   if (locked.length) return { text: `needs ${joinNames(locked)}`, tone: 'accent' };
   if (!isEnabled(settings, id)) {
@@ -172,7 +335,8 @@ export function moduleStatus(settings: Pick<Settings, 'modules'>, id: ModuleId, 
     return { text: noun && n ? `paused · ${n} ${noun[n === 1 ? 0 : 1]} kept` : 'paused', tone: 'muted' };
   }
   const blocked = moduleById(id).partsNeed?.find(p => !isEnabled(settings, p.module));
-  if (blocked) return { text: `${blocked.part.toLowerCase()} needs ${moduleById(blocked.module).label}`, tone: 'accent' };
+  if (blocked)
+    return { text: `${blocked.part.toLowerCase()} needs ${moduleById(blocked.module).label}`, tone: 'accent' };
   const users = MODULES.filter(m => m.dependsOn.includes(id) && isEnabled(settings, m.id)).map(m => m.label);
   if (users.length) return { text: `${joinNames(users)} ${users.length === 1 ? 'uses' : 'use'} this`, tone: 'quiet' };
   return null;
@@ -208,13 +372,21 @@ export function modulesForFocus(focuses: string[]): Record<ModuleId, boolean> {
   return Object.fromEntries(MODULE_IDS.map(id => [id, on.has(id)])) as Record<ModuleId, boolean>;
 }
 
-export type SettingsPatch = Partial<{ modules: Partial<Record<ModuleId, boolean>>; moduleOrder: ModuleId[]; theme: Theme; setupCompletedAt: string | null }>;
+export type SettingsPatch = Partial<{
+  modules: Partial<Record<ModuleId, boolean>>;
+  moduleOrder: ModuleId[];
+  theme: Theme;
+  setupCompletedAt: string | null;
+}>;
 
 async function settingsRequest(fallback: string, init?: RequestInit): Promise<Settings> {
-  const response = await fetch('/api/settings', { cache: 'no-store', ...init }).catch(() => { throw new Error(fallback); });
+  const response = await fetch('/api/settings', { cache: 'no-store', ...init }).catch(() => {
+    throw new Error(fallback);
+  });
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const error = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : fallback;
+    const error =
+      body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : fallback;
     throw new Error(error);
   }
   const parsed = settingsSchema.safeParse(body);
@@ -231,10 +403,13 @@ export function loadSettings(): Promise<Settings> {
  * If settings cannot load it logs and answers true, so the part's own request reports the failure.
  */
 export function moduleEnabled(id: ModuleId): Promise<boolean> {
-  return loadSettings().then(settings => isEnabled(settings, id), error => {
-    console.warn(`Module settings could not be loaded; assuming ${id} is on.`, error);
-    return true;
-  });
+  return loadSettings().then(
+    settings => isEnabled(settings, id),
+    error => {
+      console.warn(`Module settings could not be loaded; assuming ${id} is on.`, error);
+      return true;
+    },
+  );
 }
 
 /**
@@ -256,7 +431,11 @@ export function announceSettings(settings: Settings): void {
 }
 
 export async function saveSettings(patch: SettingsPatch): Promise<Settings> {
-  const saved = await settingsRequest('Settings could not be saved. Try again.', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+  const saved = await settingsRequest('Settings could not be saved. Try again.', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
   // The save succeeded; a failed announcement only leaves other menus stale until reload.
   try {
     announceSettings(saved);

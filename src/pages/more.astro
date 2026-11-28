@@ -2,4 +2,7 @@
 import DocsLayout from '../layouts/DocsLayout.astro';
 import { MorePage } from '../components/MorePage';
 ---
-<DocsLayout title="More" description="Every other module, settings, theme and sign out"><MorePage client:only="react" /></DocsLayout>
+
+<DocsLayout title="More" description="Every other module, settings, theme and sign out">
+  <MorePage client:only="react" />
+</DocsLayout>

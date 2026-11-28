@@ -4,17 +4,34 @@ import { test, expect, type Page } from '@playwright/test';
 // Skip with defaults, and re-running it from Settings → General. Each test sets the real
 // setupCompletedAt it needs (CI's fresh database starts with none) and restores every setting afterwards.
 
-type Saved = { modules: Record<string, boolean>; moduleOrder: string[]; theme: string; setupCompletedAt: string | null; effective: Record<string, boolean> };
+type Saved = {
+  modules: Record<string, boolean>;
+  moduleOrder: string[];
+  theme: string;
+  setupCompletedAt: string | null;
+  effective: Record<string, boolean>;
+};
 
-const readSettings = (page: Page): Promise<Saved> => page.evaluate(async () => (await fetch('/api/settings', { cache: 'no-store' })).json());
+const readSettings = (page: Page): Promise<Saved> =>
+  page.evaluate(async () => (await fetch('/api/settings', { cache: 'no-store' })).json());
 
-const patch = (page: Page, body: object) => page.evaluate(async value => {
-  const response = await fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
-  if (!response.ok) throw new Error(`PATCH /api/settings: ${response.status} ${await response.text()}`);
-}, body);
+const patch = (page: Page, body: object) =>
+  page.evaluate(async value => {
+    const response = await fetch('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(value),
+    });
+    if (!response.ok) throw new Error(`PATCH /api/settings: ${response.status} ${await response.text()}`);
+  }, body);
 
 async function restore(page: Page, original: Saved) {
-  await patch(page, { modules: original.modules, moduleOrder: original.moduleOrder, theme: original.theme, setupCompletedAt: original.setupCompletedAt });
+  await patch(page, {
+    modules: original.modules,
+    moduleOrder: original.moduleOrder,
+    theme: original.theme,
+    setupCompletedAt: original.setupCompletedAt,
+  });
   await page.evaluate(() => localStorage.removeItem('career-theme'));
 }
 
@@ -33,22 +50,38 @@ const next = (page: Page) => page.getByRole('button', { name: 'CONTINUE →' });
 
 test.use({ serviceWorkers: 'block' });
 
-test('new users are sent to setup after login; existing users (or a failed check) go where they asked', async ({ browser }) => {
+test('new users are sent to setup after login; existing users (or a failed check) go where they asked', async ({
+  browser,
+}) => {
   for (const setupCompletedAt of [null, '2026-11-01T12:00:00Z', 'unavailable']) {
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' });
     const page = await context.newPage();
     // Answer the login and the settings check without touching the shared session or the real settings.
-    await page.route('**/api/auth/login', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ authenticated: true, username: 'someone' }) }));
+    await page.route('**/api/auth/login', route =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ authenticated: true, username: 'someone' }),
+      }),
+    );
     // 'unavailable': settings can't load, so login carries on to the page it was going to.
-    await page.route('**/api/settings', route => setupCompletedAt === 'unavailable'
-      ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"down"}' })
-      : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ modules: {}, moduleOrder: [], theme: 'dark', setupCompletedAt }) }));
+    await page.route('**/api/settings', route =>
+      setupCompletedAt === 'unavailable'
+        ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"down"}' })
+        : route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ modules: {}, moduleOrder: [], theme: 'dark', setupCompletedAt }),
+          }),
+    );
     await page.goto('/login?redirect=/books');
     await page.getByLabel('Username').fill('someone');
     await page.getByLabel('Password').fill('anything');
     // The mocked login sets no cookie, so the server bounces the next page back to login: check
     // where the page went first.
-    const leaving = page.waitForRequest(request => request.isNavigationRequest() && !new URL(request.url()).pathname.startsWith('/login'));
+    const leaving = page.waitForRequest(
+      request => request.isNavigationRequest() && !new URL(request.url()).pathname.startsWith('/login'),
+    );
     await page.getByRole('button', { name: 'Sign in' }).click();
     expect(new URL((await leaving).url()).pathname).toBe(setupCompletedAt ? '/books' : '/setup');
     await context.close();
@@ -61,7 +94,16 @@ test('the five steps save the picked modules, theme and first goal', async ({ pa
   try {
     const steps = page.getByRole('list', { name: 'Setup steps' });
     await expect(page.getByText('Setup · step 1 of 5')).toBeVisible();
-    await expect(steps.getByRole('listitem')).toHaveText([/^focus$/i, /^modules\s+\(to do\)$/i, /^connect\s+\(to do\)$/i, /^theme\s+\(to do\)$/i, /^first goal\s+\(to do\)$/i], { useInnerText: true });
+    await expect(steps.getByRole('listitem')).toHaveText(
+      [
+        /^focus$/i,
+        /^modules\s+\(to do\)$/i,
+        /^connect\s+\(to do\)$/i,
+        /^theme\s+\(to do\)$/i,
+        /^first goal\s+\(to do\)$/i,
+      ],
+      { useInnerText: true },
+    );
     await expect(page.getByRole('button', { name: '← BACK' })).toHaveCount(0);
 
     // 1 Focus: cards are checkboxes listing the modules they turn on.
@@ -121,8 +163,15 @@ test('the five steps save the picked modules, theme and first goal', async ({ pa
 
     const saved = await readSettings(page);
     expect(saved.setupCompletedAt).not.toBeNull();
-    expect(Object.entries(saved.effective).filter(([, on]) => on).map(([id]) => id).sort()).toEqual(['agents', 'journal', 'timeline']);
-    const goals = await page.evaluate(async () => (await fetch('/api/goals', { cache: 'no-store' })).json()) as { goals: { id: string; title: string; startDate: string; endDate: string }[] };
+    expect(
+      Object.entries(saved.effective)
+        .filter(([, on]) => on)
+        .map(([id]) => id)
+        .sort(),
+    ).toEqual(['agents', 'journal', 'timeline']);
+    const goals = (await page.evaluate(async () => (await fetch('/api/goals', { cache: 'no-store' })).json())) as {
+      goals: { id: string; title: string; startDate: string; endDate: string }[];
+    };
     const goal = goals.goals.find(g => g.title === 'Playwright setup goal');
     expect(goal).toMatchObject({ startDate: '2026-12-01', endDate: '2027-01-31' });
     goalId = goal!.id;
@@ -130,7 +179,11 @@ test('the five steps save the picked modules, theme and first goal', async ({ pa
     if (goalId) {
       await page.evaluate(async id => {
         const { revisions } = await (await fetch('/api/goals', { cache: 'no-store' })).json();
-        await fetch('/api/goals', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, revision: revisions[id] }) });
+        await fetch('/api/goals', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, revision: revisions[id] }),
+        });
       }, goalId);
     }
     await restore(page, original);
@@ -190,7 +243,11 @@ test('a re-run offers Exit, which saves nothing, instead of Skip', async ({ page
 
 test('nothing saves until settings load, and a failed load can be retried', async ({ page }) => {
   let fail = true;
-  await page.route('**/api/settings', route => fail && route.request().method() === 'GET' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"Settings are down."}' }) : route.fallback());
+  await page.route('**/api/settings', route =>
+    fail && route.request().method() === 'GET'
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"Settings are down."}' })
+      : route.fallback(),
+  );
   await page.goto('/setup');
   await expect(main(page).getByRole('alert')).toContainText('Settings are down.');
   await expect(next(page)).toBeDisabled();
@@ -205,7 +262,11 @@ test('a failed save keeps setup open; a goal whose response was lost is saved on
   const original = await openFreshSetup(page);
   try {
     // Skip with PATCH failing: the error shows and nothing moves.
-    await page.route('**/api/settings', route => route.request().method() === 'PATCH' ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Storage is down."}' }) : route.fallback());
+    await page.route('**/api/settings', route =>
+      route.request().method() === 'PATCH'
+        ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Storage is down."}' })
+        : route.fallback(),
+    );
     await page.getByRole('button', { name: 'SKIP SETUP' }).click();
     await expect(main(page).getByRole('alert')).toHaveText('Storage is down.');
     await expect(page).toHaveURL(/\/setup$/);
@@ -220,7 +281,10 @@ test('a failed save keeps setup open; a goal whose response was lost is saved on
     await page.route('**/api/goals', async route => {
       if (route.request().method() !== 'POST') return route.fallback();
       posts++;
-      if (posts === 1) { await route.fetch(); return route.abort(); }
+      if (posts === 1) {
+        await route.fetch();
+        return route.abort();
+      }
       return route.fallback();
     });
     await page.getByRole('button', { name: /FINISH/ }).click();
@@ -228,12 +292,22 @@ test('a failed save keeps setup open; a goal whose response was lost is saved on
     await page.getByRole('button', { name: /FINISH/ }).click();
     await expect(page).toHaveURL(/\/$/);
     expect(posts).toBe(2);
-    const goals = await page.evaluate(async () => (await fetch('/api/goals', { cache: 'no-store' })).json()) as { goals: { id: string; title: string }[]; revisions: Record<string, string> };
+    const goals = (await page.evaluate(async () => (await fetch('/api/goals', { cache: 'no-store' })).json())) as {
+      goals: { id: string; title: string }[];
+      revisions: Record<string, string>;
+    };
     const matches = goals.goals.filter(g => g.title === 'Playwright lost goal');
     expect(matches).toHaveLength(1);
-    await page.evaluate(async ({ id, revision }) => {
-      await fetch('/api/goals', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, revision }) });
-    }, { id: matches[0].id, revision: goals.revisions[matches[0].id] });
+    await page.evaluate(
+      async ({ id, revision }) => {
+        await fetch('/api/goals', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, revision }),
+        });
+      },
+      { id: matches[0].id, revision: goals.revisions[matches[0].id] },
+    );
   } finally {
     await restore(page, original);
   }
@@ -246,12 +320,17 @@ test.describe('phone', () => {
     const original = await openFreshSetup(page);
     try {
       await expect(page.getByText('Setup · step 1 of 5')).toBeHidden();
-      await expect(page.getByRole('list', { name: 'Setup steps' }).getByRole('listitem').last()).toHaveText(/^goal\s+\(to do\)$/i, { useInnerText: true });
+      await expect(page.getByRole('list', { name: 'Setup steps' }).getByRole('listitem').last()).toHaveText(
+        /^goal\s+\(to do\)$/i,
+        { useInnerText: true },
+      );
       await expect(next(page)).toBeInViewport();
       for (let i = 0; i < 3; i++) await next(page).tap();
       const previews = main(page).getByRole('radio');
       await expect(previews).toHaveCount(4);
-      const [first, second, third] = await Promise.all([0, 1, 2].map(i => main(page).locator('label').nth(i).boundingBox()));
+      const [first, second, third] = await Promise.all(
+        [0, 1, 2].map(i => main(page).locator('label').nth(i).boundingBox()),
+      );
       expect(Math.round(first!.y)).toBe(Math.round(second!.y));
       expect(third!.y).toBeGreaterThan(first!.y);
       await next(page).tap();

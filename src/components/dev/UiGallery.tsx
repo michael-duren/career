@@ -1,7 +1,24 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  Avatar, Box, Button, buttonClassName, Checkbox, GoalPattern, HatchFill, IconButton, Label, LogoSpot, MeasurementLine,
-  NowLine, Progress, SearchField, SectionHeader, SegmentedTabs, Switch, TickScale, TodayMarker,
+  Avatar,
+  Box,
+  Button,
+  buttonClassName,
+  Checkbox,
+  GoalPattern,
+  HatchFill,
+  IconButton,
+  Label,
+  LogoSpot,
+  MeasurementLine,
+  NowLine,
+  Progress,
+  SearchField,
+  SectionHeader,
+  SegmentedTabs,
+  Switch,
+  TickScale,
+  TodayMarker,
 } from '../ui';
 import * as Icons from '../ui/icons';
 import { resolveTheme, THEMES, type Theme } from '../../lib/theme';
@@ -10,9 +27,23 @@ import { cn } from '../../lib/utils';
 // Dev-only gallery (/dev/ui) of every drawing primitive in every state, for visual review.
 // The theme picker previews a theme on this page without saving it.
 
-const slug = (text: string) => `ui-${text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+const slug = (text: string) =>
+  `ui-${text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')}`;
 
-function Panel({ title, meta, children, className }: { title: string; meta?: string; children: ReactNode; className?: string }) {
+function Panel({
+  title,
+  meta,
+  children,
+  className,
+}: {
+  title: string;
+  meta?: string;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
     <section aria-labelledby={slug(title)} className={cn('flex min-w-0 flex-col gap-4', className)}>
       <SectionHeader id={slug(title)} title={title} meta={meta} />
@@ -69,7 +100,13 @@ export default function UiGallery() {
           <Label>Dev only · not linked from the app</Label>
           <h1 className="m-0 text-[40px] font-extralight leading-[0.9] md:text-[52px]">Drawing primitives</h1>
         </div>
-        <SegmentedTabs className="md:ml-auto" label="Theme" tabs={THEMES.map(value => ({ value, label: value }))} value={theme} onChange={pickTheme} />
+        <SegmentedTabs
+          className="md:ml-auto"
+          label="Theme"
+          tabs={THEMES.map(value => ({ value, label: value }))}
+          value={theme}
+          onChange={pickTheme}
+        />
       </header>
 
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-2">
@@ -83,9 +120,19 @@ export default function UiGallery() {
 
         <Panel title="Measurement line" meta="spans and durations">
           <Specimen name="Default · planned · late" className="[&>div]:flex-col [&>div]:items-stretch">
-            <div className="flex items-center gap-3"><MeasurementLine className="flex-1" /><Label>5:00 AM — 15.5 hours — 8:30 PM</Label><MeasurementLine className="flex-1" /></div>
-            <div className="flex flex-col gap-2"><Label>90 min · planned</Label><MeasurementLine state="plan" className="w-40" /></div>
-            <div className="flex flex-col gap-2"><Label className="text-accent">Late</Label><MeasurementLine state="late" className="w-40" /></div>
+            <div className="flex items-center gap-3">
+              <MeasurementLine className="flex-1" />
+              <Label>5:00 AM — 15.5 hours — 8:30 PM</Label>
+              <MeasurementLine className="flex-1" />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label>90 min · planned</Label>
+              <MeasurementLine state="plan" className="w-40" />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label className="text-accent">Late</Label>
+              <MeasurementLine state="late" className="w-40" />
+            </div>
           </Specimen>
         </Panel>
 
@@ -96,7 +143,11 @@ export default function UiGallery() {
             <HatchFill pattern="dots" className="h-14 w-24 border border-ink" />
           </Specimen>
           <Specimen name="Progress on a measurement line" className="[&>div]:flex-col [&>div]:items-stretch">
-            {[[0, 'Not started'], [0.4, '40%'], [1, 'Done']].map(([value, text]) => (
+            {[
+              [0, 'Not started'],
+              [0.4, '40%'],
+              [1, 'Done'],
+            ].map(([value, text]) => (
               <div key={String(text)} className="grid grid-cols-[minmax(0,1fr)_90px] items-center gap-5">
                 <Progress value={Number(value)} label={`Progress ${text}`} />
                 <Label>{text}</Label>
@@ -125,7 +176,10 @@ export default function UiGallery() {
           </Specimen>
           <Specimen name="Legend">
             {SCHEDULE.map((block, index) => (
-              <span key={block.title} className="flex items-center gap-2 text-[13px] font-light"><GoalPattern index={index} variant="swatch" />{block.title}</span>
+              <span key={block.title} className="flex items-center gap-2 text-[13px] font-light">
+                <GoalPattern index={index} variant="swatch" />
+                {block.title}
+              </span>
             ))}
           </Specimen>
         </Panel>
@@ -133,7 +187,11 @@ export default function UiGallery() {
         <Panel title="Tick scale" meta="streaks · steps · chapters">
           <Specimen name="Streak 2 of record 29" className="[&>div]:flex-col [&>div]:items-stretch [&>div]:gap-1">
             <TickScale count={30} filled={2} label="2 day streak, record 29" />
-            <div className="flex justify-between"><Label>0</Label><Label>Days</Label><Label>29</Label></div>
+            <div className="flex justify-between">
+              <Label>0</Label>
+              <Label>Days</Label>
+              <Label>29</Label>
+            </div>
           </Specimen>
           <Specimen name="Checklist 2 / 5 · empty · full">
             <TickScale count={5} filled={2} className="w-16" label="2 of 5 steps" />
@@ -144,8 +202,26 @@ export default function UiGallery() {
 
         <Panel title="Switch" meta='role="switch"'>
           <Specimen name="Interactive">
-            <span className="flex items-center gap-2"><Switch checked={modules.timeline} onCheckedChange={on => setModules(m => ({ ...m, timeline: on }))} aria-labelledby="sw-timeline" /><span id="sw-timeline" className="text-[15px] font-light">Timeline</span></span>
-            <span className="flex items-center gap-2"><Switch checked={modules.leet} onCheckedChange={on => setModules(m => ({ ...m, leet: on }))} aria-labelledby="sw-leet" /><span id="sw-leet" className="text-[15px] font-light">Leetgrinder</span></span>
+            <span className="flex items-center gap-2">
+              <Switch
+                checked={modules.timeline}
+                onCheckedChange={on => setModules(m => ({ ...m, timeline: on }))}
+                aria-labelledby="sw-timeline"
+              />
+              <span id="sw-timeline" className="text-[15px] font-light">
+                Timeline
+              </span>
+            </span>
+            <span className="flex items-center gap-2">
+              <Switch
+                checked={modules.leet}
+                onCheckedChange={on => setModules(m => ({ ...m, leet: on }))}
+                aria-labelledby="sw-leet"
+              />
+              <span id="sw-leet" className="text-[15px] font-light">
+                Leetgrinder
+              </span>
+            </span>
           </Specimen>
           <Specimen name="On · off · locked on · locked off">
             <Switch checked aria-label="On" />
@@ -160,8 +236,19 @@ export default function UiGallery() {
             {['Kth Largest in Stream', 'DDIA chapter 5', 'Alloy model check'].map((title, index) => {
               const next = steps.findIndex(done => !done) === index;
               return (
-                <label key={title} className={cn('flex min-h-[54px] items-center gap-5 border-b border-ink-14 pl-3', steps[index] && 'line-through opacity-45', next && 'text-[17px]')}>
-                  <Checkbox checked={steps[index]} next={next} onChange={event => setSteps(s => s.map((v, i) => (i === index ? event.target.checked : v)))} />
+                <label
+                  key={title}
+                  className={cn(
+                    'flex min-h-[54px] items-center gap-5 border-b border-ink-14 pl-3',
+                    steps[index] && 'line-through opacity-45',
+                    next && 'text-[17px]',
+                  )}
+                >
+                  <Checkbox
+                    checked={steps[index]}
+                    next={next}
+                    onChange={event => setSteps(s => s.map((v, i) => (i === index ? event.target.checked : v)))}
+                  />
                   <span className="font-light">{title}</span>
                 </label>
               );
@@ -177,9 +264,21 @@ export default function UiGallery() {
         </Panel>
 
         <Panel title="Segmented tabs" meta="arrows · home · end">
-          <SegmentedTabs label="Priority" controls="ui-tab-panel" value={priority} onChange={setPriority}
-            tabs={[{ value: 'all', label: 'All 61' }, { value: 'high', label: 'High' }, { value: 'medium', label: 'Medium' }, { value: 'low', label: 'Low' }]} />
-          <p id="ui-tab-panel" role="tabpanel" className="m-0 text-[13px] font-light">Showing {priority} priority companies.</p>
+          <SegmentedTabs
+            label="Priority"
+            controls="ui-tab-panel"
+            value={priority}
+            onChange={setPriority}
+            tabs={[
+              { value: 'all', label: 'All 61' },
+              { value: 'high', label: 'High' },
+              { value: 'medium', label: 'Medium' },
+              { value: 'low', label: 'Low' },
+            ]}
+          />
+          <p id="ui-tab-panel" role="tabpanel" className="m-0 text-[13px] font-light">
+            Showing {priority} priority companies.
+          </p>
         </Panel>
 
         <Panel title="Button" meta="44px · mono 11px">
@@ -188,13 +287,23 @@ export default function UiGallery() {
             <Button>Cancel</Button>
             <Button variant="danger">Delete</Button>
             <Button disabled>Disabled</Button>
-            <a href="#ui-button" className={buttonClassName({ variant: 'secondary' })}>Link</a>
+            <a href="#ui-button" className={buttonClassName({ variant: 'secondary' })}>
+              Link
+            </a>
           </Specimen>
           <Specimen name="Icon 44 · icon 34 · danger icon">
-            <IconButton label="Add"><Icons.PlusIcon /></IconButton>
-            <IconButton label="Settings" size="sm"><Icons.SettingsIcon size={15} /></IconButton>
-            <IconButton label="Edit" size="sm"><Icons.EditIcon size={14} /></IconButton>
-            <IconButton label="Delete" variant="danger" size="sm"><Icons.DeleteIcon size={14} /></IconButton>
+            <IconButton label="Add">
+              <Icons.PlusIcon />
+            </IconButton>
+            <IconButton label="Settings" size="sm">
+              <Icons.SettingsIcon size={15} />
+            </IconButton>
+            <IconButton label="Edit" size="sm">
+              <Icons.EditIcon size={14} />
+            </IconButton>
+            <IconButton label="Delete" variant="danger" size="sm">
+              <Icons.DeleteIcon size={14} />
+            </IconButton>
           </Specimen>
         </Panel>
 
@@ -205,8 +314,14 @@ export default function UiGallery() {
 
         <Panel title="Field" meta="44px · ink underline">
           <div className="grid min-w-0 gap-6 sm:grid-cols-[minmax(0,1fr)_200px]">
-            <label className="ui-field"><span className="ui-label">Goal</span><input className="ui-field__input" type="text" placeholder="e.g. Finish NeetCode 150" /></label>
-            <label className="ui-field"><span className="ui-label">Start</span><input className="ui-field__input" type="text" defaultValue="Nov 25" /></label>
+            <label className="ui-field">
+              <span className="ui-label">Goal</span>
+              <input className="ui-field__input" type="text" placeholder="e.g. Finish NeetCode 150" />
+            </label>
+            <label className="ui-field">
+              <span className="ui-label">Start</span>
+              <input className="ui-field__input" type="text" defaultValue="Nov 25" />
+            </label>
           </div>
         </Panel>
 
@@ -223,7 +338,9 @@ export default function UiGallery() {
 
         <Panel title="Now line · today" meta="accent">
           <div className="relative h-36 border-l border-ink-14">
-            {[0, 1, 2, 3].map(row => <div key={row} className="absolute inset-x-0 border-t border-ink-07" style={{ top: `${row * 33}%` }} />)}
+            {[0, 1, 2, 3].map(row => (
+              <div key={row} className="absolute inset-x-0 border-t border-ink-07" style={{ top: `${row * 33}%` }} />
+            ))}
             <NowLine time={17 * 60 + 20} className="absolute inset-x-0" style={{ top: '58%' }} />
             <TodayMarker className="absolute top-0 bottom-0" style={{ left: '70%' }} />
           </div>

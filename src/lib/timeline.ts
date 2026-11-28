@@ -31,7 +31,7 @@ export function goalWeekdays(goal: Goal): number[] {
   }
   return days;
 }
-const isoWeekday = (day: number) => ((day + 3) % 7 + 7) % 7 + 1;
+const isoWeekday = (day: number) => ((((day + 3) % 7) + 7) % 7) + 1;
 function selectedDayCount(selected: number[], start: number, end: number): number {
   const length = Math.max(0, end - start);
   const fullWeeks = Math.floor(length / 7);
@@ -42,12 +42,19 @@ function selectedDayCount(selected: number[], start: number, end: number): numbe
   return count;
 }
 export function shiftGoal(goal: Goal, days: number, mode: 'move' | 'start' | 'end'): Goal {
-  const start = dayNumber(goal.startDate), end = dayNumber(goal.endDate);
-  const lower = dayNumber('1900-01-01'), upper = dayNumber('2200-12-31');
+  const start = dayNumber(goal.startDate),
+    end = dayNumber(goal.endDate);
+  const lower = dayNumber('1900-01-01'),
+    upper = dayNumber('2200-12-31');
   const delta = Math.max(lower - start, Math.min(upper - end, days));
-  return { ...goal,
-    startDate: dayString(mode === 'move' ? start + delta : mode === 'start' ? Math.max(lower, Math.min(end, start + days)) : start),
-    endDate: dayString(mode === 'move' ? end + delta : mode === 'end' ? Math.min(upper, Math.max(start, end + days)) : end),
+  return {
+    ...goal,
+    startDate: dayString(
+      mode === 'move' ? start + delta : mode === 'start' ? Math.max(lower, Math.min(end, start + days)) : start,
+    ),
+    endDate: dayString(
+      mode === 'move' ? end + delta : mode === 'end' ? Math.min(upper, Math.max(start, end + days)) : end,
+    ),
   };
 }
 export function monthOffset(date: string, months: number): string {
@@ -62,14 +69,24 @@ export function monthOffset(date: string, months: number): string {
 
 /** Inclusive date ranges; split only at goal boundaries, even for multi-year plans. */
 export function workloadFor(goals: Goal[], draft: Goal) {
-  const start = dayNumber(draft.startDate), end = dayNumber(draft.endDate) + 1;
+  const start = dayNumber(draft.startDate),
+    end = dayNumber(draft.endDate) + 1;
   const others = goals.filter(g => g.id !== draft.id && dayNumber(g.startDate) < end && dayNumber(g.endDate) >= start);
   const all = [...others, draft];
-  const policies = all.map(goal => ({ goal, start: dayNumber(goal.startDate), end: dayNumber(goal.endDate) + 1, selected: goalWeekdays(goal) }));
-  const boundaries = [...new Set([start, end, ...policies.flatMap(policy => [Math.max(start, policy.start), Math.min(end, policy.end)])])].sort((a, b) => a - b);
-  const segments: { start: number; end: number; weekdays: number[]; count: number; hours: number; unknown: number }[] = [];
+  const policies = all.map(goal => ({
+    goal,
+    start: dayNumber(goal.startDate),
+    end: dayNumber(goal.endDate) + 1,
+    selected: goalWeekdays(goal),
+  }));
+  const boundaries = [
+    ...new Set([start, end, ...policies.flatMap(policy => [Math.max(start, policy.start), Math.min(end, policy.end)])]),
+  ].sort((a, b) => a - b);
+  const segments: { start: number; end: number; weekdays: number[]; count: number; hours: number; unknown: number }[] =
+    [];
   for (let index = 0; index < boundaries.length - 1; index++) {
-    const from = boundaries[index], to = boundaries[index + 1];
+    const from = boundaries[index],
+      to = boundaries[index + 1];
     const active = policies.filter(policy => policy.start <= from && policy.end >= to);
     const patterns = new Map<string, { weekdays: number[]; count: number; hours: number; unknown: number }>();
     for (const weekday of allWeekdays) {
@@ -84,19 +101,33 @@ export function workloadFor(goals: Goal[], draft: Goal) {
     }
     for (const pattern of patterns.values()) {
       const previous = segments.at(-1);
-      if (previous && previous.end === from && previous.count === pattern.count && previous.hours === pattern.hours
-        && previous.unknown === pattern.unknown && previous.weekdays.join() === pattern.weekdays.join()) previous.end = to;
+      if (
+        previous &&
+        previous.end === from &&
+        previous.count === pattern.count &&
+        previous.hours === pattern.hours &&
+        previous.unknown === pattern.unknown &&
+        previous.weekdays.join() === pattern.weekdays.join()
+      )
+        previous.end = to;
       else segments.push({ start: from, end: to, ...pattern });
     }
   }
-  return { others, segments, peakHours: Math.max(0, ...segments.map(s => s.hours)), peakCount: Math.max(0, ...segments.map(s => s.count)) };
+  return {
+    others,
+    segments,
+    peakHours: Math.max(0, ...segments.map(s => s.hours)),
+    peakCount: Math.max(0, ...segments.map(s => s.count)),
+  };
 }
 
 /** Average over every visible calendar day, including days with no goals. End is exclusive. */
 export function timelineHours(goals: Goal[], start: number, end: number) {
-  let total = 0, unknown = 0;
+  let total = 0,
+    unknown = 0;
   for (const goal of goals) {
-    const from = Math.max(start, dayNumber(goal.startDate)), to = Math.min(end, dayNumber(goal.endDate) + 1);
+    const from = Math.max(start, dayNumber(goal.startDate)),
+      to = Math.min(end, dayNumber(goal.endDate) + 1);
     const selected = goalWeekdays(goal);
     const applicable = selectedDayCount(selected, from, to);
     if (!applicable) continue;
@@ -147,9 +178,13 @@ export function timelineCounts(goals: Goal[], today: string) {
  */
 export function fitRange(goals: Goal[], fallback: string, minimum = 6): { anchor: string; months: number } {
   if (!goals.length) return { anchor: fallback.slice(0, 7) + '-01', months: minimum };
-  const first = goals.reduce((min, goal) => goal.startDate < min ? goal.startDate : min, goals[0].startDate);
-  const last = goals.reduce((max, goal) => goal.endDate > max ? goal.endDate : max, goals[0].endDate);
-  const months = (Number(last.slice(0, 4)) - Number(first.slice(0, 4))) * 12 + Number(last.slice(5, 7)) - Number(first.slice(5, 7)) + 1;
+  const first = goals.reduce((min, goal) => (goal.startDate < min ? goal.startDate : min), goals[0].startDate);
+  const last = goals.reduce((max, goal) => (goal.endDate > max ? goal.endDate : max), goals[0].endDate);
+  const months =
+    (Number(last.slice(0, 4)) - Number(first.slice(0, 4))) * 12 +
+    Number(last.slice(5, 7)) -
+    Number(first.slice(5, 7)) +
+    1;
   return { anchor: first.slice(0, 7) + '-01', months: Math.max(minimum, months) };
 }
 

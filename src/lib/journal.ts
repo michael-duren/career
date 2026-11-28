@@ -7,7 +7,8 @@ const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const DAY_MS = 86400000;
 // "Nov 23", "November 23", "Sept. 4": real month names only, so "Marketing 2 pager" is not March 2.
-const MONTH_DAY = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:uary|ruary|ch|il|ust|t|tember|ober|ember|(?<=jun)e|(?<=jul)y)?\.?\s+(\d{1,2})\b/i;
+const MONTH_DAY =
+  /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:uary|ruary|ch|il|ust|t|tember|ober|ember|(?<=jun)e|(?<=jul)y)?\.?\s+(\d{1,2})\b/i;
 
 /** The ISO dates in a week's "2026-11-23 to 2026-11-29" range, or null when it doesn't parse. */
 export function weekBounds(dates: string): { start: string; end: string } | null {
@@ -25,7 +26,8 @@ function validDate(iso: string): boolean {
 export function weekRange(dates: string): string {
   const bounds = weekBounds(dates);
   if (!bounds || !validDate(bounds.start) || !validDate(bounds.end)) return dates;
-  const start = formatDate(bounds.start), end = formatDate(bounds.end);
+  const start = formatDate(bounds.start),
+    end = formatDate(bounds.end);
   if (start === end) return start;
   return start.slice(0, 3) === end.slice(0, 3) ? `${start} – ${end.slice(4)}` : `${start} – ${end}`;
 }
@@ -36,7 +38,11 @@ function addDays(iso: string, days: number): string {
 
 export type JournalSectionKind = 'what' | 'blockers' | 'notes' | 'other';
 /** One day under What I did (label "Monday · Nov 23"), or the single unlabeled group of other sections. */
-export interface JournalGroup { label: string; date?: string; items: string[] }
+export interface JournalGroup {
+  label: string;
+  date?: string;
+  items: string[];
+}
 export interface JournalSection {
   kind: JournalSectionKind;
   title: string;
@@ -75,8 +81,12 @@ function dayGroup(heading: string, weekStart: string | null): JournalGroup {
     const month = named ? MONTHS.indexOf(named[1].toLowerCase()) : -1;
     if (named && month >= 0) {
       const year = Number(weekStart.slice(0, 4));
-      const candidates = [year - 1, year, year + 1].map(y => `${y}-${String(month + 1).padStart(2, '0')}-${String(Number(named[2])).padStart(2, '0')}`).filter(validDate);
-      const nearest = candidates.sort((a, b) => Math.abs(Date.parse(a) - Date.parse(date!)) - Math.abs(Date.parse(b) - Date.parse(date!)))[0];
+      const candidates = [year - 1, year, year + 1]
+        .map(y => `${y}-${String(month + 1).padStart(2, '0')}-${String(Number(named[2])).padStart(2, '0')}`)
+        .filter(validDate);
+      const nearest = candidates.sort(
+        (a, b) => Math.abs(Date.parse(a) - Date.parse(date!)) - Math.abs(Date.parse(b) - Date.parse(date!)),
+      )[0];
       if (nearest) date = nearest;
     }
   }
@@ -110,15 +120,32 @@ export function parseWeekBody(body: string, weekStart: string | null): JournalSe
   };
   for (const raw of body.replace(/\r\n?/g, '\n').split('\n')) {
     const heading = !fence && /^##\s+(.*)$/.exec(raw);
-    if (heading && !raw.startsWith('###')) { start(sectionKind(heading[1]), heading[1].trim()); continue; }
+    if (heading && !raw.startsWith('###')) {
+      start(sectionKind(heading[1]), heading[1].trim());
+      continue;
+    }
     const section: JournalSection = current ?? start('other', '');
     section.markdown += `${raw}\n`;
-    if (/^\s*(```|~~~)/.test(raw)) { fence = !fence; section.rich = true; continue; }
+    if (/^\s*(```|~~~)/.test(raw)) {
+      fence = !fence;
+      section.rich = true;
+      continue;
+    }
     if (fence) continue;
     // Tables, quotes, deep headings, nested or numbered lists and task boxes need real Markdown.
-    if (/^\s*(\||>)/.test(raw) || /^#{4,}\s/.test(raw) || /^\s+([-*+]|\d+[.)])\s/.test(raw) || /^\s*\d+[.)]\s/.test(raw) || /^\s*[-*+]\s+\[[ xX]\]/.test(raw)) section.rich = true;
+    if (
+      /^\s*(\||>)/.test(raw) ||
+      /^#{4,}\s/.test(raw) ||
+      /^\s+([-*+]|\d+[.)])\s/.test(raw) ||
+      /^\s*\d+[.)]\s/.test(raw) ||
+      /^\s*[-*+]\s+\[[ xX]\]/.test(raw)
+    )
+      section.rich = true;
     const day = /^###\s+(.*)$/.exec(raw);
-    if (day) { section.groups.push(section.kind === 'what' ? dayGroup(day[1], weekStart) : { label: day[1].trim(), items: [] }); continue; }
+    if (day) {
+      section.groups.push(section.kind === 'what' ? dayGroup(day[1], weekStart) : { label: day[1].trim(), items: [] });
+      continue;
+    }
     if (!raw.trim()) continue;
     if (!section.groups.length) section.groups.push({ label: '', items: [] });
     addLine(section.groups[section.groups.length - 1], raw);
@@ -131,9 +158,13 @@ export function parseWeekBody(body: string, weekStart: string | null): JournalSe
   const merged = STANDARD.map(({ kind, title }) => {
     const parts = sections.filter(section => section.kind === kind);
     return {
-      kind, title,
+      kind,
+      title,
       groups: parts.flatMap(part => part.groups),
-      markdown: parts.map(part => part.markdown).filter(Boolean).join('\n\n'),
+      markdown: parts
+        .map(part => part.markdown)
+        .filter(Boolean)
+        .join('\n\n'),
       rich: parts.some(part => part.rich),
     };
   });
@@ -155,7 +186,10 @@ export function latestEntryDate(weeks: Pick<WeekEntry, 'dates' | 'body'>[]): str
   for (const week of weeks) {
     const start = weekBounds(week.dates)?.start ?? null;
     const sections = parseWeekBody(week.body ?? '', start);
-    const dated = sections.flatMap(section => section.groups).filter(group => group.date && group.items.length).map(group => group.date!);
+    const dated = sections
+      .flatMap(section => section.groups)
+      .filter(group => group.date && group.items.length)
+      .map(group => group.date!);
     const written = sections.some(section => !sectionEmpty(section));
     const candidate = dated.sort().at(-1) ?? (written && start && validDate(start) ? start : null);
     if (candidate && (!latest || candidate > latest)) latest = candidate;
@@ -178,15 +212,20 @@ function tokens(query: string): string[] {
 export function weekMatches(week: Pick<WeekEntry, 'week' | 'dates' | 'tags' | 'body'>, query: string): boolean {
   const words = tokens(query);
   if (!words.length) return true;
-  const hay = `w${week.week} week ${week.week} ${week.dates} ${weekRange(week.dates)} ${week.tags.join(' ')} ${week.body ?? ''}`.toLowerCase();
+  const hay =
+    `w${week.week} week ${week.week} ${week.dates} ${weekRange(week.dates)} ${week.tags.join(' ')} ${week.body ?? ''}`.toLowerCase();
   return words.every(word => hay.includes(word));
 }
 
 /** Every search word appears in the entry's title, summary, date or tags (list results carry no body). */
-export function personalMatches(entry: { title: string; description: string; date: string; tags: string[] }, query: string): boolean {
+export function personalMatches(
+  entry: { title: string; description: string; date: string; tags: string[] },
+  query: string,
+): boolean {
   const words = tokens(query);
   if (!words.length) return true;
-  const hay = `${entry.title} ${entry.description} ${entry.date} ${entry.date && validDate(entry.date) ? formatDate(entry.date) : ''} ${entry.tags.join(' ')}`.toLowerCase();
+  const hay =
+    `${entry.title} ${entry.description} ${entry.date} ${entry.date && validDate(entry.date) ? formatDate(entry.date) : ''} ${entry.tags.join(' ')}`.toLowerCase();
   return words.every(word => hay.includes(word));
 }
 

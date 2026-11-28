@@ -19,26 +19,58 @@ export const RECENT_KEY = 'career-recent-searches';
 export const RECENT_LIMIT = 5;
 
 /** Group heading per module id; '' holds documents, which belong to no module. */
-export const GROUP_LABELS = { timeline: 'Goals', schedule: 'Schedule', leetgrinder: 'Problems', companies: 'Companies', people: 'People', bookshelf: 'Books', journal: 'Journal', notes: 'Notes', audio: 'Audio thoughts', '': 'Documents' };
+export const GROUP_LABELS = {
+  timeline: 'Goals',
+  schedule: 'Schedule',
+  leetgrinder: 'Problems',
+  companies: 'Companies',
+  people: 'People',
+  bookshelf: 'Books',
+  journal: 'Journal',
+  notes: 'Notes',
+  audio: 'Audio thoughts',
+  '': 'Documents',
+};
 /** Registry order of the modules search covers (src/lib/modules.ts; tests/site-search.test.ts checks it), for modules the saved order misses. */
-export const REGISTRY_ORDER = ['timeline', 'schedule', 'leetgrinder', 'companies', 'people', 'bookshelf', 'journal', 'notes', 'audio'];
+export const REGISTRY_ORDER = [
+  'timeline',
+  'schedule',
+  'leetgrinder',
+  'companies',
+  'people',
+  'bookshelf',
+  'journal',
+  'notes',
+  'audio',
+];
 
 /** Where a result opens. */
 export function resultHref(item) {
   const id = encodeURIComponent(item.id);
   const path = item.id.split('/').map(encodeURIComponent).join('/');
   switch (item.kind) {
-    case 'goal': return `/timeline?goal=${id}`;
-    case 'session': return '/weekly-scheduler';
-    case 'problem': return `/leetgrinder/problem/${id}`;
-    case 'run': return `/audio-thoughts?id=${id}`;
-    case 'note': return `/notes/${path}`;
-    case 'document': return `/documents/${path}`;
-    case 'company': return `/companies/${path}`;
-    case 'connection': return `/connections?id=${id}`;
-    case 'book': return `/books?id=${id}`;
-    case 'personal': return `/journal?tab=personal&id=${id}`;
-    default: return `/journal?id=${id}`;
+    case 'goal':
+      return `/timeline?goal=${id}`;
+    case 'session':
+      return '/weekly-scheduler';
+    case 'problem':
+      return `/leetgrinder/problem/${id}`;
+    case 'run':
+      return `/audio-thoughts?id=${id}`;
+    case 'note':
+      return `/notes/${path}`;
+    case 'document':
+      return `/documents/${path}`;
+    case 'company':
+      return `/companies/${path}`;
+    case 'connection':
+      return `/connections?id=${id}`;
+    case 'book':
+      return `/books?id=${id}`;
+    case 'personal':
+      return `/journal?tab=personal&id=${id}`;
+    default:
+      return `/journal?id=${id}`;
   }
 }
 
@@ -67,7 +99,13 @@ function typeIcon(d) {
 
 /** The excerpt as one plain line: Markdown marks, list bullets, checkboxes and line breaks go. */
 function plain(text) {
-  return (text ?? '').replace(/\[[ xX]\]/g, ' ').replace(/[#*`>_]+/g, ' ').replace(/(^|[\s…])[-+](?=\s)/g, '$1 ').replace(/\s+/g, ' ').trim().replace(/^… /, '…');
+  return (text ?? '')
+    .replace(/\[[ xX]\]/g, ' ')
+    .replace(/[#*`>_]+/g, ' ')
+    .replace(/(^|[\s…])[-+](?=\s)/g, '$1 ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^… /, '…');
 }
 
 /**
@@ -96,7 +134,13 @@ export function groupResults(results, totals = {}, moduleOrder = []) {
   const rank = id => (id === '' ? order.length + 1 : order.includes(id) ? order.indexOf(id) : order.length);
   return [...groups.values()]
     .sort((a, b) => rank(a.id) - rank(b.id))
-    .map(({ kinds, ...group }) => ({ ...group, total: Math.max(group.results.length, [...kinds].reduce((sum, kind) => sum + (totals[kind] ?? 0), 0)) }));
+    .map(({ kinds, ...group }) => ({
+      ...group,
+      total: Math.max(
+        group.results.length,
+        [...kinds].reduce((sum, kind) => sum + (totals[kind] ?? 0), 0),
+      ),
+    }));
 }
 
 /** recent with query first, without repeats (ignoring case), at most RECENT_LIMIT. */
@@ -109,14 +153,20 @@ export function addRecent(recent, query) {
 function readRecent() {
   try {
     const saved = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
-    return Array.isArray(saved) ? saved.filter(item => typeof item === 'string' && item.trim()).slice(0, RECENT_LIMIT) : [];
+    return Array.isArray(saved)
+      ? saved.filter(item => typeof item === 'string' && item.trim()).slice(0, RECENT_LIMIT)
+      : [];
   } catch {
     return []; // Unreadable or blocked storage: no recent searches.
   }
 }
 
 function saveRecent(query) {
-  try { localStorage.setItem(RECENT_KEY, JSON.stringify(addRecent(readRecent(), query))); } catch { /* blocked: not remembered */ }
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(addRecent(readRecent(), query)));
+  } catch {
+    /* blocked: not remembered */
+  }
 }
 
 /** The user's module order from the shell's settings cache. */
@@ -130,7 +180,9 @@ function savedModuleOrder() {
 }
 
 function isEditable(target) {
-  return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+  return (
+    target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+  );
 }
 
 function initSearch(root) {
@@ -151,27 +203,52 @@ function initSearch(root) {
 
   function close() {
     if (fullScreen()) return;
-    panel.hidden = true; input.setAttribute('aria-expanded', 'false'); request?.abort(); clearTimeout(timer); ++version;
+    panel.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    request?.abort();
+    clearTimeout(timer);
+    ++version;
   }
-  function open() { panel.hidden = false; input.setAttribute('aria-expanded', 'true'); }
-  clear.addEventListener('click', () => { clearTimeout(timer); input.value = ''; clear.hidden = true; input.focus(); void render(); });
+  function open() {
+    panel.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+  }
+  clear.addEventListener('click', () => {
+    clearTimeout(timer);
+    input.value = '';
+    clear.hidden = true;
+    input.focus();
+    void render();
+  });
   // "/" (outside inputs, selects and editable content) and Cmd/Ctrl+K jump to the search field.
   document.addEventListener('keydown', e => {
     if (e.defaultPrevented || e.isComposing) return;
     const slash = e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable(e.target);
-    if (slash || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) { e.preventDefault(); input.focus(); input.select(); if (panel.hidden) void render(); }
+    if (slash || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
+      e.preventDefault();
+      input.focus();
+      input.select();
+      if (panel.hidden) void render();
+    }
   });
 
   function showRecent(show) {
     const recent = show ? readRecent() : [];
-    recentList.replaceChildren(...recent.map(term => {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'search-recent-chip';
-      chip.textContent = term;
-      chip.addEventListener('click', () => { clearTimeout(timer); input.value = term; input.focus(); void render(); });
-      return chip;
-    }));
+    recentList.replaceChildren(
+      ...recent.map(term => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'search-recent-chip';
+        chip.textContent = term;
+        chip.addEventListener('click', () => {
+          clearTimeout(timer);
+          input.value = term;
+          input.focus();
+          void render();
+        });
+        return chip;
+      }),
+    );
     recentBox.hidden = recent.length === 0;
   }
 
@@ -198,7 +275,9 @@ function initSearch(root) {
     }
     // Any click that opens the result (plain, middle or with a modifier) remembers the query.
     link.addEventListener('click', () => saveRecent(query));
-    link.addEventListener('auxclick', e => { if (e.button === 1) saveRecent(query); });
+    link.addEventListener('auxclick', e => {
+      if (e.button === 1) saveRecent(query);
+    });
     return link;
   }
 
@@ -212,15 +291,18 @@ function initSearch(root) {
     name.textContent = item.label;
     const count = document.createElement('span');
     count.className = 'search-group-count';
-    count.textContent = item.total > item.results.length ? `${item.results.length} of ${item.total}` : String(item.total);
+    count.textContent =
+      item.total > item.results.length ? `${item.results.length} of ${item.total}` : String(item.total);
     head.append(name, count);
     const list = document.createElement('ul');
     list.setAttribute('aria-labelledby', name.id);
-    list.append(...item.results.map(result => {
-      const li = document.createElement('li');
-      li.append(resultLink(result, query));
-      return li;
-    }));
+    list.append(
+      ...item.results.map(result => {
+        const li = document.createElement('li');
+        li.append(resultLink(result, query));
+        return li;
+      }),
+    );
     section.append(head, list);
     return section;
   }
@@ -233,49 +315,93 @@ function initSearch(root) {
     results.replaceChildren();
     open();
     showRecent(!query);
-    if (!query) { status.textContent = EMPTY; return; }
-    if (query.length < 2) { status.textContent = 'Keep typing…'; return; }
+    if (!query) {
+      status.textContent = EMPTY;
+      return;
+    }
+    if (query.length < 2) {
+      status.textContent = 'Keep typing…';
+      return;
+    }
     status.textContent = 'Searching…';
     request = new AbortController();
     let data;
     try {
-      const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { cache: 'no-store', signal: request.signal });
-      if (response.status === 401) { if (current === version) status.textContent = 'Sign in again to search.'; return; }
+      const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`, {
+        cache: 'no-store',
+        signal: request.signal,
+      });
+      if (response.status === 401) {
+        if (current === version) status.textContent = 'Sign in again to search.';
+        return;
+      }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       data = await response.json();
     } catch (error) {
       if (current !== version || request?.signal.aborted) return;
       console.warn('Search failed.', error);
-      status.textContent = navigator.onLine === false ? 'You are offline. Search needs a connection.' : 'Search could not load. Type again to retry.';
+      status.textContent =
+        navigator.onLine === false
+          ? 'You are offline. Search needs a connection.'
+          : 'Search could not load. Type again to retry.';
       return;
     }
     if (current !== version || query !== input.value.trim() || panel.hidden) return;
     const groups = groupResults(data.results ?? [], data.totals ?? {}, savedModuleOrder());
     const total = groups.reduce((sum, item) => sum + item.total, 0);
-    status.textContent = total ? `${total} ${total === 1 ? 'result' : 'results'} for “${query}”` : `No results for “${query}”. Try a different word.`;
+    status.textContent = total
+      ? `${total} ${total === 1 ? 'result' : 'results'} for “${query}”`
+      : `No results for “${query}”. Try a different word.`;
     results.replaceChildren(...groups.map((item, i) => group(item, i, query)));
   }
   input.addEventListener('input', () => {
-    clearTimeout(timer); request?.abort(); ++version;
-    clear.hidden = !input.value; results.replaceChildren(); open();
+    clearTimeout(timer);
+    request?.abort();
+    ++version;
+    clear.hidden = !input.value;
+    results.replaceChildren();
+    open();
     const query = input.value.trim();
     showRecent(!query);
     status.textContent = !query ? EMPTY : query.length < 2 ? 'Keep typing…' : 'Searching…';
     timer = setTimeout(render, 180);
   });
-  input.addEventListener('focus', () => { if (panel.hidden) void render(); });
-  input.addEventListener('click', () => { if (panel.hidden) void render(); });
-  root.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); input.focus(); close(); return; }
+  input.addEventListener('focus', () => {
+    if (panel.hidden) void render();
+  });
+  input.addEventListener('click', () => {
+    if (panel.hidden) void render();
+  });
+  root.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      input.focus();
+      close();
+      return;
+    }
     // Arrow keys move through the results, or the recent-search chips while the field is empty.
     const items = [...panel.querySelectorAll('.search-result, .search-recent-chip')];
     const index = items.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown') { e.preventDefault(); items[Math.min(index + 1, items.length - 1)]?.focus(); }
-    if (e.key === 'ArrowUp') { e.preventDefault(); if (index <= 0) input.focus(); else items[index - 1].focus(); }
-    if (e.key === 'Enter' && document.activeElement === input) { e.preventDefault(); results.querySelector('a')?.click(); }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[Math.min(index + 1, items.length - 1)]?.focus();
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (index <= 0) input.focus();
+      else items[index - 1].focus();
+    }
+    if (e.key === 'Enter' && document.activeElement === input) {
+      e.preventDefault();
+      results.querySelector('a')?.click();
+    }
   });
-  document.addEventListener('pointerdown', e => { if (!root.contains(e.target)) close(); });
-  root.addEventListener('focusout', e => { if (!root.contains(e.relatedTarget)) close(); });
+  document.addEventListener('pointerdown', e => {
+    if (!root.contains(e.target)) close();
+  });
+  root.addEventListener('focusout', e => {
+    if (!root.contains(e.relatedTarget)) close();
+  });
 }
 
 if (typeof document !== 'undefined') {

@@ -9,14 +9,15 @@ test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' }
 const username = process.env.AUTH_USERNAME || 'pwa-test';
 const password = process.env.TEST_AUTH_PASSWORD || 'local-dev-password';
 
-const tokenColor = (page: Page, token: string) => page.evaluate(name => {
-  const probe = document.createElement('span');
-  probe.style.color = `var(${name})`;
-  document.body.append(probe);
-  const color = getComputedStyle(probe).color;
-  probe.remove();
-  return color;
-}, token);
+const tokenColor = (page: Page, token: string) =>
+  page.evaluate(name => {
+    const probe = document.createElement('span');
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, token);
 
 test('a failed login shows the server error, Cancel clears it, and a good login redirects', async ({ page }) => {
   await page.goto('/login?redirect=/books');
@@ -44,7 +45,13 @@ test('a failed login shows the server error, Cancel clears it, and a good login 
 
   // A fresh database has not finished setup, which would send the login to /setup
   // (tests/e2e/setup.spec.ts covers that): answer the settings check as an existing install.
-  await page.route('**/api/settings', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ modules: {}, moduleOrder: [], theme: 'dark', setupCompletedAt: '2026-11-01T12:00:00Z' }) }));
+  await page.route('**/api/settings', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ modules: {}, moduleOrder: [], theme: 'dark', setupCompletedAt: '2026-11-01T12:00:00Z' }),
+    }),
+  );
   await user.fill(username);
   await pass.fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();

@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buttonClassName, cssUrl, goalPattern, MAX_TICKS, monogram, nextTabIndex, resolveUrl, tickMarks } from '../src/lib/ui.ts';
+import {
+  buttonClassName,
+  cssUrl,
+  goalPattern,
+  MAX_TICKS,
+  monogram,
+  nextTabIndex,
+  resolveUrl,
+  tickMarks,
+} from '../src/lib/ui.ts';
 
 test('goal patterns follow goal order and fall back to an outline', () => {
   assert.deepEqual([0, 1, 2, 3, 9].map(goalPattern), ['diagonal', 'crosshatch', 'dots', 'outline', 'outline']);
@@ -13,8 +22,14 @@ test('goal patterns follow goal order and fall back to an outline', () => {
 test('tick marks fill from the left and make every 5th tick major', () => {
   const ticks = tickMarks(11, 2);
   assert.equal(ticks.length, 11);
-  assert.deepEqual(ticks.map(t => t.on), [true, true, false, false, false, false, false, false, false, false, false]);
-  assert.deepEqual(ticks.flatMap((t, i) => (t.major ? [i] : [])), [0, 5, 10]);
+  assert.deepEqual(
+    ticks.map(t => t.on),
+    [true, true, false, false, false, false, false, false, false, false, false],
+  );
+  assert.deepEqual(
+    ticks.flatMap((t, i) => (t.major ? [i] : [])),
+    [0, 5, 10],
+  );
   assert.equal(tickMarks(5, 9).filter(t => t.on).length, 5);
   assert.equal(tickMarks(5, -3).filter(t => t.on).length, 0);
   assert.deepEqual(tickMarks(-2, 1), []);
@@ -59,12 +74,18 @@ test('cssUrl escapes for a CSS string', () => {
 test('button classes', () => {
   assert.equal(buttonClassName(), 'ui-btn');
   assert.equal(buttonClassName({ variant: 'primary' }), 'ui-btn ui-btn--primary');
-  assert.equal(buttonClassName({ variant: 'danger', size: 'sm', icon: true }), 'ui-btn ui-btn--danger ui-btn--sm ui-btn--icon');
+  assert.equal(
+    buttonClassName({ variant: 'danger', size: 'sm', icon: true }),
+    'ui-btn ui-btn--danger ui-btn--sm ui-btn--icon',
+  );
 });
 
 // The CSS layer is shared with Go pages, so it must stay on theme tokens: no raw colors.
 test('primitives.css only uses theme tokens', () => {
-  const css = readFileSync(new URL('../public/ui/primitives.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = readFileSync(new URL('../public/ui/primitives.css', import.meta.url), 'utf8').replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
+  );
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i);
   assert.doesNotMatch(css, /rgba?\(\s*\d/);
   assert.doesNotMatch(css, /@apply|@theme|@tailwind/);

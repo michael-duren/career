@@ -2,7 +2,10 @@
 import DocsLayout from '../../layouts/DocsLayout.astro';
 import { CompanyView } from '../../components/StaticDataViews';
 ---
+
 <DocsLayout page title="Company">
-  <a class="ui-label mb-6 inline-block hover:text-ink" href="/companies">← All companies</a>
+  <a class="ui-label mb-6 inline-block hover:text-ink" href="/companies">
+    ← All companies
+  </a>
   <CompanyView client:only="react" />
 </DocsLayout>

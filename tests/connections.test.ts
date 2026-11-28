@@ -1,27 +1,76 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CATCH_UP_GOAL_KEY, avatarStack, catchUpQueue, currentStep, isSnoozed, lastContactNote, lastContactTag, linkableGoals, linkedGoal, queueCandidates, queueLanes, snoozedPeople, withCatchUpLink, companySlug, connectionsByCompany, employerKey, employers, trackedNames, markCaughtUp, newCompanyEntry, normalizeCompany, nextDue, relativeDays, initials, matchesQuery, type Connection } from '../src/lib/connections.ts';
+import {
+  CATCH_UP_GOAL_KEY,
+  avatarStack,
+  catchUpQueue,
+  currentStep,
+  isSnoozed,
+  lastContactNote,
+  lastContactTag,
+  linkableGoals,
+  linkedGoal,
+  queueCandidates,
+  queueLanes,
+  snoozedPeople,
+  withCatchUpLink,
+  companySlug,
+  connectionsByCompany,
+  employerKey,
+  employers,
+  trackedNames,
+  markCaughtUp,
+  newCompanyEntry,
+  normalizeCompany,
+  nextDue,
+  relativeDays,
+  initials,
+  matchesQuery,
+  type Connection,
+} from '../src/lib/connections.ts';
 import type { Goal } from '../src/lib/timeline.ts';
 
-const base: Connection = { id: 'x', name: 'Ada Lovelace', role: 'SRE', companyName: 'Grafana Labs', email: '', queued: false, notes: '', tags: ['observability'] };
+const base: Connection = {
+  id: 'x',
+  name: 'Ada Lovelace',
+  role: 'SRE',
+  companyName: 'Grafana Labs',
+  email: '',
+  queued: false,
+  notes: '',
+  tags: ['observability'],
+};
 const today = '2026-09-25';
 
 test('cadence falls back to connection date and treats never-contacted people as due', () => {
   assert.equal(nextDue(base, today), undefined);
   assert.equal(nextDue({ ...base, cadenceDays: 30, connectedOn: '2026-09-01' }, today), '2026-10-01');
-  assert.equal(nextDue({ ...base, cadenceDays: 30, connectedOn: '2026-01-01', lastContactedOn: '2026-09-10' }, today), '2026-10-10');
+  assert.equal(
+    nextDue({ ...base, cadenceDays: 30, connectedOn: '2026-01-01', lastContactedOn: '2026-09-10' }, today),
+    '2026-10-10',
+  );
   assert.equal(nextDue({ ...base, cadenceDays: 30 }, today), today);
 });
 
 test('queue holds manual and overdue people, most overdue first', () => {
-  const queue = catchUpQueue([
-    { ...base, id: 'not-due', name: 'Not due', cadenceDays: 90, lastContactedOn: '2026-09-01' },
-    { ...base, id: 'manual', name: 'Manual', queued: true },
-    { ...base, id: 'late', name: 'Late', cadenceDays: 30, lastContactedOn: '2026-06-01' },
-    { ...base, id: 'slightly', name: 'Slightly', cadenceDays: 14, lastContactedOn: '2026-09-10' },
-    { ...base, id: 'none', name: 'No cadence' },
-  ], today);
-  assert.deepEqual(queue.map(item => [item.connection.id, item.overdueDays, item.reason]), [['late', 86, 'cadence'], ['slightly', 1, 'cadence'], ['manual', 0, 'manual']]);
+  const queue = catchUpQueue(
+    [
+      { ...base, id: 'not-due', name: 'Not due', cadenceDays: 90, lastContactedOn: '2026-09-01' },
+      { ...base, id: 'manual', name: 'Manual', queued: true },
+      { ...base, id: 'late', name: 'Late', cadenceDays: 30, lastContactedOn: '2026-06-01' },
+      { ...base, id: 'slightly', name: 'Slightly', cadenceDays: 14, lastContactedOn: '2026-09-10' },
+      { ...base, id: 'none', name: 'No cadence' },
+    ],
+    today,
+  );
+  assert.deepEqual(
+    queue.map(item => [item.connection.id, item.overdueDays, item.reason]),
+    [
+      ['late', 86, 'cadence'],
+      ['slightly', 1, 'cadence'],
+      ['manual', 0, 'manual'],
+    ],
+  );
 });
 
 test('catching up removes a person from the queue', () => {
@@ -56,7 +105,10 @@ test('connections group by company, most recent touchpoint first, ignoring unlin
     { ...base, id: 'other', name: 'Other', companySlug: 'datadog' },
   ]);
   assert.deepEqual([...groups.keys()], ['grafana-labs', 'datadog']);
-  assert.deepEqual(groups.get('grafana-labs')?.map(c => c.id), ['recent', 'connected', 'old', 'never-a', 'never-b']);
+  assert.deepEqual(
+    groups.get('grafana-labs')?.map(c => c.id),
+    ['recent', 'connected', 'old', 'never-a', 'never-b'],
+  );
   assert.equal(connectionsByCompany([]).size, 0);
 });
 
@@ -96,13 +148,28 @@ test('employers group linked people by company and the rest by normalized name, 
     { ...base, id: 'g', companyName: '' },
   ];
   const titles = new Map([['grafana-labs', 'Grafana Labs']]);
-  assert.deepEqual(employers(people, titles).map(e => [e.name, e.count, e.slug]), [['Grafana Labs', 3, 'grafana-labs'], ['Maximus Inc', 2, undefined], ['Acme', 1, undefined]]);
+  assert.deepEqual(
+    employers(people, titles).map(e => [e.name, e.count, e.slug]),
+    [
+      ['Grafana Labs', 3, 'grafana-labs'],
+      ['Maximus Inc', 2, undefined],
+      ['Acme', 1, undefined],
+    ],
+  );
   const tracked = trackedNames(titles);
   assert.equal(employerKey(people[4], tracked), 'slug:grafana-labs');
   assert.equal(employerKey(people[1], tracked), 'name:maximus');
   assert.equal(employerKey(people[6], tracked), '');
   // Companies off: no titles, so everyone groups by LinkedIn name, links ignored.
-  assert.deepEqual(employers(people).map(e => [e.name, e.count, e.slug]), [['Grafana Labs', 2, undefined], ['Maximus Inc', 2, undefined], ['Acme', 1, undefined], ['Grafana', 1, undefined]]);
+  assert.deepEqual(
+    employers(people).map(e => [e.name, e.count, e.slug]),
+    [
+      ['Grafana Labs', 2, undefined],
+      ['Maximus Inc', 2, undefined],
+      ['Acme', 1, undefined],
+      ['Grafana', 1, undefined],
+    ],
+  );
 });
 
 test('new companies get a URL-safe slug and the outreach checklist', () => {
@@ -124,11 +191,21 @@ test('queue lanes hold staged people by name and leave snoozed ones out until th
     { ...base, id: 'w', name: 'Woken', stage: 'to_contact', snoozedUntil: today },
     { ...base, id: 'n', name: 'Not queued' },
   ];
-  assert.deepEqual(queueLanes(people, today).map(lane => [lane.stage, lane.people.map(c => c.id)]),
-    [['to_contact', ['w']], ['messaged', ['a', 'b']], ['follow_up', []], ['referral_ask', []]]);
+  assert.deepEqual(
+    queueLanes(people, today).map(lane => [lane.stage, lane.people.map(c => c.id)]),
+    [
+      ['to_contact', ['w']],
+      ['messaged', ['a', 'b']],
+      ['follow_up', []],
+      ['referral_ask', []],
+    ],
+  );
   assert.equal(isSnoozed(people[2], today), true);
   assert.equal(isSnoozed(people[3], today), false);
-  assert.deepEqual(snoozedPeople(people, today).map(c => c.id), ['s']);
+  assert.deepEqual(
+    snoozedPeople(people, today).map(c => c.id),
+    ['s'],
+  );
 });
 
 test('queue candidates are linked people without a stage, most recently in touch first', () => {
@@ -138,7 +215,10 @@ test('queue candidates are linked people without a stage, most recently in touch
     { ...base, id: 'staged', name: 'Staged', companySlug: 'x', stage: 'to_contact' },
     { ...base, id: 'unlinked', name: 'Unlinked' },
   ];
-  assert.deepEqual(queueCandidates(people).map(c => c.id), ['new', 'old']);
+  assert.deepEqual(
+    queueCandidates(people).map(c => c.id),
+    ['new', 'old'],
+  );
 });
 
 test('last contact wording on cards and in the panel', () => {
@@ -152,16 +232,48 @@ test('last contact wording on cards and in the panel', () => {
 
 test('the linked goal comes from goal metadata, preferring an active goal', () => {
   const goal = (id: string, status: Goal['status'], linked: boolean, steps: Goal['steps'] = []): Goal => ({
-    id, status, title: id, dependsOn: [], startDate: '2026-01-01', endDate: '2026-12-31', color: '#000000', createdAt: '', updatedAt: '', notes: [],
-    metadata: linked ? { [CATCH_UP_GOAL_KEY]: 'linked' } : {}, steps,
+    id,
+    status,
+    title: id,
+    dependsOn: [],
+    startDate: '2026-01-01',
+    endDate: '2026-12-31',
+    color: '#000000',
+    createdAt: '',
+    updatedAt: '',
+    notes: [],
+    metadata: linked ? { [CATCH_UP_GOAL_KEY]: 'linked' } : {},
+    steps,
   });
   assert.equal(linkedGoal([goal('a', 'planned', true), goal('b', 'active', true)])?.id, 'b');
   assert.equal(linkedGoal([goal('a', 'dropped', true), goal('b', 'active', false)]), undefined);
-  assert.deepEqual(linkableGoals([goal('d', 'done', false), goal('p', 'planned', false), goal('x', 'dropped', false)]).map(g => g.id), ['p']);
+  assert.deepEqual(
+    linkableGoals([goal('d', 'done', false), goal('p', 'planned', false), goal('x', 'dropped', false)]).map(g => g.id),
+    ['p'],
+  );
   assert.deepEqual(withCatchUpLink(goal('a', 'active', false), true).metadata, { [CATCH_UP_GOAL_KEY]: 'linked' });
-  assert.deepEqual(withCatchUpLink({ ...goal('a', 'active', true), metadata: { [CATCH_UP_GOAL_KEY]: 'linked', purpose: 'career' } }, false).metadata, { purpose: 'career' });
-  const steps = [{ id: '1', title: 'one', done: true }, { id: '2', title: 'two', done: false }];
+  assert.deepEqual(
+    withCatchUpLink(
+      { ...goal('a', 'active', true), metadata: { [CATCH_UP_GOAL_KEY]: 'linked', purpose: 'career' } },
+      false,
+    ).metadata,
+    { purpose: 'career' },
+  );
+  const steps = [
+    { id: '1', title: 'one', done: true },
+    { id: '2', title: 'two', done: false },
+  ];
   assert.equal(currentStep(goal('a', 'active', true)), 0);
   assert.equal(currentStep(goal('a', 'active', true, steps)), 2);
-  assert.equal(currentStep(goal('a', 'active', true, steps.map(s => ({ ...s, done: true })))), 3);
+  assert.equal(
+    currentStep(
+      goal(
+        'a',
+        'active',
+        true,
+        steps.map(s => ({ ...s, done: true })),
+      ),
+    ),
+    3,
+  );
 });

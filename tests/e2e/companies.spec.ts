@@ -2,13 +2,40 @@ import { expect, test, type Page } from '@playwright/test';
 
 // The Companies page (docs/redesign/pages/companies.md) against mocked companies, plus the
 // edit and detail flows against the real API.
-const common = { category: 'Observability / Infra', type: 'company', url: 'https://example.com/careers', status: 'not_started', featured: false, priority: 'high', tags: [], body: '' };
+const common = {
+  category: 'Observability / Infra',
+  type: 'company',
+  url: 'https://example.com/careers',
+  status: 'not_started',
+  featured: false,
+  priority: 'high',
+  tags: [],
+  body: '',
+};
 const companies = [
-  { ...common, slug: 'keep-co', title: 'Keep Co', url: 'https://www.keep.example/jobs', featured: true, body: '## Why\n\nStrong tracing team.\n\n## Steps\n\n- [x] Research\n- [ ] Apply\n' },
-  { ...common, slug: 'drop-co', title: 'Drop Co', url: 'https://drop.example', priority: 'low', category: 'Databases', tags: ['remote'] },
+  {
+    ...common,
+    slug: 'keep-co',
+    title: 'Keep Co',
+    url: 'https://www.keep.example/jobs',
+    featured: true,
+    body: '## Why\n\nStrong tracing team.\n\n## Steps\n\n- [x] Research\n- [ ] Apply\n',
+  },
+  {
+    ...common,
+    slug: 'drop-co',
+    title: 'Drop Co',
+    url: 'https://drop.example',
+    priority: 'low',
+    category: 'Databases',
+    tags: ['remote'],
+  },
 ];
 // A 16×16 opaque black PNG standing in for GET /api/companies/logo (black pixels, alpha = logo).
-const LOGO_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFElEQVR4nGJiIBGMahjVMIw1AAYANyAAITTSrPQAAAAASUVORK5CYII=', 'base64');
+const LOGO_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFElEQVR4nGJiIBGMahjVMIw1AAYANyAAITTSrPQAAAAASUVORK5CYII=',
+  'base64',
+);
 
 async function mockCompanies(page: Page) {
   const deletes: unknown[] = [];
@@ -28,7 +55,9 @@ async function mockCompanies(page: Page) {
     }
     const id = new URL(request.url()).searchParams.get('id');
     const entry = companies.find(company => company.slug === id);
-    const body = entry ? { entry, revision: `rev-${entry.slug}` } : { entries: companies.map(company => ({ entry: company, revision: `rev-${company.slug}` })), nextOffset: null };
+    const body = entry
+      ? { entry, revision: `rev-${entry.slug}` }
+      : { entries: companies.map(company => ({ entry: company, revision: `rev-${company.slug}` })), nextOffset: null };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
   return { deletes, logos };
@@ -38,7 +67,10 @@ test('a company can be deleted from its card on the companies page', async ({ pa
   const { deletes } = await mockCompanies(page);
   await page.goto('/companies');
   const main = page.locator('main');
-  await expect(main.getByRole('link', { name: 'Edit Drop Co' })).toHaveAttribute('href', '/manage/companies?id=drop-co');
+  await expect(main.getByRole('link', { name: 'Edit Drop Co' })).toHaveAttribute(
+    'href',
+    '/manage/companies?id=drop-co',
+  );
 
   page.once('dialog', dialog => dialog.accept());
   await main.getByRole('button', { name: 'Delete Drop Co' }).click();
@@ -86,8 +118,18 @@ test('logos come from the company domain in ink, with a monogram when there is n
   const keep = main.getByRole('listitem').filter({ hasText: 'Keep Co' }).locator('.ui-logo');
   const drop = main.getByRole('listitem').filter({ hasText: 'Drop Co' }).locator('.ui-logo');
   await expect(keep).toHaveAttribute('data-logo-state', 'logo');
-  const mark = await keep.locator('.ui-logo__mark').evaluate(el => ({ color: getComputedStyle(el).backgroundColor, mask: getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage }));
-  const ink = await page.evaluate(() => { const probe = document.createElement('span'); probe.style.color = 'var(--ink)'; document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; });
+  const mark = await keep.locator('.ui-logo__mark').evaluate(el => ({
+    color: getComputedStyle(el).backgroundColor,
+    mask: getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage,
+  }));
+  const ink = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--ink)';
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
   expect(mark.color).toBe(ink);
   expect(mark.mask).toContain('/api/companies/logo?domain=keep.example');
   await expect(drop).toHaveAttribute('data-logo-state', 'failed');
@@ -103,7 +145,13 @@ test('search matches name, category, tags and why text, and combines with the pr
   const search = main.getByRole('searchbox', { name: 'Search companies' });
   const names = () => main.locator('#company-list > li').locator('a[href^="/companies/"]').allTextContents();
   await expect.poll(names).toEqual(['Keep Co', 'Drop Co']);
-  for (const [query, expected] of [['drop', ['Drop Co']], ['DATABASES', ['Drop Co']], ['remote', ['Drop Co']], ['tracing team', ['Keep Co']], ['co', ['Keep Co', 'Drop Co']]] as const) {
+  for (const [query, expected] of [
+    ['drop', ['Drop Co']],
+    ['DATABASES', ['Drop Co']],
+    ['remote', ['Drop Co']],
+    ['tracing team', ['Keep Co']],
+    ['co', ['Keep Co', 'Drop Co']],
+  ] as const) {
     await search.fill(query);
     await expect.poll(names, { message: query }).toEqual(expected);
   }
@@ -128,7 +176,10 @@ test('phones get rows with a + button and 44px edit and delete buttons', async (
   await expect(main.getByRole('link', { name: 'Add company' })).toHaveAttribute('href', '/manage/companies?new=1');
   await expect(main.getByRole('link', { name: '+ Add company' })).toBeHidden();
   await expect(main.getByRole('tab', { name: 'Med' })).toBeVisible();
-  for (const control of [main.getByRole('link', { name: 'Edit Keep Co' }), main.getByRole('button', { name: 'Delete Keep Co' })]) {
+  for (const control of [
+    main.getByRole('link', { name: 'Edit Keep Co' }),
+    main.getByRole('button', { name: 'Delete Keep Co' }),
+  ]) {
     const box = await control.boundingBox();
     expect(box?.height).toBe(44);
     expect(box?.width).toBe(44);
@@ -148,7 +199,10 @@ async function createCompany(page: Page, baseURL: string, name: string) {
   // Unique titles keep retries and reruns against a reused workspace from colliding.
   const title = `${name} ${slug}`;
   const entry = { ...common, slug, title, body: '## Why\n\nE2E fixture.\n' };
-  const response = await page.request.post('/api/entries/company', { headers: { Origin: baseURL }, data: { entry, revision: null } });
+  const response = await page.request.post('/api/entries/company', {
+    headers: { Origin: baseURL },
+    data: { entry, revision: null },
+  });
   expect(response.ok()).toBe(true);
   return { slug, title, revision: (await response.json()).revision as string };
 }

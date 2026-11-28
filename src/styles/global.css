@@ -70,74 +70,240 @@
 
 @layer components {
   /* Markdown (MarkdownPreview), drawn in the Architect tokens so it follows the theme. */
-  .prose { max-width: none; color: var(--ink); }
-  .prose > :first-child { margin-top: 0; }
-  .prose :is(h1, h2, h3, h4, h5, h6) { color: var(--ink); font-weight: 400; scroll-margin-top: 5rem; }
-  .prose h1 { @apply text-4xl mb-4 mt-8; font-weight: 200; }
-  .prose h2 { @apply text-3xl mb-4 mt-6; }
-  .prose h3 { @apply text-2xl mb-3 mt-4; }
-  .prose h4 { @apply text-xl mb-3 mt-4; }
-  .prose h5 { @apply text-lg mb-2 mt-3; }
-  .prose h6 { @apply text-base mb-2 mt-3; }
-  .prose p { @apply mb-4 leading-relaxed; }
-  .prose ul { @apply mb-4 ml-6 list-disc; }
-  .prose ol { @apply mb-4 ml-6 list-decimal; }
-  .prose li { @apply mb-2; }
-  .prose :is(ul ul, ol ol, ul ol, ol ul) { @apply mt-2 mb-2; }
-  .prose strong { color: var(--ink); font-weight: 400; }
-  .prose em { font-style: italic; }
-  .prose a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--ink-50); }
-  .prose a:hover { color: var(--ink-hover); }
-  .prose .anchor { text-decoration: none; }
-  .prose code { @apply px-1 py-0.5 text-sm; background: var(--ink-07); color: var(--ink); }
-  .prose pre { @apply p-4 mb-4 overflow-x-auto; border: 1px solid var(--ink-14); }
-  .prose pre code { padding: 0; background: transparent; }
-  .prose :is(blockquote, .lead) { color: var(--ink-60); }
-  .prose blockquote { @apply pl-4 my-4 italic; border-left: 4px solid var(--ink-30); }
-  .prose .lead { @apply text-xl mb-6; }
-  .prose table { @apply w-full mb-4 border-collapse; }
-  .prose th { @apply text-left p-2; font-weight: 400; border-bottom: 2px solid var(--ink); }
-  .prose td { @apply p-2; border-bottom: 1px solid var(--ink-14); }
-  .prose hr { @apply my-8; border-color: var(--ink-30); }
-  .prose img { @apply my-4; }
+  .prose {
+    max-width: none;
+    color: var(--ink);
+  }
+  .prose > :first-child {
+    margin-top: 0;
+  }
+  .prose :is(h1, h2, h3, h4, h5, h6) {
+    color: var(--ink);
+    font-weight: 400;
+    scroll-margin-top: 5rem;
+  }
+  .prose h1 {
+    @apply text-4xl mb-4 mt-8;
+    font-weight: 200;
+  }
+  .prose h2 {
+    @apply text-3xl mb-4 mt-6;
+  }
+  .prose h3 {
+    @apply text-2xl mb-3 mt-4;
+  }
+  .prose h4 {
+    @apply text-xl mb-3 mt-4;
+  }
+  .prose h5 {
+    @apply text-lg mb-2 mt-3;
+  }
+  .prose h6 {
+    @apply text-base mb-2 mt-3;
+  }
+  .prose p {
+    @apply mb-4 leading-relaxed;
+  }
+  .prose ul {
+    @apply mb-4 ml-6 list-disc;
+  }
+  .prose ol {
+    @apply mb-4 ml-6 list-decimal;
+  }
+  .prose li {
+    @apply mb-2;
+  }
+  .prose :is(ul ul, ol ol, ul ol, ol ul) {
+    @apply mt-2 mb-2;
+  }
+  .prose strong {
+    color: var(--ink);
+    font-weight: 400;
+  }
+  .prose em {
+    font-style: italic;
+  }
+  .prose a {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--ink-50);
+  }
+  .prose a:hover {
+    color: var(--ink-hover);
+  }
+  .prose .anchor {
+    text-decoration: none;
+  }
+  .prose code {
+    @apply px-1 py-0.5 text-sm;
+    background: var(--ink-07);
+    color: var(--ink);
+  }
+  .prose pre {
+    @apply p-4 mb-4 overflow-x-auto;
+    border: 1px solid var(--ink-14);
+  }
+  .prose pre code {
+    padding: 0;
+    background: transparent;
+  }
+  .prose :is(blockquote, .lead) {
+    color: var(--ink-60);
+  }
+  .prose blockquote {
+    @apply pl-4 my-4 italic;
+    border-left: 4px solid var(--ink-30);
+  }
+  .prose .lead {
+    @apply text-xl mb-6;
+  }
+  .prose table {
+    @apply w-full mb-4 border-collapse;
+  }
+  .prose th {
+    @apply text-left p-2;
+    font-weight: 400;
+    border-bottom: 2px solid var(--ink);
+  }
+  .prose td {
+    @apply p-2;
+    border-bottom: 1px solid var(--ink-14);
+  }
+  .prose hr {
+    @apply my-8;
+    border-color: var(--ink-30);
+  }
+  .prose img {
+    @apply my-4;
+  }
 }
 /* Shared phone ergonomics, including landscape notches and standalone mode. */
-body { min-height: 100dvh; }
-main, article, section, form, fieldset { min-width: 0; }
-.prose { overflow-wrap: anywhere; }
-.prose pre { max-width: 100%; overflow-wrap: normal; }
-.prose table { display: block; max-width: 100%; overflow-x: auto; }
-img { max-width: 100%; }
-button, a, summary { touch-action: manipulation; }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
-.app-content { padding-bottom: max(32px, env(safe-area-inset-bottom)); padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
-.skip-link { position: fixed; top: -100px; left: 16px; z-index: 100; padding: 12px; background: var(--paper); color: var(--ink); border: 1px solid var(--ink); }
-.skip-link:focus { top: max(12px, env(safe-area-inset-top)); }
+body {
+  min-height: 100dvh;
+}
+main,
+article,
+section,
+form,
+fieldset {
+  min-width: 0;
+}
+.prose {
+  overflow-wrap: anywhere;
+}
+.prose pre {
+  max-width: 100%;
+  overflow-wrap: normal;
+}
+.prose table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+img {
+  max-width: 100%;
+}
+button,
+a,
+summary {
+  touch-action: manipulation;
+}
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.app-content {
+  padding-bottom: max(32px, env(safe-area-inset-bottom));
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+}
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 16px;
+  z-index: 100;
+  padding: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+}
+.skip-link:focus {
+  top: max(12px, env(safe-area-inset-top));
+}
 @media (max-width: 1023px) {
-  button, select, input:not([type=checkbox]):not([type=radio]), summary { min-height: 44px; }
-  input:not([type=checkbox]):not([type=radio]), select, textarea { font-size: 16px !important; max-width: 100%; }
-  input[type=date] { min-width: 0; }
-  .app-content { padding-top: 24px; }
+  button,
+  select,
+  input:not([type="checkbox"]):not([type="radio"]),
+  summary {
+    min-height: 44px;
+  }
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+    max-width: 100%;
+  }
+  input[type="date"] {
+    min-width: 0;
+  }
+  .app-content {
+    padding-top: 24px;
+  }
 }
 @media (max-width: 639px) {
-  h1, .prose h1 { font-size: 1.875rem; line-height: 1.2; overflow-wrap: anywhere; }
-  .prose h2 { font-size: 1.5rem; }
-  .prose h3 { font-size: 1.25rem; }
+  h1,
+  .prose h1 {
+    font-size: 1.875rem;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  .prose h2 {
+    font-size: 1.5rem;
+  }
+  .prose h3 {
+    font-size: 1.25rem;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
-.book-modal { max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px); }
-.login-shell { min-height: 100dvh; padding-top: max(32px, env(safe-area-inset-top)); padding-bottom: max(32px, env(safe-area-inset-bottom)); padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+.book-modal {
+  max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px);
+}
+.login-shell {
+  min-height: 100dvh;
+  padding-top: max(32px, env(safe-area-inset-top));
+  padding-bottom: max(32px, env(safe-area-inset-bottom));
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+}
 @media (min-width: 640px) {
-  .app-content { padding-left: max(24px, env(safe-area-inset-left)); padding-right: max(24px, env(safe-area-inset-right)); }
+  .app-content {
+    padding-left: max(24px, env(safe-area-inset-left));
+    padding-right: max(24px, env(safe-area-inset-right));
+  }
 }
 /* Redesigned pages (DocsLayout page): full width, side gutters lined up with the desktop header (public/ui/shell.css). */
 @media (min-width: 768px) {
-  .app-content--page { padding-top: 22px; padding-left: max(clamp(24px, 4.4vw, 56px), env(safe-area-inset-left)); padding-right: max(clamp(24px, 4.4vw, 56px), env(safe-area-inset-right)); }
+  .app-content--page {
+    padding-top: 22px;
+    padding-left: max(clamp(24px, 4.4vw, 56px), env(safe-area-inset-left));
+    padding-right: max(clamp(24px, 4.4vw, 56px), env(safe-area-inset-right));
+  }
 }
 /* Phone: page content lines up with the top bar's 22px gutter (public/ui/shell.css). */
 @media (max-width: 767px) {
-  .app-content { padding-left: max(22px, env(safe-area-inset-left)); padding-right: max(22px, env(safe-area-inset-right)); }
+  .app-content {
+    padding-left: max(22px, env(safe-area-inset-left));
+    padding-right: max(22px, env(safe-area-inset-right));
+  }
 }

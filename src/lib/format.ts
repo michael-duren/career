@@ -23,7 +23,12 @@ function minutesOf(value: TimeValue, timeZone?: string): number {
   }
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) throw new Error('Invalid time.');
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(date);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour: 'numeric',
+    minute: 'numeric',
+    hourCycle: 'h23',
+  }).formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find(p => p.type === type)?.value ?? 0);
   return (part('hour') % 24) * 60 + part('minute');
 }
@@ -31,7 +36,8 @@ function minutesOf(value: TimeValue, timeZone?: string): number {
 // formatTime renders "7:15 AM", "12:00 PM", or "9 AM" when compact.
 export function formatTime(value: TimeValue, options: TimeOptions = {}): string {
   const minutes = minutesOf(value, options.timeZone);
-  const hour24 = Math.floor(minutes / 60), minute = minutes % 60;
+  const hour24 = Math.floor(minutes / 60),
+    minute = minutes % 60;
   const hour = hour24 % 12 || 12;
   const meridiem = hour24 < 12 ? 'AM' : 'PM';
   if (options.compact && minute === 0) return `${hour} ${meridiem}`;
@@ -48,18 +54,29 @@ export function formatTimeRange(start: TimeValue, end: TimeValue, options: TimeO
 // through new Date(), so one without an offset is read as runtime-local time.
 export type DateValue = string | Date;
 
-function dateFields(value: DateValue, timeZone?: string): { year: number; month: number; day: number; weekday: number } {
+function dateFields(
+  value: DateValue,
+  timeZone?: string,
+): { year: number; month: number; day: number; weekday: number } {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
     const [year, month, day] = value.split('-').map(Number);
     const date = new Date(Date.UTC(year, month - 1, day));
-    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) throw new Error('Invalid date.');
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day)
+      throw new Error('Invalid date.');
     return { year, month, day, weekday: date.getUTCDay() };
   }
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) throw new Error('Invalid date.');
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(date);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+  }).formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find(p => p.type === type)?.value ?? 0);
-  const year = part('year'), month = part('month'), day = part('day');
+  const year = part('year'),
+    month = part('month'),
+    day = part('day');
   return { year, month, day, weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay() };
 }
 

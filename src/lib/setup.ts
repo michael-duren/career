@@ -61,11 +61,41 @@ export interface SetupConnection {
 
 /** Step 3's integrations, each shown only when the module it serves is on. */
 export const SETUP_CONNECTIONS: SetupConnection[] = [
-  { module: 'schedule', name: 'Google Calendar', description: 'Read busy time and export accepted plans to a calendar', cta: 'CONNECT', href: '/weekly-scheduler' },
-  { module: 'people', name: 'LinkedIn export', description: 'Import your connections and messages from a LinkedIn data export', cta: 'UPLOAD .ZIP', href: '/connections?import=1' },
-  { module: 'leetgrinder', name: 'Reminders (ntfy)', description: 'Daily nudges for LeetCode reviews', cta: 'SET UP', href: '/leetgrinder/settings#ntfy' },
-  { module: 'leetgrinder', name: 'Browser extension', description: 'Log LeetCode and NeetCode submissions automatically', cta: 'INSTALL', href: '/leetgrinder/settings#api-tokens' },
-  { module: 'agents', name: 'Claude (MCP)', description: 'Let Claude read your goals and schedule', cta: 'COPY URL', copy: 'mcp' },
+  {
+    module: 'schedule',
+    name: 'Google Calendar',
+    description: 'Read busy time and export accepted plans to a calendar',
+    cta: 'CONNECT',
+    href: '/weekly-scheduler',
+  },
+  {
+    module: 'people',
+    name: 'LinkedIn export',
+    description: 'Import your connections and messages from a LinkedIn data export',
+    cta: 'UPLOAD .ZIP',
+    href: '/connections?import=1',
+  },
+  {
+    module: 'leetgrinder',
+    name: 'Reminders (ntfy)',
+    description: 'Daily nudges for LeetCode reviews',
+    cta: 'SET UP',
+    href: '/leetgrinder/settings#ntfy',
+  },
+  {
+    module: 'leetgrinder',
+    name: 'Browser extension',
+    description: 'Log LeetCode and NeetCode submissions automatically',
+    cta: 'INSTALL',
+    href: '/leetgrinder/settings#api-tokens',
+  },
+  {
+    module: 'agents',
+    name: 'Claude (MCP)',
+    description: 'Let Claude read your goals and schedule',
+    cta: 'COPY URL',
+    copy: 'mcp',
+  },
 ];
 
 export function connectionsFor(effective: ModuleSwitches): SetupConnection[] {
@@ -77,7 +107,11 @@ export const mcpURL = (origin: string) => `${origin}/api/mcp`;
 
 /** Skip setup: every module on, the dark theme, setup done. */
 export function skipPatch(now: Date): SettingsPatch {
-  return { modules: Object.fromEntries(MODULE_IDS.map(id => [id, true])), theme: 'dark', setupCompletedAt: now.toISOString() };
+  return {
+    modules: Object.fromEntries(MODULE_IDS.map(id => [id, true])),
+    theme: 'dark',
+    setupCompletedAt: now.toISOString(),
+  };
 }
 
 /** Finish: save what is really on and mark setup done (the theme saved itself on step 4). */
@@ -105,9 +139,20 @@ export function goalFromDraft(draft: GoalDraft, id: string, now: Date): Goal | n
   if (!title) return null;
   const at = now.toISOString();
   return {
-    id, title, startDate: draft.start, endDate: draft.end, status: 'planned', dependsOn: [],
+    id,
+    title,
+    startDate: draft.start,
+    endDate: draft.end,
+    status: 'planned',
+    dependsOn: [],
     // Goals are drawn by pattern in the Architect UI; the stored color is only a legacy field.
-    color: DEFAULT_GOAL_COLOR, dailyHours: 1, createdAt: at, updatedAt: at, notes: [], metadata: {}, steps: [],
+    color: DEFAULT_GOAL_COLOR,
+    dailyHours: 1,
+    createdAt: at,
+    updatedAt: at,
+    notes: [],
+    metadata: {},
+    steps: [],
   };
 }
 

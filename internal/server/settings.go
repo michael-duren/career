@@ -39,9 +39,9 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		Modules          map[string]*bool `json:"modules"`
-		ModuleOrder      []string        `json:"moduleOrder"`
-		Theme            *string         `json:"theme"`
-		SetupCompletedAt json.RawMessage `json:"setupCompletedAt"`
+		ModuleOrder      []string         `json:"moduleOrder"`
+		Theme            *string          `json:"theme"`
+		SetupCompletedAt json.RawMessage  `json:"setupCompletedAt"`
 	}
 	if !decode(w, r, 8000, &input) {
 		return

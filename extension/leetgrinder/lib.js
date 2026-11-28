@@ -1,37 +1,45 @@
 // Pure helpers shared by the background worker, content script, and options
 // page. No browser APIs here so `node --test` can exercise them.
 (function (root) {
-  "use strict";
+  'use strict';
 
   const NUDGE_MINUTES = 25;
   const MAX_MINUTES = 240;
   const MAX_NOTES = 2000;
   const CORRECTNESS_FIELDS = [
-    { name: "claim", label: "Claim", hint: "What exactly does my algorithm guarantee?" },
-    { name: "invariant", label: "Invariant / induction hypothesis / recurrence relation", hint: "What remains true throughout the algorithm?" },
-    { name: "initially", label: "1. Initially...", hint: "Why does it hold initially?" },
-    { name: "afterStep", label: "2. After one step...", hint: "Why does one step preserve it?" },
-    { name: "therefore", label: "3. Therefore...", hint: "What follows from initialization and preservation?" },
-    { name: "termination", label: "Termination", hint: "When the algorithm ends, why does this imply the answer is correct?" },
+    { name: 'claim', label: 'Claim', hint: 'What exactly does my algorithm guarantee?' },
+    {
+      name: 'invariant',
+      label: 'Invariant / induction hypothesis / recurrence relation',
+      hint: 'What remains true throughout the algorithm?',
+    },
+    { name: 'initially', label: '1. Initially...', hint: 'Why does it hold initially?' },
+    { name: 'afterStep', label: '2. After one step...', hint: 'Why does one step preserve it?' },
+    { name: 'therefore', label: '3. Therefore...', hint: 'What follows from initialization and preservation?' },
+    {
+      name: 'termination',
+      label: 'Termination',
+      hint: 'When the algorithm ends, why does this imply the answer is correct?',
+    },
   ];
 
   const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const TOKEN = /^lg_[A-Za-z0-9_-]{43}$/;
-  const OUTCOMES = ["solved", "struggled", "unfinished"];
+  const OUTCOMES = ['solved', 'struggled', 'unfinished'];
   // APPROACHES are the learner's own verdicts on their solution; "" is not stated.
-  const APPROACHES = ["", "optimal", "suboptimal"];
+  const APPROACHES = ['', 'optimal', 'suboptimal'];
 
   // Complexity rules mirror internal/leetgrinder/complexity.go; both run
   // test/complexity-vectors.json.
-  const COMPLEXITIES = ["O(1)", "O(log n)", "O(√n)", "O(n)", "O(n log n)", "O(n²)", "O(n³)", "O(2ⁿ)", "O(n!)"];
+  const COMPLEXITIES = ['O(1)', 'O(log n)', 'O(√n)', 'O(n)', 'O(n log n)', 'O(n²)', 'O(n³)', 'O(2ⁿ)', 'O(n!)'];
   const MAX_COMPLEXITY = 40;
   const SPELLINGS = [
-    ["nlogn", "n log n"],
-    ["logn", "log n"],
-    ["n^2", "n²"],
-    ["n^3", "n³"],
-    ["2^n", "2ⁿ"],
+    ['nlogn', 'n log n'],
+    ['logn', 'log n'],
+    ['n^2', 'n²'],
+    ['n^3', 'n³'],
+    ['2^n', '2ⁿ'],
   ];
   const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
   const MAX_CODE_BYTES = 64 * 1024;
@@ -45,72 +53,93 @@
   const MAX_TOPICS = 20;
   const MAX_TOPIC = 60;
   const MAX_NUMBER = 100000;
-  const DIFFICULTIES = ["", "Easy", "Medium", "Hard"];
+  const DIFFICULTIES = ['', 'Easy', 'Medium', 'Hard'];
   const LANGUAGE_LABELS = {
-    c: "C",
-    cpp: "C++",
-    csharp: "C#",
-    dart: "Dart",
-    elixir: "Elixir",
-    go: "Go",
-    erlang: "Erlang",
-    golang: "Go",
-    java: "Java",
-    javascript: "JavaScript",
-    kotlin: "Kotlin",
-    php: "PHP",
-    python: "Python",
-    python3: "Python3",
-    racket: "Racket",
-    ruby: "Ruby",
-    rust: "Rust",
-    scala: "Scala",
-    swift: "Swift",
-    typescript: "TypeScript",
-    text: "Plain text",
+    c: 'C',
+    cpp: 'C++',
+    csharp: 'C#',
+    dart: 'Dart',
+    elixir: 'Elixir',
+    go: 'Go',
+    erlang: 'Erlang',
+    golang: 'Go',
+    java: 'Java',
+    javascript: 'JavaScript',
+    kotlin: 'Kotlin',
+    php: 'PHP',
+    python: 'Python',
+    python3: 'Python3',
+    racket: 'Racket',
+    ruby: 'Ruby',
+    rust: 'Rust',
+    scala: 'Scala',
+    swift: 'Swift',
+    typescript: 'TypeScript',
+    text: 'Plain text',
   };
   // PASTE_LANGUAGES are the choices for code pasted into the log panel.
-  const PASTE_LANGUAGES = ["python3", "java", "cpp", "c", "csharp", "javascript", "typescript", "golang", "rust", "kotlin", "swift", "ruby", "scala", "php", "dart", "elixir", "erlang", "racket", "text"];
+  const PASTE_LANGUAGES = [
+    'python3',
+    'java',
+    'cpp',
+    'c',
+    'csharp',
+    'javascript',
+    'typescript',
+    'golang',
+    'rust',
+    'kotlin',
+    'swift',
+    'ruby',
+    'scala',
+    'php',
+    'dart',
+    'elixir',
+    'erlang',
+    'racket',
+    'text',
+  ];
 
   // normalizeComplexity returns the canonical spelling of a stated
   // complexity, "" when nothing is stated, or null when it is not O(...) in
   // at most 40 characters.
   function normalizeComplexity(input) {
-    if (typeof input !== "string") return null;
+    if (typeof input !== 'string') return null;
     let s = input
       .split(/[ \t\n\r\f\v]+/)
       .filter(Boolean)
-      .join(" ");
-    if (s === "") return "";
-    if (s.startsWith("o(")) s = "O(" + s.slice(2);
+      .join(' ');
+    if (s === '') return '';
+    if (s.startsWith('o(')) s = 'O(' + s.slice(2);
     for (const [from, to] of SPELLINGS) s = s.split(from).join(to);
-    if ([...s].length > MAX_COMPLEXITY || s.length < 4 || !s.startsWith("O(") || !s.endsWith(")") || CONTROL.test(s)) return null;
+    if ([...s].length > MAX_COMPLEXITY || s.length < 4 || !s.startsWith('O(') || !s.endsWith(')') || CONTROL.test(s))
+      return null;
     return s;
   }
 
-  const needsComplexity = (outcome) => outcome === "solved" || outcome === "struggled";
+  const needsComplexity = outcome => outcome === 'solved' || outcome === 'struggled';
 
   function utf8Bytes(s) {
     return new TextEncoder().encode(s).length;
   }
 
   function validCode(code, lang) {
-    if (typeof code !== "string" || typeof lang !== "string") return false;
-    if (code === "") return lang === "";
-    return CODE_LANGUAGE.test(lang) && !code.includes("\u0000") && utf8Bytes(code) <= MAX_CODE_BYTES;
+    if (typeof code !== 'string' || typeof lang !== 'string') return false;
+    if (code === '') return lang === '';
+    return CODE_LANGUAGE.test(lang) && !code.includes('\u0000') && utf8Bytes(code) <= MAX_CODE_BYTES;
   }
 
   // cleanCapture checks a page-world "submission" message. Page scripts can
   // forge these, so only exactly this shape, for the problem on screen, with
   // bounded sizes, is accepted; the learner still sees and confirms the code.
   function cleanCapture(data, slug) {
-    if (!data || typeof data !== "object" || Array.isArray(data)) return null;
-    if (Object.keys(data).sort().join(",") !== "code,lang,slug,source,status,submissionId,type") return null;
-    if (data.source !== "leetgrinder-detect" || data.type !== "submission") return null;
-    if (typeof data.slug !== "string" || data.slug !== slug || !SLUG.test(data.slug)) return null;
-    if (typeof data.submissionId !== "string" || !SUBMISSION_ID.test(data.submissionId)) return null;
-    if (typeof data.status !== "string" || data.status.length > MAX_STATUS || CONTROL.test(data.status)) return null;
-    if (typeof data.code !== "string" || data.code === "" || !validCode(data.code, data.lang)) return null;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    if (Object.keys(data).sort().join(',') !== 'code,lang,slug,source,status,submissionId,type') return null;
+    if (data.source !== 'leetgrinder-detect' || data.type !== 'submission') return null;
+    if (typeof data.slug !== 'string' || data.slug !== slug || !SLUG.test(data.slug)) return null;
+    if (typeof data.submissionId !== 'string' || !SUBMISSION_ID.test(data.submissionId)) return null;
+    if (typeof data.status !== 'string' || data.status.length > MAX_STATUS || CONTROL.test(data.status)) return null;
+    if (typeof data.code !== 'string' || data.code === '' || !validCode(data.code, data.lang)) return null;
     return { slug: data.slug, submissionId: data.submissionId, status: data.status, lang: data.lang, code: data.code };
   }
 
@@ -118,22 +147,31 @@
   // was not captured, for the log panel, or "" when cleanCapture would take
   // it or it is not about this problem.
   function captureIssue(data, slug) {
-    if (!data || typeof data !== "object" || data.type !== "submission" || data.slug !== slug || cleanCapture(data, slug)) return "";
-    if (typeof data.code === "string" && utf8Bytes(data.code) > MAX_CODE_BYTES) return TOO_LARGE;
-    if (typeof data.code === "string" && data.code === "") return "the submission had no code";
-    if (typeof data.lang !== "string" || !CODE_LANGUAGE.test(data.lang)) return "its language was not recognised";
-    return "the submission could not be read";
+    if (
+      !data ||
+      typeof data !== 'object' ||
+      data.type !== 'submission' ||
+      data.slug !== slug ||
+      cleanCapture(data, slug)
+    )
+      return '';
+    if (typeof data.code === 'string' && utf8Bytes(data.code) > MAX_CODE_BYTES) return TOO_LARGE;
+    if (typeof data.code === 'string' && data.code === '') return 'the submission had no code';
+    if (typeof data.lang !== 'string' || !CODE_LANGUAGE.test(data.lang)) return 'its language was not recognised';
+    return 'the submission could not be read';
   }
 
   // TOO_LARGE is captureIssue's reason for oversized code.
-  const TOO_LARGE = "the code is over 64 KiB";
+  const TOO_LARGE = 'the code is over 64 KiB';
 
   // codeStatus is the log panel's line about code when none was captured:
   // why, when a submission on this problem was seen but not captured.
   // Oversized code cannot be pasted either, so it asks for a shorter version.
   function codeStatus(issue) {
     if (issue === TOO_LARGE) return `Code not captured: ${issue}. Paste a shorter version below to save it.`;
-    return issue ? `Code not captured: ${issue}. Paste it below to save it.` : "No code was captured for this attempt. Paste it below to save it.";
+    return issue
+      ? `Code not captured: ${issue}. Paste it below to save it.`
+      : 'No code was captured for this attempt. Paste it below to save it.';
   }
 
   // nextCapture is the capture state after a "submission" message: a
@@ -143,7 +181,7 @@
   // Anything else leaves the state as it was.
   function nextCapture(state, message, slug) {
     const cleaned = cleanCapture(message, slug);
-    if (cleaned) return { capture: cleaned, issue: "" };
+    if (cleaned) return { capture: cleaned, issue: '' };
     const issue = captureIssue(message, slug);
     return issue ? { capture: null, issue } : state;
   }
@@ -152,11 +190,11 @@
   // {capture: null} when nothing was pasted, {capture} shaped like a
   // captured submission otherwise, or {error}.
   function pastedCode(code, lang, slug) {
-    if (typeof code !== "string" || code.trim() === "") return { capture: null };
+    if (typeof code !== 'string' || code.trim() === '') return { capture: null };
     if (!PASTE_LANGUAGES.includes(lang)) return { error: "Choose the pasted code's language." };
-    if (code.includes("\u0000")) return { error: "The pasted code contains a null character." };
+    if (code.includes('\u0000')) return { error: 'The pasted code contains a null character.' };
     if (utf8Bytes(code) > MAX_CODE_BYTES) return { error: `The pasted code is over ${formatBytes(MAX_CODE_BYTES)}.` };
-    return { capture: { slug, submissionId: "", status: "Pasted", lang, code } };
+    return { capture: { slug, submissionId: '', status: 'Pasted', lang, code } };
   }
 
   // codeSource picks the code an attempt carries: pasted code when there is
@@ -171,9 +209,14 @@
   // minutes, the outcome they suggest (or outcome when given), open
   // minutes, and whether help was opened.
   function prefillFrom(timer, now, outcome) {
-    const t = timer && typeof timer === "object" ? timer : { startedAt: now, activeMs: 0 };
+    const t = timer && typeof timer === 'object' ? timer : { startedAt: now, activeMs: 0 };
     const minutes = activeMinutes(t, now);
-    return { outcome: outcome || inferOutcome(minutes), minutes, openMinutes: elapsedMinutes(openedAt(t), now), assisted: Boolean(t.assisted) };
+    return {
+      outcome: outcome || inferOutcome(minutes),
+      minutes,
+      openMinutes: elapsedMinutes(openedAt(t), now),
+      assisted: Boolean(t.assisted),
+    };
   }
 
   function languageLabel(lang) {
@@ -188,19 +231,20 @@
   // with only valid, bounded values, or null when the shape is wrong. The
   // app validates the same rules again.
   function cleanMetadata(m) {
-    if (!m || typeof m !== "object" || Array.isArray(m)) return null;
-    const title = typeof m.title === "string" ? m.title.trim() : "";
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+    const title = typeof m.title === 'string' ? m.title.trim() : '';
     const number = m.number === undefined ? 0 : m.number;
-    const difficulty = m.difficulty === undefined ? "" : m.difficulty;
+    const difficulty = m.difficulty === undefined ? '' : m.difficulty;
     if (!Number.isInteger(number) || number < 0 || number > MAX_NUMBER) return null;
     if ([...title].length > MAX_TITLE || CONTROL.test(title)) return null;
     if (!DIFFICULTIES.includes(difficulty)) return null;
     const topics = [];
     const seen = new Set();
     for (const t of Array.isArray(m.topics) ? m.topics : []) {
-      if (!t || typeof t.slug !== "string" || typeof t.name !== "string") return null;
+      if (!t || typeof t.slug !== 'string' || typeof t.name !== 'string') return null;
       const name = t.name.trim();
-      if (!SLUG.test(t.slug) || t.slug.length > MAX_TOPIC || [...name].length > MAX_TOPIC || CONTROL.test(name)) return null;
+      if (!SLUG.test(t.slug) || t.slug.length > MAX_TOPIC || [...name].length > MAX_TOPIC || CONTROL.test(name))
+        return null;
       if (!seen.has(t.slug)) {
         seen.add(t.slug);
         topics.push({ slug: t.slug, name });
@@ -214,38 +258,50 @@
   // returns null when it names no problem or has an unexpected shape.
   function metadataFromGraphQL(json) {
     const q = json && json.data && json.data.question;
-    if (!q || typeof q !== "object") return null;
-    const id = /^[0-9]{1,6}$/.test(String(q.questionFrontendId || "")) ? Number(q.questionFrontendId) : 0;
-    const topics = Array.isArray(q.topicTags) ? q.topicTags.map((t) => ({ slug: t && t.slug, name: t && t.name })) : [];
+    if (!q || typeof q !== 'object') return null;
+    const id = /^[0-9]{1,6}$/.test(String(q.questionFrontendId || '')) ? Number(q.questionFrontendId) : 0;
+    const topics = Array.isArray(q.topicTags) ? q.topicTags.map(t => ({ slug: t && t.slug, name: t && t.name })) : [];
     const m = cleanMetadata({ number: id, title: q.title, difficulty: q.difficulty, topics });
     return m && m.title ? m : null;
   }
 
   // GRAPHQL_QUERY asks LeetCode for one problem's metadata.
-  const GRAPHQL_QUERY = "query questionData($titleSlug: String!) { question(titleSlug: $titleSlug) { questionFrontendId title difficulty topicTags { slug name } } }";
+  const GRAPHQL_QUERY =
+    'query questionData($titleSlug: String!) { question(titleSlug: $titleSlug) { questionFrontendId title difficulty topicTags { slug name } } }';
 
   // attemptProblem explains why an attempt cannot be sent, or returns "".
   function attemptProblem(a) {
-    if (!a || typeof a !== "object") return "Invalid attempt.";
-    if (typeof a.id !== "string" || !UUID.test(a.id)) return "Invalid attempt id.";
-    if (typeof a.problemSlug !== "string" || !SLUG.test(a.problemSlug) || a.problemSlug.length > 100) return "Invalid problem.";
-    if (!OUTCOMES.includes(a.outcome)) return "Choose an outcome.";
-    if (!Number.isInteger(a.minutes) || a.minutes < 1 || a.minutes > MAX_MINUTES) return `Minutes must be a whole number from 1 to ${MAX_MINUTES}.`;
-    if (typeof a.assisted !== "boolean" || typeof a.isReview !== "boolean") return "Invalid attempt.";
+    if (!a || typeof a !== 'object') return 'Invalid attempt.';
+    if (typeof a.id !== 'string' || !UUID.test(a.id)) return 'Invalid attempt id.';
+    if (typeof a.problemSlug !== 'string' || !SLUG.test(a.problemSlug) || a.problemSlug.length > 100)
+      return 'Invalid problem.';
+    if (!OUTCOMES.includes(a.outcome)) return 'Choose an outcome.';
+    if (!Number.isInteger(a.minutes) || a.minutes < 1 || a.minutes > MAX_MINUTES)
+      return `Minutes must be a whole number from 1 to ${MAX_MINUTES}.`;
+    if (typeof a.assisted !== 'boolean' || typeof a.isReview !== 'boolean') return 'Invalid attempt.';
     // Both are optional, so the payload works with servers that predate them.
-    if ((a.wantsReview !== undefined && typeof a.wantsReview !== "boolean") || (a.approach !== undefined && !APPROACHES.includes(a.approach))) return "Invalid attempt.";
-    if (typeof a.notes !== "string" || [...a.notes].length > MAX_NOTES || a.notes.includes("\u0000")) return `Keep notes to ${MAX_NOTES} characters or fewer.`;
+    if (
+      (a.wantsReview !== undefined && typeof a.wantsReview !== 'boolean') ||
+      (a.approach !== undefined && !APPROACHES.includes(a.approach))
+    )
+      return 'Invalid attempt.';
+    if (typeof a.notes !== 'string' || [...a.notes].length > MAX_NOTES || a.notes.includes('\u0000'))
+      return `Keep notes to ${MAX_NOTES} characters or fewer.`;
     for (const { name } of CORRECTNESS_FIELDS) {
       const value = a[name];
-      if (value !== undefined && (typeof value !== "string" || [...value].length > 2000 || value.includes("\u0000"))) return "Keep each correctness answer to 2,000 characters or fewer.";
+      if (value !== undefined && (typeof value !== 'string' || [...value].length > 2000 || value.includes('\u0000')))
+        return 'Keep each correctness answer to 2,000 characters or fewer.';
     }
     const time = normalizeComplexity(a.timeComplexity);
     const space = normalizeComplexity(a.spaceComplexity);
-    if (time === null || space === null) return "Write complexity like O(m·n): start with O( and end with ), in 40 characters or fewer.";
-    if (needsComplexity(a.outcome) && (time === "" || space === "")) return "Choose the time and space complexity. Both are required for solved and struggled attempts.";
-    if (!validCode(a.code, a.codeLanguage)) return "The captured code is invalid or over 64 KB. Leave it out and try again.";
-    if (a.problem !== undefined && !cleanMetadata(a.problem)) return "Invalid problem details.";
-    return "";
+    if (time === null || space === null)
+      return 'Write complexity like O(m·n): start with O( and end with ), in 40 characters or fewer.';
+    if (needsComplexity(a.outcome) && (time === '' || space === ''))
+      return 'Choose the time and space complexity. Both are required for solved and struggled attempts.';
+    if (!validCode(a.code, a.codeLanguage))
+      return 'The captured code is invalid or over 64 KB. Leave it out and try again.';
+    if (a.problem !== undefined && !cleanMetadata(a.problem)) return 'Invalid problem details.';
+    return '';
   }
 
   function bodyTooLarge(a) {
@@ -266,8 +322,8 @@
       isReview: fields.isReview,
       timeComplexity: normalizeComplexity(fields.timeComplexity) ?? fields.timeComplexity,
       spaceComplexity: normalizeComplexity(fields.spaceComplexity) ?? fields.spaceComplexity,
-      code: "",
-      codeLanguage: "",
+      code: '',
+      codeLanguage: '',
     };
     // Unset self-assessments are left out, so servers without them still
     // accept the attempt.
@@ -288,25 +344,25 @@
   function siteOf(url) {
     let u;
     try {
-      u = new URL(String(url || ""));
+      u = new URL(String(url || ''));
     } catch {
       return null;
     }
-    if (u.protocol !== "https:" || u.port) return null;
-    if (u.hostname === "leetcode.com") return "leetcode";
-    if (u.hostname === "neetcode.io") return "neetcode";
+    if (u.protocol !== 'https:' || u.port) return null;
+    if (u.hostname === 'leetcode.com') return 'leetcode';
+    if (u.hostname === 'neetcode.io') return 'neetcode';
     return null;
   }
 
   function pathSlug(path) {
-    const m = /^\/problems\/([^/]+)(?:\/|$)/.exec(path || "");
+    const m = /^\/problems\/([^/]+)(?:\/|$)/.exec(path || '');
     return m && SLUG.test(m[1]) && m[1].length <= 100 ? m[1] : null;
   }
 
   // NEETCODE_ONLY starts the app's slug for a NeetCode problem with no
   // LeetCode match (neetcode.io/problems/heap is "neetcode-heap"), matching
   // the server's leetgrinder.NeetCodeOnlyPrefix.
-  const NEETCODE_ONLY = "neetcode-";
+  const NEETCODE_ONLY = 'neetcode-';
 
   // neetcodeProblem maps a NeetCode problem slug to the app's problem:
   // {slug, metadata} with the LeetCode problem it mirrors (from the table in
@@ -314,7 +370,7 @@
   // a NeetCode-only problem, or null for an invalid slug.
   function neetcodeProblem(ncSlug) {
     const table = root.LeetgrinderNeetCodeSlugs;
-    if (typeof ncSlug !== "string") return null;
+    if (typeof ncSlug !== 'string') return null;
     if (!table || !Object.prototype.hasOwnProperty.call(table, ncSlug)) {
       const slug = NEETCODE_ONLY + ncSlug;
       return validSlug(slug) ? { slug, metadata: null } : null;
@@ -328,24 +384,27 @@
   // {slug, metadata}: the app's slug (see neetcodeProblem), and on NeetCode
   // the metadata known from the slug table (null on LeetCode, which is asked
   // instead).
-  function problemFromPath(path, site = "leetcode") {
+  function problemFromPath(path, site = 'leetcode') {
     const slug = pathSlug(path);
     if (!slug) return null;
-    if (site === "leetcode") return { slug, metadata: null };
-    return site === "neetcode" ? neetcodeProblem(slug) : null;
+    if (site === 'leetcode') return { slug, metadata: null };
+    return site === 'neetcode' ? neetcodeProblem(slug) : null;
   }
 
   // slugFromPath returns the app's slug of the problem at a URL path.
-  function slugFromPath(path, site = "leetcode") {
+  function slugFromPath(path, site = 'leetcode') {
     const p = problemFromPath(path, site);
     return p ? p.slug : null;
   }
 
   // isAssistPath is true on a problem's Solutions or Editorial tab
   // (LeetCode), or its Solution tab (NeetCode).
-  function isAssistPath(path, site = "leetcode") {
-    const tabs = site === "neetcode" ? /^\/problems\/[^/]+\/solution(?:\/|$)/ : /^\/problems\/[^/]+\/(?:solutions|editorial)(?:\/|$)/;
-    return tabs.test(path || "");
+  function isAssistPath(path, site = 'leetcode') {
+    const tabs =
+      site === 'neetcode'
+        ? /^\/problems\/[^/]+\/solution(?:\/|$)/
+        : /^\/problems\/[^/]+\/(?:solutions|editorial)(?:\/|$)/;
+    return tabs.test(path || '');
   }
 
   // minutesFromMs rounds a duration to whole minutes within the API's range.
@@ -375,7 +434,7 @@
   // validSample accepts {visible, lastInputAt} from a content script and
   // clamps lastInputAt to now. It returns null for anything else.
   function validSample(sample, now) {
-    if (!sample || typeof sample !== "object" || typeof sample.visible !== "boolean") return null;
+    if (!sample || typeof sample !== 'object' || typeof sample.visible !== 'boolean') return null;
     if (!Number.isFinite(sample.lastInputAt)) return null;
     return { visible: sample.visible, lastInputAt: Math.min(sample.lastInputAt, now) };
   }
@@ -405,8 +464,11 @@
     const jumped = ahead > SAMPLE_MAX_CREDIT_MS;
     // On a jump the unobserved gap counts as zero: shift openedAt by the step
     // so open time and the max age stay continuous (and never ahead of now).
-    let lastSeen = finite(timer.lastSeenAt) ? timer.lastSeenAt : Math.max(origStart, finite(timer.creditedTo) ? timer.creditedTo : 0);
-    for (const at of Object.values(timer.tabs || {})) if (!finite(timer.lastSeenAt) && finite(at)) lastSeen = Math.max(lastSeen, at);
+    let lastSeen = finite(timer.lastSeenAt)
+      ? timer.lastSeenAt
+      : Math.max(origStart, finite(timer.creditedTo) ? timer.creditedTo : 0);
+    for (const at of Object.values(timer.tabs || {}))
+      if (!finite(timer.lastSeenAt) && finite(at)) lastSeen = Math.max(lastSeen, at);
     const openedAt = jumped ? Math.min(now, storedOpenedAt + (now - lastSeen)) : storedOpenedAt;
     const tabs = {};
     for (const [id, at] of Object.entries(timer.tabs || {})) {
@@ -479,7 +541,10 @@
     if (!sampled || !sample || !sample.visible || !Number.isFinite(snapshotAt)) return { ms: base, counting: false };
     const start = Math.max(snapshotAt, Number.isFinite(snapshot.creditedTo) ? snapshot.creditedTo : snapshotAt);
     const end = Math.min(now, snapshotAt + SAMPLE_MAX_CREDIT_MS, sample.lastInputAt + ACTIVE_IDLE_MS);
-    return { ms: base + Math.max(0, end - start), counting: now < sample.lastInputAt + ACTIVE_IDLE_MS && now < snapshotAt + SAMPLE_MAX_CREDIT_MS };
+    return {
+      ms: base + Math.max(0, end - start),
+      counting: now < sample.lastInputAt + ACTIVE_IDLE_MS && now < snapshotAt + SAMPLE_MAX_CREDIT_MS,
+    };
   }
 
   // formatClock shows a duration as m:ss, or h:mm:ss from an hour.
@@ -487,8 +552,8 @@
     const total = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
     const h = Math.floor(total / 3600);
     const m = Math.floor((total % 3600) / 60);
-    const ss = String(total % 60).padStart(2, "0");
-    return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+    const ss = String(total % 60).padStart(2, '0');
+    return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
   }
 
   // showOpenTime is true when the confirm panel should say how long the tab
@@ -499,7 +564,7 @@
 
   // inferOutcome prefills the confirm panel after an Accepted submission.
   function inferOutcome(minutes) {
-    return minutes <= NUDGE_MINUTES ? "solved" : "struggled";
+    return minutes <= NUDGE_MINUTES ? 'solved' : 'struggled';
   }
 
   // Open problem pages refresh lastSeenAt every 30 seconds. A timer whose
@@ -523,12 +588,12 @@
   function normalizeOrigin(input) {
     let url;
     try {
-      url = new URL(String(input || "").trim());
+      url = new URL(String(input || '').trim());
     } catch {
       return null;
     }
-    const loopback = ["localhost", "127.0.0.1"].includes(url.hostname);
-    if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) return null;
+    const loopback = ['localhost', '127.0.0.1'].includes(url.hostname);
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) return null;
     if (url.username || url.password) return null;
     return url.origin;
   }
@@ -541,15 +606,15 @@
   }
 
   function validToken(token) {
-    return TOKEN.test(String(token || ""));
+    return TOKEN.test(String(token || ''));
   }
 
   // cleanAttempt returns a copy with only the API's fields and normalised
   // complexities, or null when any field is invalid or the body would be
   // over the API's limit. The background worker never forwards anything else.
   function cleanAttempt(a) {
-    if (!a || typeof a !== "object") return null;
-    const text = (v) => (v === undefined ? "" : v);
+    if (!a || typeof a !== 'object') return null;
+    const text = v => (v === undefined ? '' : v);
     const out = {
       id: a.id,
       problemSlug: a.problemSlug,
@@ -563,10 +628,10 @@
       code: text(a.code),
       codeLanguage: text(a.codeLanguage),
     };
-    for (const { name } of CORRECTNESS_FIELDS) if (a[name] !== undefined && a[name] !== "") out[name] = a[name];
+    for (const { name } of CORRECTNESS_FIELDS) if (a[name] !== undefined && a[name] !== '') out[name] = a[name];
     if (a.problem !== undefined) out.problem = a.problem;
     if (a.wantsReview !== undefined && a.wantsReview !== false) out.wantsReview = a.wantsReview;
-    if (a.approach !== undefined && a.approach !== "") out.approach = a.approach;
+    if (a.approach !== undefined && a.approach !== '') out.approach = a.approach;
     if (attemptProblem(out)) return null;
     if (out.problem !== undefined) out.problem = cleanMetadata(out.problem);
     out.timeComplexity = normalizeComplexity(out.timeComplexity);
@@ -578,15 +643,15 @@
   function describeStatus(status, error) {
     switch (status) {
       case 0:
-        return error || "Could not reach the Leetgrinder app.";
+        return error || 'Could not reach the Leetgrinder app.';
       case 401:
-        return "The app rejected the API token. Check the extension options.";
+        return 'The app rejected the API token. Check the extension options.';
       case 409:
-        return "Saved earlier with different values. Check the history, or save this as a new attempt.";
+        return 'Saved earlier with different values. Check the history, or save this as a new attempt.';
       case 413:
-        return "The attempt is too large to save. Leave the code out and try again.";
+        return 'The attempt is too large to save. Leave the code out and try again.';
       case 422:
-        return error || "The app could not accept this attempt.";
+        return error || 'The app could not accept this attempt.';
       default:
         return error || `The app answered with status ${status}.`;
     }
@@ -594,23 +659,23 @@
 
   // ---- Badge, banner and popup (pure, so they can be tested) -------------
 
-  const OUTCOME_LABELS = { solved: "Solved", struggled: "Struggled", unfinished: "Unfinished" };
-  const KIND_LABELS = { new: "New", review: "Review", practice: "Practice" };
-  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const OUTCOME_LABELS = { solved: 'Solved', struggled: 'Struggled', unfinished: 'Unfinished' };
+  const KIND_LABELS = { new: 'New', review: 'Review', practice: 'Practice' };
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-  const DISCARD_PROMPT = "This attempt may not be saved yet. Discard it?";
+  const DISCARD_PROMPT = 'This attempt may not be saved yet. Discard it?';
 
   // panelCloses decides whether a close request ends the log panel. A locked
   // panel holds an attempt that may not be saved: Escape never closes it and
   // Dismiss needs the learner's confirmation, which confirmDiscard supplies.
   function panelCloses(trigger, locked, confirmDiscard) {
     if (!locked) return true;
-    if (trigger === "escape") return false;
+    if (trigger === 'escape') return false;
     return Boolean(confirmDiscard && confirmDiscard(DISCARD_PROMPT));
   }
 
   function kindLabel(kind) {
-    return Object.prototype.hasOwnProperty.call(KIND_LABELS, kind) ? KIND_LABELS[kind] : "";
+    return Object.prototype.hasOwnProperty.call(KIND_LABELS, kind) ? KIND_LABELS[kind] : '';
   }
 
   function percent(f) {
@@ -619,86 +684,94 @@
 
   // shortDate turns "2026-10-14" into "Oct 14".
   function shortDate(iso) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
-    return m ? `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}` : "";
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+    return m ? `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}` : '';
   }
 
   // daysAgo counts whole days between an ISO instant and now, both in local time.
   function daysAgo(iso, now) {
     const then = new Date(iso);
     if (Number.isNaN(then.getTime())) return null;
-    const start = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const start = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
     return Math.max(0, Math.round((start(new Date(now)) - start(then)) / 86400000));
   }
 
   // badgeState is the toolbar badge for a /today response, or for an error
   // when today is null.
   function badgeState(today) {
-    if (!today || typeof today !== "object") {
-      return { text: "?", color: "#71717a", title: "Leetgrinder: not connected. Check the extension options." };
+    if (!today || typeof today !== 'object') {
+      return { text: '?', color: '#71717a', title: 'Leetgrinder: not connected. Check the extension options.' };
     }
-    if (today.met) return { text: "✓", color: "#16a34a", title: "Leetgrinder: today's goal is met." };
+    if (today.met) return { text: '✓', color: '#16a34a', title: "Leetgrinder: today's goal is met." };
     const n = Math.max(0, Number(today.remaining) || 0);
-    return { text: String(n), color: "#2563eb", title: `Leetgrinder: ${n} left for today's goal.` };
+    return { text: String(n), color: '#2563eb', title: `Leetgrinder: ${n} left for today's goal.` };
   }
 
   // bannerState is the on-page pill for a problem status response.
   function bannerState(info, now) {
-    if (!info || typeof info !== "object") return null;
+    if (!info || typeof info !== 'object') return null;
     let label;
     if (info.todaysPick && info.attemptedToday) label = "Today's review · done";
     else if (info.todaysPick) label = "Today's review";
-    else if (info.status === "due" && info.flagReason) label = info.flagReason;
-    else if (info.status === "due") label = `Review due · recall ${percent(info.recall)}`;
-    else if (info.status === "notDue") {
+    else if (info.status === 'due' && info.flagReason) label = info.flagReason;
+    else if (info.status === 'due') label = `Review due · recall ${percent(info.recall)}`;
+    else if (info.status === 'notDue') {
       const days = daysAgo(info.lastAttemptedAt, now);
-      const when = days === null ? "Reviewed" : days === 0 ? "Reviewed today" : `Reviewed ${days} d ago`;
+      const when = days === null ? 'Reviewed' : days === 0 ? 'Reviewed today' : `Reviewed ${days} d ago`;
       label = info.nextDue ? `${when} · next due ${shortDate(info.nextDue)}` : when;
-    } else label = "New";
+    } else label = 'New';
     return { label, summary: attemptSummary(info.latestAttempt) };
   }
 
   // attemptSummary reads "Struggled · 32 min · O(n log n)/O(n)".
   function attemptSummary(a) {
-    if (!a || typeof a !== "object") return "";
-    const parts = [OUTCOME_LABELS[a.outcome] || "Attempt"];
+    if (!a || typeof a !== 'object') return '';
+    const parts = [OUTCOME_LABELS[a.outcome] || 'Attempt'];
     if (Number.isInteger(a.minutes)) parts.push(`${a.minutes} min`);
-    if (a.timeComplexity || a.spaceComplexity) parts.push(`${a.timeComplexity || "?"}/${a.spaceComplexity || "?"}`);
-    return parts.join(" · ");
+    if (a.timeComplexity || a.spaceComplexity) parts.push(`${a.timeComplexity || '?'}/${a.spaceComplexity || '?'}`);
+    return parts.join(' · ');
   }
 
   // problemURL is the page of an app problem slug: NeetCode's for a
   // NeetCode-only problem, LeetCode's otherwise.
   function problemURL(slug) {
-    if (slug.startsWith(NEETCODE_ONLY)) return `https://neetcode.io/problems/${encodeURIComponent(slug.slice(NEETCODE_ONLY.length))}`;
+    if (slug.startsWith(NEETCODE_ONLY))
+      return `https://neetcode.io/problems/${encodeURIComponent(slug.slice(NEETCODE_ONLY.length))}`;
     return `https://leetcode.com/problems/${encodeURIComponent(slug)}/`;
   }
 
   // popupModel shapes a /today response for the popup: progress lines, the
   // picks and the first ten due problems with their problem links.
   function popupModel(today, origin) {
-    const item = (r) => ({
+    const item = r => ({
       title: String(r.title || r.slug),
-      url: problemURL(String(r.slug || "")),
-      reason: String(r.reason || ""),
+      url: problemURL(String(r.slug || '')),
+      reason: String(r.reason || ''),
       done: Boolean(r.done),
     });
     const goal = today.goal || {};
     const done = today.done || {};
     return {
-      status: today.met ? "Goal met" : `${Number(today.remaining) || 0} to go`,
-      progress: [`New ${done.new || 0}/${goal.new || 0}`, `Review ${done.review || 0}/${goal.review || 0}`, `Bonus ${done.bonus || 0}`],
-      streak: `Streak ${today.streak || 0} ${today.streak === 1 ? "day" : "days"}`,
-      picks: (Array.isArray(today.picks) ? today.picks : []).filter((r) => r && validSlug(r.slug)).map(item),
-      due: (Array.isArray(today.due) ? today.due : []).filter((r) => r && validSlug(r.slug)).slice(0, 10).map(item),
+      status: today.met ? 'Goal met' : `${Number(today.remaining) || 0} to go`,
+      progress: [
+        `New ${done.new || 0}/${goal.new || 0}`,
+        `Review ${done.review || 0}/${goal.review || 0}`,
+        `Bonus ${done.bonus || 0}`,
+      ],
+      streak: `Streak ${today.streak || 0} ${today.streak === 1 ? 'day' : 'days'}`,
+      picks: (Array.isArray(today.picks) ? today.picks : []).filter(r => r && validSlug(r.slug)).map(item),
+      due: (Array.isArray(today.due) ? today.due : [])
+        .filter(r => r && validSlug(r.slug))
+        .slice(0, 10)
+        .map(item),
       dueCount: Number(today.dueCount) || 0,
-      dashboard: origin ? `${origin}/leetgrinder` : "",
+      dashboard: origin ? `${origin}/leetgrinder` : '',
     };
   }
 
   // ---- Outbox (attempts waiting for the app) ---------------------------
 
-  const OUTBOX_KEY = "outbox";
+  const OUTBOX_KEY = 'outbox';
   // At most this many attempts wait; storage.local holds 10 MB and each
   // attempt is at most 128 KiB.
   const MAX_OUTBOX = 50;
@@ -709,7 +782,15 @@
   // request's origin (403), or had no such route (404, as during a deploy).
   // Other answers are final.
   function outboxRetryable(status) {
-    return status === 0 || status === 401 || status === 403 || status === 404 || status === 408 || status === 429 || status >= 500;
+    return (
+      status === 0 ||
+      status === 401 ||
+      status === 403 ||
+      status === 404 ||
+      status === 408 ||
+      status === 429 ||
+      status >= 500
+    );
   }
 
   // createOutbox keeps confirmed attempts in storage until the app accepts
@@ -719,14 +800,14 @@
   // time; only the background worker creates an outbox.
   function createOutbox(storage, post, now = Date.now) {
     let chain = Promise.resolve();
-    const locked = (fn) => {
+    const locked = fn => {
       const run = chain.then(fn);
       chain = run.catch(() => {});
       return run;
     };
     const read = async () => {
       const box = (await storage.get(OUTBOX_KEY))[OUTBOX_KEY];
-      return box && typeof box === "object" && !Array.isArray(box) ? box : {};
+      return box && typeof box === 'object' && !Array.isArray(box) ? box : {};
     };
     const update = (id, change) =>
       locked(async () => {
@@ -746,15 +827,15 @@
         await update(id, () => undefined);
         return res;
       }
-      const error = res.error || describeStatus(res.status, "");
+      const error = res.error || describeStatus(res.status, '');
       if (outboxRetryable(res.status)) {
-        await update(id, (e) => e && { ...e, tries: (e.tries || 0) + 1, lastError: error });
+        await update(id, e => e && { ...e, tries: (e.tries || 0) + 1, lastError: error });
         return { ...res, queued: true };
       }
       // A 409 on a resend means the app saved this id earlier (for example
       // when a timed-out send went through) and it was edited there since.
       const saved = !dropFinal && res.status === 409;
-      await update(id, (e) => (dropFinal || saved ? undefined : e && { ...e, failed: error }));
+      await update(id, e => (dropFinal || saved ? undefined : e && { ...e, failed: error }));
       return res;
     }
 
@@ -767,7 +848,7 @@
         stored = await locked(async () => {
           const box = await read();
           const existing = box[attempt.id];
-          const waiting = Object.values(box).filter((e) => e && !e.failed).length;
+          const waiting = Object.values(box).filter(e => e && !e.failed).length;
           if ((!existing || existing.failed) && waiting >= MAX_OUTBOX) return false;
           // A resend keeps the attempt's place in the queue.
           box[attempt.id] = { attempt, queuedAt: existing ? existing.queuedAt : now(), tries: 0 };
@@ -777,10 +858,15 @@
       } catch (err) {
         // Storage failed (for example a full quota): still send, unqueued,
         // so the panel keeps its own Retry.
-        console.error("Leetgrinder outbox:", err);
+        console.error('Leetgrinder outbox:', err);
         return post(attempt);
       }
-      if (!stored) return { ok: false, status: 0, error: `${MAX_OUTBOX} attempts are already waiting to sync. Open the popup to check them.` };
+      if (!stored)
+        return {
+          ok: false,
+          status: 0,
+          error: `${MAX_OUTBOX} attempts are already waiting to sync. Open the popup to check them.`,
+        };
       return deliver(attempt.id, attempt, true);
     }
 
@@ -815,17 +901,22 @@
     // summary lists what waits: a count of attempts still being retried with
     // the last error, and the attempts the app rejected.
     async function summary() {
-      const entries = Object.values(await read()).filter((e) => e && e.attempt);
+      const entries = Object.values(await read()).filter(e => e && e.attempt);
       // A resend pass tries the oldest first, so its error is the latest.
-      const pending = entries.filter((e) => !e.failed).sort((a, b) => (a.queuedAt || 0) - (b.queuedAt || 0));
+      const pending = entries.filter(e => !e.failed).sort((a, b) => (a.queuedAt || 0) - (b.queuedAt || 0));
       const failed = entries
-        .filter((e) => e.failed)
-        .map((e) => ({ id: e.attempt.id, slug: e.attempt.problemSlug, title: (e.attempt.problem && e.attempt.problem.title) || e.attempt.problemSlug, error: e.failed }));
-      return { pending: pending.length, lastError: pending.length ? pending[0].lastError || "" : "", failed };
+        .filter(e => e.failed)
+        .map(e => ({
+          id: e.attempt.id,
+          slug: e.attempt.problemSlug,
+          title: (e.attempt.problem && e.attempt.problem.title) || e.attempt.problemSlug,
+          error: e.failed,
+        }));
+      return { pending: pending.length, lastError: pending.length ? pending[0].lastError || '' : '', failed };
     }
 
     // discard drops an attempt the app rejected; waiting ones are kept.
-    const discard = (id) => update(id, (e) => (e && e.failed ? undefined : e));
+    const discard = id => update(id, e => (e && e.failed ? undefined : e));
 
     return { submit, flush, summary, discard };
   }
@@ -833,28 +924,28 @@
   // queuedMessage tells the learner that a send failed but the attempt is
   // kept and will sync on its own.
   function queuedMessage(res) {
-    const why = (res && res.error) || describeStatus(res ? res.status : 0, "");
+    const why = (res && res.error) || describeStatus(res ? res.status : 0, '');
     return `${why} The attempt is saved in the extension and syncs automatically; you can close this panel. It counts on the day it syncs.`;
   }
 
   // outboxLines are the popup's sync lines for an outbox summary.
   function outboxLines(summary) {
-    if (!summary || typeof summary !== "object") return [];
+    if (!summary || typeof summary !== 'object') return [];
     const lines = [];
     const n = Number(summary.pending) || 0;
     if (n > 0) {
-      const waiting = `${n} ${n === 1 ? "attempt" : "attempts"} waiting to sync`;
+      const waiting = `${n} ${n === 1 ? 'attempt' : 'attempts'} waiting to sync`;
       lines.push(summary.lastError ? `${waiting}. Last try: ${summary.lastError}` : `${waiting}.`);
     }
     return lines;
   }
 
   function validAttemptId(id) {
-    return typeof id === "string" && UUID.test(id);
+    return typeof id === 'string' && UUID.test(id);
   }
 
   function validSlug(s) {
-    return typeof s === "string" && SLUG.test(s) && s.length <= 100;
+    return typeof s === 'string' && SLUG.test(s) && s.length <= 100;
   }
 
   const lib = {
@@ -929,5 +1020,5 @@
     queuedMessage,
   };
   root.LeetgrinderLib = lib;
-  if (typeof module === "object" && module.exports) module.exports = lib;
+  if (typeof module === 'object' && module.exports) module.exports = lib;
 })(globalThis);

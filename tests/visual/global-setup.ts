@@ -10,9 +10,13 @@ export default async function globalSetup(config: FullConfig) {
   const login = await fetch(`${baseURL}/api/auth/login`, {
     method: 'POST',
     headers: { origin: baseURL, 'content-type': 'application/json' },
-    body: JSON.stringify({ username: process.env.AUTH_USERNAME || 'visual', password: process.env.TEST_AUTH_PASSWORD || 'playwright-ci-password' }),
+    body: JSON.stringify({
+      username: process.env.AUTH_USERNAME || 'visual',
+      password: process.env.TEST_AUTH_PASSWORD || 'playwright-ci-password',
+    }),
   });
-  if (!login.ok) throw new Error(`Login failed with status ${login.status}. Run the suite with scripts/visual-tests.sh.`);
+  if (!login.ok)
+    throw new Error(`Login failed with status ${login.status}. Run the suite with scripts/visual-tests.sh.`);
   const session = login.headers.get('set-cookie')?.match(/^session=([^;]+)/)?.[1];
   if (!session) throw new Error('Login response had no session cookie.');
 
@@ -21,19 +25,45 @@ export default async function globalSetup(config: FullConfig) {
     headers: { origin: baseURL, 'content-type': 'application/json', cookie: `session=${session}` },
     body: JSON.stringify({ setupCompletedAt: '2026-11-01T12:00:00Z' }),
   });
-  if (!settings.ok) throw new Error(`PATCH /api/settings failed with status ${settings.status}: ${await settings.text()}`);
+  if (!settings.ok)
+    throw new Error(`PATCH /api/settings failed with status ${settings.status}: ${await settings.text()}`);
 
   const todos = await fetch(`${baseURL}/leetgrinder/todos/sets`, {
     method: 'POST',
     redirect: 'manual',
     headers: { origin: baseURL, 'content-type': 'application/x-www-form-urlencoded', cookie: `session=${session}` },
-    body: new URLSearchParams({ title: 'Graphs', problems: ['number-of-islands', 'clone-graph', 'pacific-atlantic-water-flow', 'course-schedule', 'rotting-oranges', 'two-sum'].join('\n') }),
+    body: new URLSearchParams({
+      title: 'Graphs',
+      problems: [
+        'number-of-islands',
+        'clone-graph',
+        'pacific-atlantic-water-flow',
+        'course-schedule',
+        'rotting-oranges',
+        'two-sum',
+      ].join('\n'),
+    }),
   });
-  if (todos.status !== 303) throw new Error(`Creating the todo set failed with status ${todos.status}: ${await todos.text()}`);
+  if (todos.status !== 303)
+    throw new Error(`Creating the todo set failed with status ${todos.status}: ${await todos.text()}`);
 
   fs.mkdirSync('playwright/.auth', { recursive: true });
-  fs.writeFileSync('playwright/.auth/visual-state.json', JSON.stringify({
-    cookies: [{ name: 'session', value: session, domain: new URL(baseURL).hostname, path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' as const }],
-    origins: [],
-  }));
+  fs.writeFileSync(
+    'playwright/.auth/visual-state.json',
+    JSON.stringify({
+      cookies: [
+        {
+          name: 'session',
+          value: session,
+          domain: new URL(baseURL).hostname,
+          path: '/',
+          expires: -1,
+          httpOnly: true,
+          secure: false,
+          sameSite: 'Lax' as const,
+        },
+      ],
+      origins: [],
+    }),
+  );
 }

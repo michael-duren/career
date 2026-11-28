@@ -7,7 +7,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-wave: '1'
   name: whisper
   namespace: career-strategy
 spec:
@@ -16,10 +16,10 @@ spec:
   strategy:
     type: Recreate
   selector:
-    matchLabels: {app: whisper}
+    matchLabels: { app: whisper }
   template:
     metadata:
-      labels: {app: whisper}
+      labels: { app: whisper }
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -30,33 +30,33 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
-        seccompProfile: {type: RuntimeDefault}
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: whisper
           image: docker.io/library/career-whisper:v1.7.6-94e9d9829b78
           imagePullPolicy: Never
           ports:
-            - {name: http, containerPort: 8080}
+            - { name: http, containerPort: 8080 }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
-            capabilities: {drop: [ALL]}
+            capabilities: { drop: [ALL] }
           resources:
-            requests: {cpu: "1", memory: 512Mi}
-            limits: {cpu: "2", memory: 2Gi}
+            requests: { cpu: '1', memory: 512Mi }
+            limits: { cpu: '2', memory: 2Gi }
           readinessProbe:
-            tcpSocket: {port: http}
+            tcpSocket: { port: http }
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
-            tcpSocket: {port: http}
+            tcpSocket: { port: http }
             initialDelaySeconds: 30
             periodSeconds: 20
           volumeMounts:
-            - {name: temp, mountPath: /tmp}
+            - { name: temp, mountPath: /tmp }
       volumes:
         - name: temp
-          emptyDir: {sizeLimit: 256Mi}
+          emptyDir: { sizeLimit: 256Mi }
 ---
 apiVersion: v1
 kind: Service
@@ -65,9 +65,9 @@ metadata:
   namespace: career-strategy
 spec:
   type: ClusterIP
-  selector: {app: whisper}
+  selector: { app: whisper }
   ports:
-    - {name: http, port: 8080, targetPort: http}
+    - { name: http, port: 8080, targetPort: http }
 ---
 # Only Career app pods may reach whisper; whisper itself has no egress (audio stays local).
 apiVersion: networking.k8s.io/v1
@@ -77,12 +77,12 @@ metadata:
   namespace: career-strategy
 spec:
   podSelector:
-    matchLabels: {app: whisper}
+    matchLabels: { app: whisper }
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
         - podSelector:
-            matchLabels: {app: career}
+            matchLabels: { app: career }
       ports:
-        - {protocol: TCP, port: 8080}
+        - { protocol: TCP, port: 8080 }
   egress: []

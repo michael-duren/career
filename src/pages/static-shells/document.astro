@@ -2,4 +2,9 @@
 import DocsLayout from '../../layouts/DocsLayout.astro';
 import { DocumentView } from '../../components/StaticDataViews';
 ---
-<DocsLayout page title="Reference page"><div class="max-w-[920px] md:pt-6"><DocumentView client:only="react" /></div></DocsLayout>
+
+<DocsLayout page title="Reference page">
+  <div class="max-w-[920px] md:pt-6">
+    <DocumentView client:only="react" />
+  </div>
+</DocsLayout>

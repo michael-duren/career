@@ -24,14 +24,34 @@ export interface Connection {
 }
 /** Catch-up queue stages in order (internal/database/connection_queue.go). */
 export const CONNECTION_STAGES = ['to_contact', 'messaged', 'follow_up', 'referral_ask'] as const;
-export type ConnectionStage = typeof CONNECTION_STAGES[number];
+export type ConnectionStage = (typeof CONNECTION_STAGES)[number];
 /** This week's "sent" count against the weekly target, Monday to Sunday. */
-export interface CatchUpWeek { start: string; end: string; sent: number; target: number }
+export interface CatchUpWeek {
+  start: string;
+  end: string;
+  sent: number;
+  target: number;
+}
 /** GET /api/connections/queue: everyone queued, snoozed included, by stage then name. */
-export interface ConnectionQueue { today: string; week: CatchUpWeek; connections: Connection[]; revisions: Record<string, string> }
+export interface ConnectionQueue {
+  today: string;
+  week: CatchUpWeek;
+  connections: Connection[];
+  revisions: Record<string, string>;
+}
 /** Column and heading names per stage; short names fit the four "move to" buttons. */
-export const STAGE_LABELS: Record<ConnectionStage, string> = { to_contact: 'To contact', messaged: 'Messaged', follow_up: 'Follow up', referral_ask: 'Referral ask' };
-export const STAGE_SHORT: Record<ConnectionStage, string> = { to_contact: 'To contact', messaged: 'Messaged', follow_up: 'Follow up', referral_ask: 'Referral' };
+export const STAGE_LABELS: Record<ConnectionStage, string> = {
+  to_contact: 'To contact',
+  messaged: 'Messaged',
+  follow_up: 'Follow up',
+  referral_ask: 'Referral ask',
+};
+export const STAGE_SHORT: Record<ConnectionStage, string> = {
+  to_contact: 'To contact',
+  messaged: 'Messaged',
+  follow_up: 'Follow up',
+  referral_ask: 'Referral',
+};
 /** What to do next for someone at each stage. */
 export const NEXT_ACTIONS: Record<ConnectionStage, string> = {
   to_contact: "Send a first message: mention what you're building and ask for a 20-minute chat.",
@@ -39,18 +59,39 @@ export const NEXT_ACTIONS: Record<ConnectionStage, string> = {
   follow_up: 'Send a thank-you and line up a referral ask.',
   referral_ask: 'Ask for a referral.',
 };
-export interface ConnectionImport { parsed: number; created: number; updated: number; unchanged: number; skipped: number; linked: number; messagesMatched: number }
-export interface QueueItem { connection: Connection; due: string; overdueDays: number; reason: 'manual' | 'cadence' }
+export interface ConnectionImport {
+  parsed: number;
+  created: number;
+  updated: number;
+  unchanged: number;
+  skipped: number;
+  linked: number;
+  messagesMatched: number;
+}
+export interface QueueItem {
+  connection: Connection;
+  due: string;
+  overdueDays: number;
+  reason: 'manual' | 'cadence';
+}
 
 export const CADENCES = [14, 30, 60, 90, 180, 365] as const;
 const DAY = 86400000;
 
-function utc(date: string): number { return Date.parse(`${date}T00:00:00Z`); }
-export function addDays(date: string, days: number): string { return new Date(utc(date) + days * DAY).toISOString().slice(0, 10); }
-export function daysBetween(from: string, to: string): number { return Math.round((utc(to) - utc(from)) / DAY); }
+function utc(date: string): number {
+  return Date.parse(`${date}T00:00:00Z`);
+}
+export function addDays(date: string, days: number): string {
+  return new Date(utc(date) + days * DAY).toISOString().slice(0, 10);
+}
+export function daysBetween(from: string, to: string): number {
+  return Math.round((utc(to) - utc(from)) / DAY);
+}
 
 /** The last known touchpoint: a conversation, else the day you connected. */
-export function lastTouch(c: Connection): string | undefined { return c.lastContactedOn ?? c.connectedOn; }
+export function lastTouch(c: Connection): string | undefined {
+  return c.lastContactedOn ?? c.connectedOn;
+}
 
 /** Next catch-up date, or undefined when no cadence is set. Never-contacted people are due immediately. */
 export function nextDue(c: Connection, today: string): string | undefined {
@@ -71,10 +112,20 @@ export function catchUpQueue(connections: Connection[], today: string): QueueIte
 }
 
 /** Logging a conversation clears the manual flag and restarts the cadence. */
-export function markCaughtUp(c: Connection, today: string): Connection { return { ...c, lastContactedOn: today, queued: false }; }
+export function markCaughtUp(c: Connection, today: string): Connection {
+  return { ...c, lastContactedOn: today, queued: false };
+}
 
 export function initials(name: string): string {
-  return name.split(/\s+/).filter(Boolean).map(word => word[0]).join('').slice(0, 2).toUpperCase() || '?';
+  return (
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(word => word[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase() || '?'
+  );
 }
 
 export function relativeDays(date: string | undefined, today: string): string {
@@ -93,7 +144,17 @@ export function matchesQuery(c: Connection, query: string): boolean {
 }
 
 export function newConnection(company?: { slug: string; title: string }): Connection {
-  return { id: crypto.randomUUID(), name: '', role: '', companyName: company?.title ?? '', companySlug: company?.slug, email: '', queued: false, notes: '', tags: [] };
+  return {
+    id: crypto.randomUUID(),
+    name: '',
+    role: '',
+    companyName: company?.title ?? '',
+    companySlug: company?.slug,
+    email: '',
+    queued: false,
+    notes: '',
+    tags: [],
+  };
 }
 
 export function photoURL(c: Connection): string | undefined {
@@ -109,7 +170,8 @@ export function connectionsByCompany(connections: Connection[]): Map<string, Con
     group.push(connection);
     groups.set(connection.companySlug, group);
   }
-  for (const group of groups.values()) group.sort((a, b) => (lastTouch(b) ?? '').localeCompare(lastTouch(a) ?? '') || a.name.localeCompare(b.name));
+  for (const group of groups.values())
+    group.sort((a, b) => (lastTouch(b) ?? '').localeCompare(lastTouch(a) ?? '') || a.name.localeCompare(b.name));
   return groups;
 }
 
@@ -120,15 +182,41 @@ export function avatarStack<T>(people: T[], max: number): { shown: T[]; overflow
   return { shown, overflow: people.length - shown.length };
 }
 
-const LEGAL_SUFFIXES = new Set(['inc', 'llc', 'ltd', 'limited', 'corp', 'corporation', 'co', 'company', 'gmbh', 'plc', 'sa', 'ag', 'bv', 'the']);
+const LEGAL_SUFFIXES = new Set([
+  'inc',
+  'llc',
+  'ltd',
+  'limited',
+  'corp',
+  'corporation',
+  'co',
+  'company',
+  'gmbh',
+  'plc',
+  'sa',
+  'ag',
+  'bv',
+  'the',
+]);
 
 /** Lowercase, drop punctuation and legal suffixes; mirrors NormalizeCompany in internal/linkedin/linkedin.go. */
 export function normalizeCompany(name: string): string {
-  return name.toLowerCase().replaceAll('&', ' and ').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(word => word && !LEGAL_SUFFIXES.has(word)).join(' ');
+  return name
+    .toLowerCase()
+    .replaceAll('&', ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(' ')
+    .filter(word => word && !LEGAL_SUFFIXES.has(word))
+    .join(' ');
 }
 
 /** One employer in the network: a tracked company (slug) or a LinkedIn company name. */
-export interface Employer { key: string; name: string; count: number; slug?: string }
+export interface Employer {
+  key: string;
+  name: string;
+  count: number;
+  slug?: string;
+}
 
 /**
  * Normalized names of tracked companies (title and last slug segment) to their slug, like the
@@ -138,7 +226,10 @@ export interface Employer { key: string; name: string; count: number; slug?: str
 export function trackedNames(titles: Map<string, string>): Map<string, string> {
   const names = new Map<string, string>();
   for (const [slug, title] of titles) {
-    for (const key of [normalizeCompany(title), normalizeCompany(slug.slice(slug.lastIndexOf('/') + 1).replaceAll('-', ' '))]) {
+    for (const key of [
+      normalizeCompany(title),
+      normalizeCompany(slug.slice(slug.lastIndexOf('/') + 1).replaceAll('-', ' ')),
+    ]) {
       if (key && !names.has(key)) names.set(key, slug);
     }
   }
@@ -169,18 +260,29 @@ export function employers(connections: Connection[], titles?: Map<string, string
     const key = employerKey(c, tracked);
     if (!key) continue;
     const group = groups.get(key);
-    if (group) { group.count++; continue; }
+    if (group) {
+      group.count++;
+      continue;
+    }
     const slug = key.startsWith('slug:') ? key.slice(5) : undefined;
-    groups.set(key, slug
-      ? { key, name: titles?.get(slug) ?? (c.companyName.trim() || slug), count: 1, slug }
-      : { key, name: c.companyName.trim(), count: 1 });
+    groups.set(
+      key,
+      slug
+        ? { key, name: titles?.get(slug) ?? (c.companyName.trim() || slug), count: 1, slug }
+        : { key, name: c.companyName.trim(), count: 1 },
+    );
   }
   return [...groups.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
 /** A URL-safe company slug from its name ("Prime Digital Academy" -> "prime-digital-academy"). */
 export function companySlug(title: string): string {
-  return title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 80).replace(/^-+|-+$/g, '');
+  return title
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 80)
+    .replace(/^-+|-+$/g, '');
 }
 
 /**
@@ -190,26 +292,41 @@ export function companySlug(title: string): string {
  */
 export function newCompanyEntry(title: string, slug: string) {
   return {
-    slug, title, category: 'From connections', type: 'company', status: 'not_started', featured: false, priority: 'medium', tags: [],
+    slug,
+    title,
+    category: 'From connections',
+    type: 'company',
+    status: 'not_started',
+    featured: false,
+    priority: 'medium',
+    tags: [],
     url: `https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(title)}`,
     body: '## Why\n\n## Steps\n\n- [ ] Identify one person at the company to connect with\n- [ ] Reach out and start building a relationship\n- [ ] Research team & open roles\n- [ ] Tailor resume/cover letter\n- [ ] Apply\n\n## Log\n',
   };
 }
 
 /** Snoozed: hidden from the catch-up queue while snoozedUntil is after today. */
-export function isSnoozed(c: Connection, today: string): boolean { return !!c.snoozedUntil && c.snoozedUntil > today; }
+export function isSnoozed(c: Connection, today: string): boolean {
+  return !!c.snoozedUntil && c.snoozedUntil > today;
+}
 
 /** The catch-up board: everyone with a stage who is not snoozed, per stage in order, by name. */
-export function queueLanes(connections: Connection[], today: string): { stage: ConnectionStage; people: Connection[] }[] {
+export function queueLanes(
+  connections: Connection[],
+  today: string,
+): { stage: ConnectionStage; people: Connection[] }[] {
   return CONNECTION_STAGES.map(stage => ({
     stage,
-    people: connections.filter(c => c.stage === stage && !isSnoozed(c, today)).sort((a, b) => a.name.localeCompare(b.name)),
+    people: connections
+      .filter(c => c.stage === stage && !isSnoozed(c, today))
+      .sort((a, b) => a.name.localeCompare(b.name)),
   }));
 }
 
 /** Snoozed queue members, soonest back first. */
 export function snoozedPeople(connections: Connection[], today: string): Connection[] {
-  return connections.filter(c => !!c.stage && isSnoozed(c, today))
+  return connections
+    .filter(c => !!c.stage && isSnoozed(c, today))
     .sort((a, b) => (a.snoozedUntil ?? '').localeCompare(b.snoozedUntil ?? '') || a.name.localeCompare(b.name));
 }
 
@@ -218,7 +335,8 @@ export function snoozedPeople(connections: Connection[], today: string): Connect
  * GET /api/connections?linked=1 returns: company_slug IS NOT NULL) and not queued yet, most recently in touch first.
  */
 export function queueCandidates(connections: Connection[]): Connection[] {
-  return connections.filter(c => !!c.companySlug && !c.stage)
+  return connections
+    .filter(c => !!c.companySlug && !c.stage)
     .sort((a, b) => (lastTouch(b) ?? '').localeCompare(lastTouch(a) ?? '') || a.name.localeCompare(b.name));
 }
 
@@ -240,7 +358,8 @@ export const CATCH_UP_GOAL_KEY = 'catchUpQueue';
 
 /** Goals the strip can link: not done or dropped, earliest start first. */
 export function linkableGoals(goals: Goal[]): Goal[] {
-  return goals.filter(g => g.status === 'planned' || g.status === 'active')
+  return goals
+    .filter(g => g.status === 'planned' || g.status === 'active')
     .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.title.localeCompare(b.title));
 }
 

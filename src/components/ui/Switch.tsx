@@ -1,7 +1,10 @@
 import type { ButtonHTMLAttributes } from 'react';
 import { cn } from '../../lib/utils';
 
-type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type' | 'onChange' | 'role' | 'aria-checked' | 'disabled'> & {
+type Props = Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  'type' | 'onChange' | 'role' | 'aria-checked' | 'disabled'
+> & {
   checked: boolean;
   onCheckedChange?: (checked: boolean) => void;
   // locked: the switch cannot change (a dependency is off); drawn with a dashed track. It sets
@@ -25,7 +28,9 @@ export function Switch({ checked, onCheckedChange, locked = false, className, on
       }}
       {...props}
     >
-      <span className="ui-switch__track" aria-hidden="true"><span className="ui-switch__knob" /></span>
+      <span className="ui-switch__track" aria-hidden="true">
+        <span className="ui-switch__knob" />
+      </span>
     </button>
   );
 }

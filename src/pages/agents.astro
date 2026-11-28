@@ -2,6 +2,7 @@
 import DocsLayout from '../layouts/DocsLayout.astro';
 import { AgentContextView } from '../components/AgentContextView';
 ---
+
 <DocsLayout page title="Agent context" description="Your goals as Markdown or JSON, ready to hand to an AI assistant">
   <AgentContextView client:only="react" />
 </DocsLayout>

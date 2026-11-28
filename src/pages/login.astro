@@ -1,7 +1,6 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import '../styles/global.css';
-
 ---
 
 <Layout title="Login - Career Strategy">
@@ -26,11 +25,13 @@ import '../styles/global.css';
               id="username"
               name="username"
               type="text"
-              autocomplete="username" autocapitalize="none" spellcheck="false"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
               required
               class="ui-field__input"
               placeholder="Enter username"
-            >
+            />
           </label>
           <label class="ui-field">
             <span class="ui-label">Password</span>
@@ -42,15 +43,19 @@ import '../styles/global.css';
               required
               class="ui-field__input"
               placeholder="Enter password"
-            >
+            />
           </label>
 
           <!-- Always rendered (screen-reader-only while empty) so the alert is announced when its text changes. -->
           <p id="error-message" role="alert" class="ui-sr-only text-sm text-accent"></p>
 
           <div class="flex flex-col gap-3">
-            <button type="submit" class="ui-btn ui-btn--primary w-full">Sign in</button>
-            <button type="reset" class="ui-btn w-full">Cancel</button>
+            <button type="submit" class="ui-btn ui-btn--primary w-full">
+              Sign in
+            </button>
+            <button type="reset" class="ui-btn w-full">
+              Cancel
+            </button>
           </div>
         </form>
 
@@ -66,12 +71,18 @@ import '../styles/global.css';
     const form = document.getElementById('login-form') as HTMLFormElement;
     const errorMessage = document.getElementById('error-message') as HTMLParagraphElement;
 
-    const clearError = () => { errorMessage.classList.add('ui-sr-only'); errorMessage.textContent = ''; };
-    const showError = (text: string) => { errorMessage.textContent = text; errorMessage.classList.remove('ui-sr-only'); };
+    const clearError = () => {
+      errorMessage.classList.add('ui-sr-only');
+      errorMessage.textContent = '';
+    };
+    const showError = (text: string) => {
+      errorMessage.textContent = text;
+      errorMessage.classList.remove('ui-sr-only');
+    };
 
     form.addEventListener('reset', clearError);
 
-    form.addEventListener('submit', async (e) => {
+    form.addEventListener('submit', async e => {
       e.preventDefault();
 
       const formData = new FormData(form);
@@ -86,15 +97,24 @@ import '../styles/global.css';
         if (result.authenticated) {
           // A new install (setup never finished) goes through first-run setup first. If settings
           // can't be read, carry on to the page: setup stays reachable from Settings → General.
-          const settings = await loadSettings().catch((e: unknown) => { console.warn('Settings could not be loaded after login; skipping the setup check.', e); return null; });
+          const settings = await loadSettings().catch((e: unknown) => {
+            console.warn('Settings could not be loaded after login; skipping the setup check.', e);
+            return null;
+          });
           if (settings && !settings.setupCompletedAt) {
             window.location.href = '/setup';
             return;
           }
           // Redirect to home or previous page
           // Resolve before checking: browsers treat paths like /\evil.com as protocol-relative.
-          const redirectTo = new URL(new URLSearchParams(window.location.search).get('redirect') || '/', window.location.origin);
-          window.location.href = redirectTo.origin === window.location.origin ? redirectTo.pathname + redirectTo.search + redirectTo.hash : '/';
+          const redirectTo = new URL(
+            new URLSearchParams(window.location.search).get('redirect') || '/',
+            window.location.origin,
+          );
+          window.location.href =
+            redirectTo.origin === window.location.origin
+              ? redirectTo.pathname + redirectTo.search + redirectTo.hash
+              : '/';
         } else {
           showError(result.error || 'Invalid credentials');
         }

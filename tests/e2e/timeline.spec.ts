@@ -4,13 +4,34 @@ import { test, expect, type Page } from '@playwright/test';
 // late/active split is deterministic; saving goals is covered by the Go goal tests.
 
 const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
-const goal = (id: string, title: string, status: string, startDate: string, endDate: string, steps: { id: string; title: string; done: boolean }[] = []) => ({
-  id, title, status, startDate, endDate, steps, color: '#86efac', dailyHours: 1, dependsOn: [], notes: [], metadata: {},
-  createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-02T15:30:00Z',
+const goal = (
+  id: string,
+  title: string,
+  status: string,
+  startDate: string,
+  endDate: string,
+  steps: { id: string; title: string; done: boolean }[] = [],
+) => ({
+  id,
+  title,
+  status,
+  startDate,
+  endDate,
+  steps,
+  color: '#86efac',
+  dailyHours: 1,
+  dependsOn: [],
+  notes: [],
+  metadata: {},
+  createdAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-02T15:30:00Z',
 });
 const goals = [
   goal('late', 'Overdue reading', 'active', day(-80), day(-10)),
-  goal('sys', 'System design prep', 'active', day(-30), day(60), [{ id: 's1', title: 'Caching', done: true }, { id: 's2', title: 'Queues', done: false }]),
+  goal('sys', 'System design prep', 'active', day(-30), day(60), [
+    { id: 's1', title: 'Caching', done: true },
+    { id: 's2', title: 'Queues', done: false },
+  ]),
   goal('done', 'Resume refresh', 'done', day(-60), day(-40)),
   goal('next', 'Apply to companies', 'planned', day(20), day(120)),
 ];
@@ -19,7 +40,8 @@ async function mockGoals(page: Page, list = goals) {
   const saved: Record<string, unknown>[] = [];
   await page.route('**/api/scheduler/goal-hours', route => route.fulfill({ json: { goals: {} } }));
   await page.route('**/api/goals', async route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: { goals: list, revisions: Object.fromEntries(list.map(g => [g.id, 'r1'])) } });
+    if (route.request().method() === 'GET')
+      return route.fulfill({ json: { goals: list, revisions: Object.fromEntries(list.map(g => [g.id, 'r1'])) } });
     const body = route.request().postDataJSON();
     saved.push(body);
     await route.fulfill({ json: { goal: body.goal, revision: 'r2' } });
@@ -38,7 +60,11 @@ test.describe('desktop', () => {
     await expect(counts).toHaveText(['02', '01', '01', '01']);
     await expect(main.getByRole('heading', { level: 1, name: 'Goal timeline' })).toBeVisible();
     // Fit: the axis starts at the first goal's month, not a fixed Aug-Jul window.
-    const first = new Date(`${day(-80)}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+    const first = new Date(`${day(-80)}T00:00:00Z`).toLocaleDateString('en-US', {
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
     await expect(main.locator('.tl-header .ui-label').first()).toHaveText(new RegExp(`^${first} – `));
     await expect(main.getByRole('button', { name: /^Overdue reading: .*, late$/ })).toBeVisible();
     await expect(main.locator('.tl-desktop .tl-row--late .tl-tag')).toHaveText('late');
@@ -89,7 +115,9 @@ test.describe('desktop', () => {
   });
 
   test('a goal spanning the whole axis keeps its tag inside the timeline', async ({ page }) => {
-    await mockGoals(page, [goal('all', 'Whole year', 'active', day(-150), day(150), [{ id: 'x', title: 'X', done: false }])]);
+    await mockGoals(page, [
+      goal('all', 'Whole year', 'active', day(-150), day(150), [{ id: 'x', title: 'X', done: false }]),
+    ]);
     await page.goto('/timeline');
     const track = (await page.locator('main .tl-desktop .tl-track').first().boundingBox())!;
     const tag = (await page.locator('main .tl-desktop .tl-tag').boundingBox())!;
@@ -100,7 +128,9 @@ test.describe('desktop', () => {
   test('a ?goal= link opens that goal', async ({ page }) => {
     await mockGoals(page);
     await page.goto('/timeline?goal=sys');
-    await expect(page.getByRole('dialog', { name: 'Goal details' }).getByLabel('Name')).toHaveValue('System design prep');
+    await expect(page.getByRole('dialog', { name: 'Goal details' }).getByLabel('Name')).toHaveValue(
+      'System design prep',
+    );
   });
 });
 

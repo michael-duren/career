@@ -2,4 +2,7 @@
 import DocsLayout from '../../layouts/DocsLayout.astro';
 import { SettingsPage } from '../../components/SettingsPage';
 ---
-<DocsLayout title="Theme · Settings" description="Choose the theme" wide><SettingsPage section="theme" client:only="react" /></DocsLayout>
+
+<DocsLayout title="Theme · Settings" description="Choose the theme" wide>
+  <SettingsPage section="theme" client:only="react" />
+</DocsLayout>

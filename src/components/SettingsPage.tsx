@@ -1,8 +1,26 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { AuthService, signOut } from '../lib/auth';
 import {
-  DEFAULT_SETTINGS, MODULE_DESCRIPTIONS, MODULE_IDS, SETTINGS_CHANNEL, SETTINGS_EVENT, appearsIn, enabledModules, isEnabled, loadSettings,
-  lockedBy, moduleById, moduleStatus, moveModule, orderedModules, saveSettings, settingsSchema, tabBarHint, tabBarModules, type ModuleId, type Settings,
+  DEFAULT_SETTINGS,
+  MODULE_DESCRIPTIONS,
+  MODULE_IDS,
+  SETTINGS_CHANNEL,
+  SETTINGS_EVENT,
+  appearsIn,
+  enabledModules,
+  isEnabled,
+  loadSettings,
+  lockedBy,
+  moduleById,
+  moduleStatus,
+  moveModule,
+  orderedModules,
+  saveSettings,
+  settingsSchema,
+  tabBarHint,
+  tabBarModules,
+  type ModuleId,
+  type Settings,
   type SettingsPatch,
 } from '../lib/modules';
 import { HatchFill, Label, Switch, buttonClassName } from './ui';
@@ -42,7 +60,12 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
         ))}
       </nav>
       <div className="min-w-0">
-        <a href="/more" className="mb-1 -mt-2 flex min-h-11 items-center self-start font-mono text-[11px] tracking-[0.12em] text-ink-60 no-underline hover:text-ink md:hidden">← MORE</a>
+        <a
+          href="/more"
+          className="mb-1 -mt-2 flex min-h-11 items-center self-start font-mono text-[11px] tracking-[0.12em] text-ink-60 no-underline hover:text-ink md:hidden"
+        >
+          ← MORE
+        </a>
         {section === 'general' && <GeneralSection />}
         {section === 'modules' && <ModulesSection />}
         {section === 'theme' && <ThemeSection />}
@@ -81,9 +104,11 @@ function ModulesSection() {
   latest.current = settings;
 
   useEffect(() => {
-    loadSettings().then(setSettings, (e: unknown) => setLoadError(e instanceof Error ? e.message : 'Settings could not be loaded. Try again.'));
+    loadSettings().then(setSettings, (e: unknown) =>
+      setLoadError(e instanceof Error ? e.message : 'Settings could not be loaded. Try again.'),
+    );
     fetch('/api/counts?all=1', { cache: 'no-store' })
-      .then(response => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
+      .then(response => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
       .then((body: { counts?: Record<string, number> }) => setCounts(body.counts ?? {}))
       .catch((e: unknown) => console.warn('Module counts could not be loaded; paused modules show no count.', e));
     const update = (value: unknown) => {
@@ -94,7 +119,10 @@ function ModulesSection() {
     window.addEventListener(SETTINGS_EVENT, onEvent);
     const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(SETTINGS_CHANNEL) : null;
     channel?.addEventListener('message', event => update(event.data));
-    return () => { window.removeEventListener(SETTINGS_EVENT, onEvent); channel?.close(); };
+    return () => {
+      window.removeEventListener(SETTINGS_EVENT, onEvent);
+      channel?.close();
+    };
   }, []);
 
   function save(next: Settings, patch: SettingsPatch) {
@@ -104,20 +132,25 @@ function ModulesSection() {
     pending.current++;
     const run = queue.current.then(() => saveSettings(patch));
     queue.current = run.catch(() => undefined);
-    run.then(saved => {
-      pending.current--;
-      if (pending.current === 0) setSettings(saved);
-    }, async (e: unknown) => {
-      pending.current--;
-      setSaveError(e instanceof Error ? e.message : 'Settings could not be saved. Try again.');
-      // Show what is really saved again.
-      if (pending.current === 0) {
-        await loadSettings().then(setSettings, (reload: unknown) => {
-          console.warn('Saved settings could not be reloaded after a failed save.', reload);
-          setSaveError(`${e instanceof Error ? e.message : 'Settings could not be saved.'} Reload the page to see what is saved.`);
-        });
-      }
-    });
+    run.then(
+      saved => {
+        pending.current--;
+        if (pending.current === 0) setSettings(saved);
+      },
+      async (e: unknown) => {
+        pending.current--;
+        setSaveError(e instanceof Error ? e.message : 'Settings could not be saved. Try again.');
+        // Show what is really saved again.
+        if (pending.current === 0) {
+          await loadSettings().then(setSettings, (reload: unknown) => {
+            console.warn('Saved settings could not be reloaded after a failed save.', reload);
+            setSaveError(
+              `${e instanceof Error ? e.message : 'Settings could not be saved.'} Reload the page to see what is saved.`,
+            );
+          });
+        }
+      },
+    );
   }
 
   function toggle(id: ModuleId) {
@@ -133,7 +166,15 @@ function ModulesSection() {
     save({ ...base, moduleOrder: order }, { moduleOrder: order });
   }
 
-  if (loadError) return <><SectionHeading heading="Modules" /><p role="alert" className="mt-4 text-sm text-accent">{loadError}</p></>;
+  if (loadError)
+    return (
+      <>
+        <SectionHeading heading="Modules" />
+        <p role="alert" className="mt-4 text-sm text-accent">
+          {loadError}
+        </p>
+      </>
+    );
   const current = settings ?? DEFAULT_SETTINGS;
   const onCount = enabledModules(current).length;
 
@@ -143,46 +184,92 @@ function ModulesSection() {
         <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between md:gap-8">
           <div className="flex flex-col gap-1.5 md:gap-2">
             <Label>{settings ? `${onCount} of ${MODULE_IDS.length} on` : ' '}</Label>
-            <h1 id="modules-heading" className={title}>Modules</h1>
+            <h1 id="modules-heading" className={title}>
+              Modules
+            </h1>
           </div>
           <p className={`${intro} md:max-w-[300px] md:text-right`}>
             <span className="md:hidden">Off hides a module everywhere. Your data is kept.</span>
-            <span className="hidden md:inline">Turning a module off hides it everywhere. Its data is kept, and comes back when you turn it on.</span>
+            <span className="hidden md:inline">
+              Turning a module off hides it everywhere. Its data is kept, and comes back when you turn it on.
+            </span>
           </p>
         </div>
-        {saveError && <p role="alert" className="mt-4 text-sm text-accent">{saveError}</p>}
-        <div aria-hidden="true" className="ui-label mt-5 hidden grid-cols-[52px_minmax(0,1fr)_200px] gap-[18px] border-b border-ink pb-1.5 md:grid xl:grid-cols-[52px_minmax(0,1fr)_260px]">
-          <span /><span>Module</span><span>Appears in</span>
+        {saveError && (
+          <p role="alert" className="mt-4 text-sm text-accent">
+            {saveError}
+          </p>
+        )}
+        <div
+          aria-hidden="true"
+          className="ui-label mt-5 hidden grid-cols-[52px_minmax(0,1fr)_200px] gap-[18px] border-b border-ink pb-1.5 md:grid xl:grid-cols-[52px_minmax(0,1fr)_260px]"
+        >
+          <span />
+          <span>Module</span>
+          <span>Appears in</span>
         </div>
         <ul className="m-0 mt-2.5 list-none p-0 md:mt-0">
-          {settings && MODULE_IDS.map(id => {
-            const m = moduleById(id);
-            const on = isEnabled(settings, id);
-            const locked = lockedBy(settings, id).length > 0;
-            const status = moduleStatus(settings, id, counts);
-            const nameId = `module-${id}-name`;
-            const descId = `module-${id}-desc`;
-            return (
-              <li key={id} data-module-id={id} className={`grid min-h-16 grid-cols-[minmax(0,1fr)_52px] items-center gap-3.5 border-b border-ink-14 md:min-h-[50px] md:grid-cols-[52px_minmax(0,1fr)_200px] md:gap-[18px] xl:grid-cols-[52px_minmax(0,1fr)_260px] ${on ? '' : 'md:opacity-75'}`}>
-                <Switch checked={on} locked={locked} onCheckedChange={() => toggle(id)} aria-labelledby={nameId} aria-describedby={descId} className="order-2 justify-self-end md:order-none md:justify-self-start" />
-                <span className="flex min-w-0 flex-col gap-[3px] md:gap-0.5">
-                  {/* Phone: name, description, status. Desktop: the status sits after the name. */}
-                  <span className="contents md:flex md:flex-wrap md:items-baseline md:gap-x-2.5">
-                    <span id={nameId} className="text-base font-light">{m.label}</span>
-                    {status && <span className={`order-last font-mono text-[9.5px] tracking-[0.1em] uppercase md:order-none md:whitespace-nowrap ${statusTone[status.tone]}`}>{status.text}</span>}
-                  </span>
-                  <span id={descId} className="text-xs leading-[1.35] font-light text-ink-60 xl:truncate">{MODULE_DESCRIPTIONS[id]}{status ? <span className="ui-sr-only">. {status.text}</span> : null}</span>
-                </span>
-                <span className="hidden flex-wrap gap-1.5 md:flex" aria-label={`${m.label} appears in`}>
-                  {appearsIn(m).map(place => (
-                    <span key={place} className={`border px-[7px] py-[3px] font-mono text-[9.5px] tracking-[0.1em] ${on ? 'border-ink-50' : 'border-ink-14 text-ink-50 line-through'}`}>
-                      {on ? place : <><span className="ui-sr-only">not in </span>{place}</>}
+          {settings &&
+            MODULE_IDS.map(id => {
+              const m = moduleById(id);
+              const on = isEnabled(settings, id);
+              const locked = lockedBy(settings, id).length > 0;
+              const status = moduleStatus(settings, id, counts);
+              const nameId = `module-${id}-name`;
+              const descId = `module-${id}-desc`;
+              return (
+                <li
+                  key={id}
+                  data-module-id={id}
+                  className={`grid min-h-16 grid-cols-[minmax(0,1fr)_52px] items-center gap-3.5 border-b border-ink-14 md:min-h-[50px] md:grid-cols-[52px_minmax(0,1fr)_200px] md:gap-[18px] xl:grid-cols-[52px_minmax(0,1fr)_260px] ${on ? '' : 'md:opacity-75'}`}
+                >
+                  <Switch
+                    checked={on}
+                    locked={locked}
+                    onCheckedChange={() => toggle(id)}
+                    aria-labelledby={nameId}
+                    aria-describedby={descId}
+                    className="order-2 justify-self-end md:order-none md:justify-self-start"
+                  />
+                  <span className="flex min-w-0 flex-col gap-[3px] md:gap-0.5">
+                    {/* Phone: name, description, status. Desktop: the status sits after the name. */}
+                    <span className="contents md:flex md:flex-wrap md:items-baseline md:gap-x-2.5">
+                      <span id={nameId} className="text-base font-light">
+                        {m.label}
+                      </span>
+                      {status && (
+                        <span
+                          className={`order-last font-mono text-[9.5px] tracking-[0.1em] uppercase md:order-none md:whitespace-nowrap ${statusTone[status.tone]}`}
+                        >
+                          {status.text}
+                        </span>
+                      )}
                     </span>
-                  ))}
-                </span>
-              </li>
-            );
-          })}
+                    <span id={descId} className="text-xs leading-[1.35] font-light text-ink-60 xl:truncate">
+                      {MODULE_DESCRIPTIONS[id]}
+                      {status ? <span className="ui-sr-only">. {status.text}</span> : null}
+                    </span>
+                  </span>
+                  <span className="hidden flex-wrap gap-1.5 md:flex" aria-label={`${m.label} appears in`}>
+                    {appearsIn(m).map(place => (
+                      <span
+                        key={place}
+                        className={`border px-[7px] py-[3px] font-mono text-[9.5px] tracking-[0.1em] ${on ? 'border-ink-50' : 'border-ink-14 text-ink-50 line-through'}`}
+                      >
+                        {on ? (
+                          place
+                        ) : (
+                          <>
+                            <span className="ui-sr-only">not in </span>
+                            {place}
+                          </>
+                        )}
+                      </span>
+                    ))}
+                  </span>
+                </li>
+              );
+            })}
         </ul>
       </section>
       {settings && <TabBarSection settings={settings} onReorder={reorder} />}
@@ -196,15 +283,26 @@ function TabBarSection({ settings, onReorder }: { settings: Settings; onReorder:
   return (
     <aside aria-labelledby="tab-bar-heading" className="flex min-w-0 flex-col gap-4 md:max-w-[420px] xl:max-w-none">
       <h2 id="tab-bar-heading" className="m-0 text-xs font-medium tracking-[0.24em]">
-        <span className="md:hidden">TAB BAR PREVIEW</span><span className="hidden md:inline">PHONE TAB BAR</span>
+        <span className="md:hidden">TAB BAR PREVIEW</span>
+        <span className="hidden md:inline">PHONE TAB BAR</span>
       </h2>
       <p className={intro}>Home and More stay put. The middle three fill from your enabled modules in this order.</p>
-      <ol aria-label="Phone tab bar preview" className="m-0 grid h-[58px] list-none grid-cols-5 border border-ink-50 p-0 md:h-[62px]">
+      <ol
+        aria-label="Phone tab bar preview"
+        className="m-0 grid h-[58px] list-none grid-cols-5 border border-ink-50 p-0 md:h-[62px]"
+      >
         {tabs.map((label, i) => {
           const frame = i === 0 || i === tabs.length - 1;
           return (
-            <li key={`${label}-${i}`} className={`flex min-w-0 flex-col items-center justify-center gap-1.5 font-mono text-[8.5px] tracking-[0.08em] uppercase ${frame ? 'text-ink-60' : ''} ${i > 0 ? 'border-l border-ink-14' : ''}`}>
-              {frame ? <span aria-hidden="true" className="size-3.5 border border-ink" /> : <HatchFill className="size-3.5 border border-ink" />}
+            <li
+              key={`${label}-${i}`}
+              className={`flex min-w-0 flex-col items-center justify-center gap-1.5 font-mono text-[8.5px] tracking-[0.08em] uppercase ${frame ? 'text-ink-60' : ''} ${i > 0 ? 'border-l border-ink-14' : ''}`}
+            >
+              {frame ? (
+                <span aria-hidden="true" className="size-3.5 border border-ink" />
+              ) : (
+                <HatchFill className="size-3.5 border border-ink" />
+              )}
               {label}
             </li>
           );
@@ -282,9 +380,18 @@ function OrderList({ settings, onReorder }: { settings: Settings; onReorder: (or
           const m = moduleById(id);
           const on = isEnabled(settings, id);
           return (
-            <li key={id} data-module-id={id} className={`flex min-h-11 items-center gap-3 border-b border-ink-14 text-sm font-light ${drag?.id === id ? 'bg-ink-05' : ''}`}>
-              <span aria-hidden="true" className="font-mono text-[10px] text-ink-60">{String(i + 1).padStart(2, '0')}</span>
-              <span className={on ? '' : 'text-ink-50 line-through'}>{m.label}{on ? null : <span className="ui-sr-only"> (off)</span>}</span>
+            <li
+              key={id}
+              data-module-id={id}
+              className={`flex min-h-11 items-center gap-3 border-b border-ink-14 text-sm font-light ${drag?.id === id ? 'bg-ink-05' : ''}`}
+            >
+              <span aria-hidden="true" className="font-mono text-[10px] text-ink-60">
+                {String(i + 1).padStart(2, '0')}
+              </span>
+              <span className={on ? '' : 'text-ink-50 line-through'}>
+                {m.label}
+                {on ? null : <span className="ui-sr-only"> (off)</span>}
+              </span>
               <button
                 type="button"
                 aria-label={`Move ${m.label}, position ${i + 1} of ${shown.length}`}
@@ -303,8 +410,13 @@ function OrderList({ settings, onReorder }: { settings: Settings; onReorder: (or
           );
         })}
       </ol>
-      <p id="module-order-help" className="ui-sr-only">Drag, or use the up and down arrow keys, to move a module. The first three turned-on modules fill the phone tab bar.</p>
-      <p aria-live="polite" className="ui-sr-only">{announcement}</p>
+      <p id="module-order-help" className="ui-sr-only">
+        Drag, or use the up and down arrow keys, to move a module. The first three turned-on modules fill the phone tab
+        bar.
+      </p>
+      <p aria-live="polite" className="ui-sr-only">
+        {announcement}
+      </p>
     </>
   );
 }
@@ -316,8 +428,13 @@ function GeneralSection() {
       <SectionHeading heading="General" />
       <div className="mt-[30px] flex flex-col items-start gap-3 border-t border-ink-14 pt-5">
         <h2 className="m-0 text-xs font-medium tracking-[0.24em]">FIRST-RUN SETUP</h2>
-        <p className={intro}>Walk through focus, modules, connections, theme and a first goal again. Your data is kept; Finish saves the modules you pick.</p>
-        <a href="/setup" className={buttonClassName()}>RUN SETUP AGAIN</a>
+        <p className={intro}>
+          Walk through focus, modules, connections, theme and a first goal again. Your data is kept; Finish saves the
+          modules you pick.
+        </p>
+        <a href="/setup" className={buttonClassName()}>
+          RUN SETUP AGAIN
+        </a>
       </div>
     </section>
   );
@@ -327,7 +444,9 @@ function ThemeSection() {
   return (
     <section className="flex flex-col">
       <SectionHeading heading="Theme">
-        <p className={`${intro} md:max-w-[300px] md:text-right`}>Same drawings, different paper and ink. Change it any time.</p>
+        <p className={`${intro} md:max-w-[300px] md:text-right`}>
+          Same drawings, different paper and ink. Change it any time.
+        </p>
       </SectionHeading>
       <ThemePicker size="large" className="mt-[30px]" />
     </section>
@@ -335,14 +454,20 @@ function ThemeSection() {
 }
 
 function AccountSection() {
-  const [username] = useState(() => { try { return AuthService.getUsername(); } catch { return null; } });
+  const [username] = useState(() => {
+    try {
+      return AuthService.getUsername();
+    } catch {
+      return null;
+    }
+  });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function onSignOut() {
     setError('');
     setBusy(true);
-    if (!await signOut()) {
+    if (!(await signOut())) {
       setBusy(false);
       setError('Sign out failed. Check your connection and try again.');
     }
@@ -353,8 +478,14 @@ function AccountSection() {
       <SectionHeading heading="Account" label={username ? `Signed in as ${username}` : undefined} />
       <div className="mt-[30px] flex flex-col items-start gap-3 border-t border-ink-14 pt-5">
         <p className={intro}>Signing out ends this session on this device. Your data stays saved.</p>
-        <button type="button" className="ui-btn" disabled={busy} onClick={() => void onSignOut()}>SIGN OUT</button>
-        {error && <p role="alert" className="m-0 text-sm text-accent">{error}</p>}
+        <button type="button" className="ui-btn" disabled={busy} onClick={() => void onSignOut()}>
+          SIGN OUT
+        </button>
+        {error && (
+          <p role="alert" className="m-0 text-sm text-accent">
+            {error}
+          </p>
+        )}
       </div>
     </section>
   );

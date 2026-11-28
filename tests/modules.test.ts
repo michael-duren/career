@@ -1,12 +1,37 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SETTINGS, MODULES, MODULE_DESCRIPTIONS, MODULE_IDS, appearsIn, enabledModules, isEnabled, lockedBy, moduleForPath, moduleStatus, modulesForFocus, moreModules, moveModule, orderedModules, partEnabled, tabBarHint, tabBarModules } from '../src/lib/modules.ts';
+import {
+  DEFAULT_SETTINGS,
+  MODULES,
+  MODULE_DESCRIPTIONS,
+  MODULE_IDS,
+  appearsIn,
+  enabledModules,
+  isEnabled,
+  lockedBy,
+  moduleForPath,
+  moduleStatus,
+  modulesForFocus,
+  moreModules,
+  moveModule,
+  orderedModules,
+  partEnabled,
+  tabBarHint,
+  tabBarModules,
+} from '../src/lib/modules.ts';
 
-const settings = (modules: Record<string, boolean>, moduleOrder: string[] = [...MODULE_IDS]) => ({ modules: { ...DEFAULT_SETTINGS.modules, ...modules }, moduleOrder });
+const settings = (modules: Record<string, boolean>, moduleOrder: string[] = [...MODULE_IDS]) => ({
+  modules: { ...DEFAULT_SETTINGS.modules, ...modules },
+  moduleOrder,
+});
 
 test('registry ids are unique and dependencies exist', () => {
-  assert.deepEqual(MODULES.map(m => m.id), [...MODULE_IDS]);
-  for (const m of MODULES) for (const dep of m.dependsOn) assert.ok(MODULE_IDS.includes(dep), `${m.id} depends on unknown ${dep}`);
+  assert.deepEqual(
+    MODULES.map(m => m.id),
+    [...MODULE_IDS],
+  );
+  for (const m of MODULES)
+    for (const dep of m.dependsOn) assert.ok(MODULE_IDS.includes(dep), `${m.id} depends on unknown ${dep}`);
 });
 
 test('a module whose dependency is off is effectively off and locked', () => {
@@ -34,18 +59,36 @@ test('turning off Companies keeps People but hides its catch-up queue', () => {
 
 test('tab bar takes the first 3 enabled modules in the user order', () => {
   const order = ['notes', 'leetgrinder', 'journal', 'timeline'];
-  assert.deepEqual(tabBarModules(settings({}, order)).map(m => m.id), ['notes', 'leetgrinder', 'journal']);
-  assert.deepEqual(tabBarModules(settings({ leetgrinder: false }, order)).map(m => m.id), ['notes', 'journal', 'timeline']);
+  assert.deepEqual(
+    tabBarModules(settings({}, order)).map(m => m.id),
+    ['notes', 'leetgrinder', 'journal'],
+  );
+  assert.deepEqual(
+    tabBarModules(settings({ leetgrinder: false }, order)).map(m => m.id),
+    ['notes', 'journal', 'timeline'],
+  );
   // Unknown and repeated ids are dropped; missing ids follow in registry order.
-  assert.deepEqual(orderedModules({ moduleOrder: ['audio', 'bogus', 'audio'] }).map(m => m.id), ['audio', ...MODULE_IDS.filter(id => id !== 'audio')]);
-  assert.equal(enabledModules(settings({ timeline: false })).some(m => m.id === 'schedule'), false);
+  assert.deepEqual(
+    orderedModules({ moduleOrder: ['audio', 'bogus', 'audio'] }).map(m => m.id),
+    ['audio', ...MODULE_IDS.filter(id => id !== 'audio')],
+  );
+  assert.equal(
+    enabledModules(settings({ timeline: false })).some(m => m.id === 'schedule'),
+    false,
+  );
 });
 
 test('the More page lists every usable module the tab bar has no room for, in order', () => {
   const order = ['notes', 'leetgrinder', 'journal', 'timeline'];
-  assert.deepEqual(moreModules(settings({}, order)).map(m => m.id), ['timeline', 'schedule', 'companies', 'people', 'bookshelf', 'audio', 'agents']);
+  assert.deepEqual(
+    moreModules(settings({}, order)).map(m => m.id),
+    ['timeline', 'schedule', 'companies', 'people', 'bookshelf', 'audio', 'agents'],
+  );
   // Turning a tab's module off pulls the next module into the bar and out of More.
-  assert.deepEqual(moreModules(settings({ leetgrinder: false, people: false }, order)).map(m => m.id), ['schedule', 'companies', 'bookshelf', 'audio', 'agents']);
+  assert.deepEqual(
+    moreModules(settings({ leetgrinder: false, people: false }, order)).map(m => m.id),
+    ['schedule', 'companies', 'bookshelf', 'audio', 'agents'],
+  );
   for (const s of [settings({}), settings({ timeline: false }, order)]) {
     assert.deepEqual([...tabBarModules(s), ...moreModules(s)], enabledModules(s));
   }
@@ -61,23 +104,40 @@ test('maps page paths to modules on whole segments', () => {
 
 test('setup focus picks pre-select modules', () => {
   const picked = modulesForFocus(['Networking', 'Reflecting']);
-  assert.deepEqual(MODULE_IDS.filter(id => picked[id]), ['people', 'companies', 'journal', 'audio'].sort((a, b) => MODULE_IDS.indexOf(a as never) - MODULE_IDS.indexOf(b as never)));
+  assert.deepEqual(
+    MODULE_IDS.filter(id => picked[id]),
+    ['people', 'companies', 'journal', 'audio'].sort(
+      (a, b) => MODULE_IDS.indexOf(a as never) - MODULE_IDS.indexOf(b as never),
+    ),
+  );
 });
 
 test('Settings → Modules status: locked, paused with real counts, blocked parts, and users', () => {
   const all = settings({});
   assert.deepEqual(moduleStatus(all, 'timeline'), { text: 'Schedule and Agent context use this', tone: 'quiet' });
-  assert.deepEqual(moduleStatus(settings({ agents: false }), 'timeline'), { text: 'Schedule uses this', tone: 'quiet' });
+  assert.deepEqual(moduleStatus(settings({ agents: false }), 'timeline'), {
+    text: 'Schedule uses this',
+    tone: 'quiet',
+  });
   assert.equal(moduleStatus(all, 'notes'), null);
   const noTimeline = settings({ timeline: false });
   assert.deepEqual(moduleStatus(noTimeline, 'schedule'), { text: 'needs Timeline', tone: 'accent' });
-  assert.deepEqual(moduleStatus(noTimeline, 'timeline', { timeline: 16 }), { text: 'paused · 16 goals kept', tone: 'muted' });
-  assert.deepEqual(moduleStatus(settings({ audio: false }), 'audio', { audio: 1 }), { text: 'paused · 1 recording kept', tone: 'muted' });
+  assert.deepEqual(moduleStatus(noTimeline, 'timeline', { timeline: 16 }), {
+    text: 'paused · 16 goals kept',
+    tone: 'muted',
+  });
+  assert.deepEqual(moduleStatus(settings({ audio: false }), 'audio', { audio: 1 }), {
+    text: 'paused · 1 recording kept',
+    tone: 'muted',
+  });
   // Nothing saved, an unknown count, or a module that saves nothing countable: just "paused".
   assert.equal(moduleStatus(settings({ audio: false }), 'audio', { audio: 0 })?.text, 'paused');
   assert.equal(moduleStatus(settings({ audio: false }), 'audio')?.text, 'paused');
   assert.equal(moduleStatus(settings({ schedule: false }), 'schedule', { schedule: 3 })?.text, 'paused');
-  assert.deepEqual(moduleStatus(settings({ companies: false }), 'people'), { text: 'catch-up queue needs Companies', tone: 'accent' });
+  assert.deepEqual(moduleStatus(settings({ companies: false }), 'people'), {
+    text: 'catch-up queue needs Companies',
+    tone: 'accent',
+  });
 });
 
 test('every module has a description and appears in the menu', () => {

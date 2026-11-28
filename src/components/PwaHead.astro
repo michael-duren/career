@@ -6,8 +6,12 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <script>
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Offline support unavailable', error));
-    }, { once: true });
+    window.addEventListener(
+      'load',
+      () => {
+        navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Offline support unavailable', error));
+      },
+      { once: true },
+    );
   }
 </script>

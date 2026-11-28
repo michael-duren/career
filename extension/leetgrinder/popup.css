@@ -6,7 +6,11 @@
   --ink: #edf3ed;
   --muted: #a7b4a9;
   --accent: #bee48a;
-  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font:
+    14px/1.5 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   background: var(--bg);
   color: var(--ink);
 }

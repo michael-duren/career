@@ -157,7 +157,7 @@ templ reanalyseButton(slug string, a Attempt, avail AnalysisAvailability) {
 
 templ reanalyseForm(slug string, a Attempt) {
 	<form method="post" action={ templ.SafeURL(AnalysisReanalyseURL(slug, a.ID)) } class="analysis-actions">
-		<button class="button" type="submit">Re-analyse<span class="visually-hidden"> the attempt from { a.CreatedAt.UTC().Format("2 Jan 2006") + " " + timefmt.Time(a.CreatedAt.UTC()) + " UTC" }</span></button>
+		<button class="button" type="submit">Re-analyse<span class="visually-hidden">the attempt from { a.CreatedAt.UTC().Format("2 Jan 2006") + " " + timefmt.Time(a.CreatedAt.UTC()) + " UTC" }</span></button>
 	</form>
 }
 

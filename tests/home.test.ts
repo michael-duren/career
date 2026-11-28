@@ -1,10 +1,31 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { durationLabel, isoWeek, sessionMinutes, nextSession, progressNote, streakScale, STREAK_TICKS, windowHours } from '../src/lib/home.ts';
+import {
+  durationLabel,
+  isoWeek,
+  sessionMinutes,
+  nextSession,
+  progressNote,
+  streakScale,
+  STREAK_TICKS,
+  windowHours,
+} from '../src/lib/home.ts';
 import type { SchedulerSession } from '../src/lib/scheduler.ts';
 
-const session = (id: string, start: string, end: string, actual: SchedulerSession['actual'] = null): SchedulerSession => ({
-  id, date: '2026-11-24', assignment: { goalId: 'g', title: id }, plan: { start, end } as SchedulerSession['plan'], actual, state: 'accepted', conflictIds: [], exception: false,
+const session = (
+  id: string,
+  start: string,
+  end: string,
+  actual: SchedulerSession['actual'] = null,
+): SchedulerSession => ({
+  id,
+  date: '2026-11-24',
+  assignment: { goalId: 'g', title: id },
+  plan: { start, end } as SchedulerSession['plan'],
+  actual,
+  state: 'accepted',
+  conflictIds: [],
+  exception: false,
 });
 const at = (time: string) => Date.parse(`2026-11-24T${time}:00Z`);
 const day = [
@@ -18,7 +39,10 @@ test('the next session is the first unchecked one that has not ended', () => {
   assert.equal(nextSession(day, at('18:00'))?.id, 'b');
   assert.equal(nextSession(day, at('18:45'))?.id, 'c');
   assert.equal(nextSession(day, at('20:00')), undefined);
-  const skipped = [session('s', '2026-11-24T17:45:00Z', '2026-11-24T18:45:00Z', { status: 'skipped' } as SchedulerSession['actual']), day[2]];
+  const skipped = [
+    session('s', '2026-11-24T17:45:00Z', '2026-11-24T18:45:00Z', { status: 'skipped' } as SchedulerSession['actual']),
+    day[2],
+  ];
   assert.equal(nextSession(skipped, at('17:00'))?.id, 'c');
 });
 

@@ -17,7 +17,10 @@ const COPIES: Record<string, string> = {
 
 test('vendored fonts match the @fontsource packages byte for byte', () => {
   for (const [file, dir] of Object.entries(COPIES)) {
-    assert.ok(read(`public/ui/fonts/${file}`).equals(read(dir + file)), `${file} differs from ${dir}${file}; copy it again`);
+    assert.ok(
+      read(`public/ui/fonts/${file}`).equals(read(dir + file)),
+      `${file} differs from ${dir}${file}; copy it again`,
+    );
   }
 });
 
@@ -25,7 +28,9 @@ test('fonts.css declares every vendored font and nothing else', () => {
   const css = read('public/ui/fonts.css').toString();
   const urls = [...css.matchAll(/url\(\/ui\/fonts\/([^)]+)\)/g)].map(m => m[1]).sort();
   assert.deepEqual(urls, Object.keys(COPIES).sort());
-  const woff2 = readdirSync(new URL('public/ui/fonts/', root)).filter(f => f.endsWith('.woff2')).sort();
+  const woff2 = readdirSync(new URL('public/ui/fonts/', root))
+    .filter(f => f.endsWith('.woff2'))
+    .sort();
   assert.deepEqual(woff2, Object.keys(COPIES).sort());
   for (const family of ['Inter Tight Variable', 'IBM Plex Mono', 'Architects Daughter']) {
     assert.match(css, new RegExp(`font-family: "${family}"`));
@@ -41,5 +46,8 @@ test('the Go layout theme script uses the same themes, default and storage key',
   assert.match(script[1], new RegExp(`"${THEME_STORAGE_KEY}"`));
   assert.match(script[1], new RegExp(`: "${DEFAULT_THEME}"`));
   // It must run before the first stylesheet so a saved theme never flashes the default.
-  assert.ok(templ.indexOf('<script id="theme-init">') < templ.indexOf('<link rel="stylesheet"'), 'theme-init must come before the stylesheets');
+  assert.ok(
+    templ.indexOf('<script id="theme-init">') < templ.indexOf('<link rel="stylesheet"'),
+    'theme-init must come before the stylesheets',
+  );
 });

@@ -6,13 +6,13 @@
 // "Leetcode <number>." on its problem pages.
 //
 //   node scripts/update-neetcode-slugs.js
-"use strict";
-const fs = require("node:fs");
-const path = require("node:path");
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
 
-const ORIGIN = "https://neetcode.io";
+const ORIGIN = 'https://neetcode.io';
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const DIFFICULTIES = ["Easy", "Medium", "Hard"];
+const DIFFICULTIES = ['Easy', 'Medium', 'Hard'];
 
 async function text(url) {
   const res = await fetch(url);
@@ -22,24 +22,24 @@ async function text(url) {
 
 function field(entry, name) {
   const m = new RegExp(`\\b${name}:"([^"]*)"`).exec(entry);
-  return m ? m[1] : "";
+  return m ? m[1] : '';
 }
 
 async function main() {
   const html = await text(`${ORIGIN}/`);
   const main = /<script[^>]+src="(main\.[0-9a-f]+\.js)"/.exec(html);
-  if (!main) throw new Error("main bundle not found on neetcode.io");
+  if (!main) throw new Error('main bundle not found on neetcode.io');
   const bundle = await text(`${ORIGIN}/${main[1]}`);
   const entries = bundle.match(/\{problem:"[^"]*",pattern:"[^"]*",link:"[^"]*"[^{}]*\}/g) || [];
 
   const slugs = {};
   for (const entry of entries) {
-    const nc = field(entry, "ncLink").replace(/\/$/, "");
-    const lc = field(entry, "link").replace(/\/$/, "");
+    const nc = field(entry, 'ncLink').replace(/\/$/, '');
+    const lc = field(entry, 'link').replace(/\/$/, '');
     if (!SLUG.test(nc) || !SLUG.test(lc)) continue;
-    const number = Number(/^(\d{1,6})-/.exec(field(entry, "code"))?.[1] || 0);
-    const difficulty = field(entry, "difficulty");
-    const row = [lc, number, field(entry, "problem"), DIFFICULTIES.includes(difficulty) ? difficulty : ""];
+    const number = Number(/^(\d{1,6})-/.exec(field(entry, 'code'))?.[1] || 0);
+    const difficulty = field(entry, 'difficulty');
+    const row = [lc, number, field(entry, 'problem'), DIFFICULTIES.includes(difficulty) ? difficulty : ''];
     const prev = slugs[nc];
     if (prev && prev[0] !== lc) throw new Error(`${nc} maps to both ${prev[0]} and ${lc}`);
     slugs[nc] = row;
@@ -54,20 +54,23 @@ async function main() {
 (function (root) {
   "use strict";
   const slugs = {
-${lines.join("\n")}
+${lines.join('\n')}
   };
   root.LeetgrinderNeetCodeSlugs = slugs;
   if (typeof module === "object" && module.exports) module.exports = slugs;
 })(globalThis);
 `;
-  fs.writeFileSync(path.join(__dirname, "..", "neetcode-slugs.js"), out);
+  fs.writeFileSync(path.join(__dirname, '..', 'neetcode-slugs.js'), out);
   // The Go server embeds the NeetCode -> LeetCode slug pairs.
   const goTable = Object.fromEntries(Object.entries(sorted).map(([nc, row]) => [nc, row[0]]));
-  fs.writeFileSync(path.join(__dirname, "..", "..", "..", "internal", "leetgrinder", "neetcode_slugs.json"), JSON.stringify(goTable, null, 1) + "\n");
+  fs.writeFileSync(
+    path.join(__dirname, '..', '..', '..', 'internal', 'leetgrinder', 'neetcode_slugs.json'),
+    JSON.stringify(goTable, null, 1) + '\n',
+  );
   console.log(`neetcode-slugs.js and neetcode_slugs.json: ${count} problems`);
 }
 
-main().catch((err) => {
+main().catch(err => {
   console.error(err.message);
   process.exit(1);
 });

@@ -2,22 +2,70 @@ import { expect, test, type Page } from '@playwright/test';
 
 // The Journal page (docs/redesign/pages/journal.md): Work weeks, the private Personal journal and
 // the Logs explorer, against mocked entries, goals and goal hours.
-type Week = { slug: string; week: number; year: number; dates: string; hours: Record<string, number>; tags: string[]; targets: Record<string, number>; body: string };
-const recent: Week = { slug: '2026/week-48', week: 48, year: 2026, dates: '2026-11-23 to 2026-11-29', hours: { LeetCode: 6, Kubernetes: 2 }, tags: [], targets: {},
-  body: '## What I did\n\n### Monday — Nov 23\n- Fixed the Alloy PR\n- Read DDIA chapter 5\n\n### Wednesday\n- CKA lab: networking\n\n## Blockers\n\n## Notes\n- Ask about on-call\n' };
-const older: Week = { slug: '2026/week-26', week: 26, year: 2026, dates: '2026-10-12 to 2026-10-18', hours: {}, tags: [], targets: {},
-  body: '## What I did\n\n### Friday — Oct 16\n- Did some stuff on Alloy in the morning.\n' };
+type Week = {
+  slug: string;
+  week: number;
+  year: number;
+  dates: string;
+  hours: Record<string, number>;
+  tags: string[];
+  targets: Record<string, number>;
+  body: string;
+};
+const recent: Week = {
+  slug: '2026/week-48',
+  week: 48,
+  year: 2026,
+  dates: '2026-11-23 to 2026-11-29',
+  hours: { LeetCode: 6, Kubernetes: 2 },
+  tags: [],
+  targets: {},
+  body: '## What I did\n\n### Monday — Nov 23\n- Fixed the Alloy PR\n- Read DDIA chapter 5\n\n### Wednesday\n- CKA lab: networking\n\n## Blockers\n\n## Notes\n- Ask about on-call\n',
+};
+const older: Week = {
+  slug: '2026/week-26',
+  week: 26,
+  year: 2026,
+  dates: '2026-10-12 to 2026-10-18',
+  hours: {},
+  tags: [],
+  targets: {},
+  body: '## What I did\n\n### Friday — Oct 16\n- Did some stuff on Alloy in the morning.\n',
+};
 const personal = [
-  { id: '2026/2026-11-24', title: 'Good run, clear head', date: '2026-11-24', description: 'Morning run', tags: ['health'], body: 'Ran **8k** before work.' },
+  {
+    id: '2026/2026-11-24',
+    title: 'Good run, clear head',
+    date: '2026-11-24',
+    description: 'Morning run',
+    tags: ['health'],
+    body: 'Ran **8k** before work.',
+  },
   { id: 'bio', title: 'About me', date: '', description: '', tags: [], body: 'Background.' },
 ];
-const goals = [{ id: 'g1', title: 'Kubernetes cert', startDate: '2026-11-01', endDate: '2026-12-31', color: '#fff', steps: [], status: 'active', dependsOn: [] }];
+const goals = [
+  {
+    id: 'g1',
+    title: 'Kubernetes cert',
+    startDate: '2026-11-01',
+    endDate: '2026-12-31',
+    color: '#fff',
+    steps: [],
+    status: 'active',
+    dependsOn: [],
+  },
+];
 
-async function mockJournal(page: Page, { weeks: initialWeeks = [recent, older], scheduleOn = true, hoursFail = false, conflicts = 0 } = {}) {
+async function mockJournal(
+  page: Page,
+  { weeks: initialWeeks = [recent, older], scheduleOn = true, hoursFail = false, conflicts = 0 } = {},
+) {
   let conflictsLeft = conflicts;
   // Saves change what later loads return, as the API would (the page reloads after each save).
   let weeks = [...initialWeeks];
-  const saves: unknown[] = [], personalSaves: unknown[] = [], deletes: unknown[] = [];
+  const saves: unknown[] = [],
+    personalSaves: unknown[] = [],
+    deletes: unknown[] = [];
   const calls: string[] = [];
   const list = [...personal];
   await page.route('**/api/settings', async route => {
@@ -28,26 +76,45 @@ async function mockJournal(page: Page, { weeks: initialWeeks = [recent, older], 
     if (body.effective) body.effective = { ...body.effective, schedule: false };
     return route.fulfill({ response, json: body });
   });
-  await page.route('**/api/goals', route => { calls.push('goals'); return route.fulfill({ json: { goals, revisions: { g1: 'rev-g1' } } }); });
-  await page.route('**/api/scheduler/goal-hours', route => { calls.push('goal-hours'); return hoursFail ? route.fulfill({ status: 500, json: { error: 'boom' } }) : route.fulfill({ json: { goals: { g1: { totalHours: 9, weekHours: { '2026-11-23': 4.5 } } } } }); });
+  await page.route('**/api/goals', route => {
+    calls.push('goals');
+    return route.fulfill({ json: { goals, revisions: { g1: 'rev-g1' } } });
+  });
+  await page.route('**/api/scheduler/goal-hours', route => {
+    calls.push('goal-hours');
+    return hoursFail
+      ? route.fulfill({ status: 500, json: { error: 'boom' } })
+      : route.fulfill({ json: { goals: { g1: { totalHours: 9, weekHours: { '2026-11-23': 4.5 } } } } });
+  });
   await page.route('**/api/entries/week**', route => {
     const request = route.request();
     if (request.method() === 'POST') {
       const input = request.postDataJSON();
       saves.push(input);
-      if (conflictsLeft-- > 0) return route.fulfill({ status: 409, json: { error: 'content changed; reload before saving; your draft is kept' } });
-      weeks = weeks.map(week => week.slug === input.entry.slug ? input.entry : week);
+      if (conflictsLeft-- > 0)
+        return route.fulfill({
+          status: 409,
+          json: { error: 'content changed; reload before saving; your draft is kept' },
+        });
+      weeks = weeks.map(week => (week.slug === input.entry.slug ? input.entry : week));
       return route.fulfill({ json: { entry: input.entry, revision: 'rev-saved' } });
     }
-    const revision = (entry: { week: number }) => entry === recent || entry === older ? `rev-${entry.week}` : 'rev-saved';
+    const revision = (entry: { week: number }) =>
+      entry === recent || entry === older ? `rev-${entry.week}` : 'rev-saved';
     const id = new URL(request.url()).searchParams.get('id');
     if (id) {
       calls.push(`week:${id}`);
       const entry = weeks.find(week => week.slug === id);
       // After a conflict the saved week has moved on to a newer revision.
-      return entry ? route.fulfill({ json: { entry, revision: conflicts && conflictsLeft < conflicts ? 'rev-newer' : revision(entry) } }) : route.fulfill({ status: 404, json: { error: 'entry not found' } });
+      return entry
+        ? route.fulfill({
+            json: { entry, revision: conflicts && conflictsLeft < conflicts ? 'rev-newer' : revision(entry) },
+          })
+        : route.fulfill({ status: 404, json: { error: 'entry not found' } });
     }
-    return route.fulfill({ json: { entries: weeks.map(entry => ({ entry, revision: revision(entry) })), nextOffset: null } });
+    return route.fulfill({
+      json: { entries: weeks.map(entry => ({ entry, revision: revision(entry) })), nextOffset: null },
+    });
   });
   await page.route('**/api/entries/personal**', route => {
     const request = route.request();
@@ -60,17 +127,27 @@ async function mockJournal(page: Page, { weeks: initialWeeks = [recent, older], 
     if (request.method() === 'DELETE') {
       const input = request.postDataJSON();
       deletes.push(input);
-      list.splice(list.findIndex(item => item.id === input.id), 1);
+      list.splice(
+        list.findIndex(item => item.id === input.id),
+        1,
+      );
       return route.fulfill({ json: { deleted: true } });
     }
     const id = new URL(request.url()).searchParams.get('id');
     if (id) {
       calls.push(`personal:${id}`);
       const entry = list.find(item => item.id === id);
-      return entry ? route.fulfill({ json: { entry, revision: `rev-${id}` } }) : route.fulfill({ status: 404, json: { error: 'Entry not found.' } });
+      return entry
+        ? route.fulfill({ json: { entry, revision: `rev-${id}` } })
+        : route.fulfill({ status: 404, json: { error: 'Entry not found.' } });
     }
     // Lists carry no body.
-    return route.fulfill({ json: { entries: list.map(({ body: _body, ...entry }) => ({ entry, revision: `rev-${entry.id}` })), nextOffset: null } });
+    return route.fulfill({
+      json: {
+        entries: list.map(({ body: _body, ...entry }) => ({ entry, revision: `rev-${entry.id}` })),
+        nextOffset: null,
+      },
+    });
   });
   return { saves, personalSaves, deletes, calls };
 }
@@ -102,7 +179,11 @@ test('work tab: week list beside the selected week, with goal hours from Schedul
   const what = article.getByRole('region', { name: 'What I did' });
   await expect(what.getByText('Monday · Nov 23')).toBeVisible();
   await expect(what.getByText('Wednesday · Nov 25')).toBeVisible();
-  await expect(what.getByRole('listitem')).toHaveText(['—Fixed the Alloy PR', '—Read DDIA chapter 5', '—CKA lab: networking']);
+  await expect(what.getByRole('listitem')).toHaveText([
+    '—Fixed the Alloy PR',
+    '—Read DDIA chapter 5',
+    '—CKA lab: networking',
+  ]);
   await expect(article.getByRole('region', { name: 'Blockers' })).toContainText('Nothing noted.');
   await expect(article.getByRole('region', { name: 'Notes' })).toContainText('Ask about on-call');
   // The latest entry (Nov 25) is two days old: no catch-up note.
@@ -150,9 +231,20 @@ test('editing a week saves its Markdown with the revision it was read at', async
   await article.getByRole('button', { name: 'Save' }).click();
 
   await expect(article.getByRole('heading', { name: 'Week 48' })).toBeVisible();
-  await expect(article.getByRole('region', { name: 'What I did' }).getByRole('listitem')).toHaveText(['—Shipped the journal']);
+  await expect(article.getByRole('region', { name: 'What I did' }).getByRole('listitem')).toHaveText([
+    '—Shipped the journal',
+  ]);
   await expect(article.getByRole('region', { name: 'Blockers' }).getByRole('listitem')).toHaveText(['—None']);
-  expect(saves).toEqual([{ revision: 'rev-48', entry: { ...recent, tags: ['infra', 'redesign'], body: '## What I did\n\n### Friday — Nov 27\n- Shipped the journal\n\n## Blockers\n- None\n' } }]);
+  expect(saves).toEqual([
+    {
+      revision: 'rev-48',
+      entry: {
+        ...recent,
+        tags: ['infra', 'redesign'],
+        body: '## What I did\n\n### Friday — Nov 27\n- Shipped the journal\n\n## Blockers\n- None\n',
+      },
+    },
+  ]);
 });
 
 test('personal journal stays locked until opened, then reads, creates and deletes entries', async ({ page }) => {
@@ -179,7 +271,14 @@ test('personal journal stays locked until opened, then reads, creates and delete
   expect(personalSaves).toHaveLength(1);
   const saved = personalSaves[0] as { revision: unknown; entry: Record<string, unknown> };
   expect(saved.revision).toBeNull();
-  expect(saved.entry).toEqual({ id: expect.any(String), title: 'Mock interview', date: '2026-11-27', description: '', tags: [], body: 'It went well.' });
+  expect(saved.entry).toEqual({
+    id: expect.any(String),
+    title: 'Mock interview',
+    date: '2026-11-27',
+    description: '',
+    tags: [],
+    body: 'It went well.',
+  });
 
   await entries.getByRole('button', { name: /About me/ }).click();
   await article.getByRole('button', { name: 'Edit About me' }).click();
@@ -205,13 +304,23 @@ test('logs search underlines matches and filters by section', async ({ page }) =
   await main.getByRole('complementary', { name: 'Filters' }).getByRole('button', { name: /Notes/ }).click();
   await expect(results.getByRole('status')).toHaveText('1 match (filtered)');
   await results.getByRole('button', { name: /Ask about on-call/ }).click();
-  await expect(results.getByRole('link', { name: 'Open in journal →' })).toHaveAttribute('href', '/journal?id=2026%2Fweek-48');
+  await expect(results.getByRole('link', { name: 'Open in journal →' })).toHaveAttribute(
+    'href',
+    '/journal?id=2026%2Fweek-48',
+  );
   await results.getByRole('button', { name: 'Remove filter Section: Notes' }).click();
   await expect(results.getByRole('status')).toHaveText('4 matches');
 });
 
 test('list items render inline Markdown, and lists a ruled list would mangle render as Markdown', async ({ page }) => {
-  await mockJournal(page, { weeks: [{ ...recent, body: '## What I did\n### Monday — Nov 23\n- Read **DDIA** and [the docs](https://example.com)\n\n## Notes\n1. first\n2. second\n' }] });
+  await mockJournal(page, {
+    weeks: [
+      {
+        ...recent,
+        body: '## What I did\n### Monday — Nov 23\n- Read **DDIA** and [the docs](https://example.com)\n\n## Notes\n1. first\n2. second\n',
+      },
+    ],
+  });
   await page.goto('/journal');
   const article = page.locator('main article');
   await expect(article.getByRole('region', { name: 'What I did' }).locator('strong')).toHaveText('DDIA');
@@ -242,7 +351,9 @@ test('a save that conflicts keeps the editor and the text, and can save over the
   await expect(article.getByRole('alert')).toContainText('content changed');
   await expect(article.getByRole('textbox', { name: 'Markdown' })).toHaveValue(text);
   await article.getByRole('button', { name: 'Keep my text and save over it' }).click();
-  await expect(article.getByRole('status')).toHaveText('Loaded the latest saved revision. Save replaces it with your text.');
+  await expect(article.getByRole('status')).toHaveText(
+    'Loaded the latest saved revision. Save replaces it with your text.',
+  );
   await article.getByRole('button', { name: 'Save' }).click();
   await expect(article.getByRole('region', { name: 'What I did' }).getByRole('listitem')).toHaveText(['—Mine']);
   expect(saves.map(save => (save as { revision: string }).revision)).toEqual(['rev-48', 'rev-newer']);
@@ -250,17 +361,22 @@ test('a save that conflicts keeps the editor and the text, and can save over the
 
 test('an unsaved draft from an earlier visit reopens in the editor', async ({ page }) => {
   await mockJournal(page);
-  await page.addInitScript(entry => {
-    const user = localStorage.getItem('auth_username') || 'user';
-    localStorage.setItem(`career-workspace:v1:${user}:week`, JSON.stringify({ entry, revision: 'rev-48' }));
-  }, { ...recent, body: 'Draft I never saved' });
+  await page.addInitScript(
+    entry => {
+      const user = localStorage.getItem('auth_username') || 'user';
+      localStorage.setItem(`career-workspace:v1:${user}:week`, JSON.stringify({ entry, revision: 'rev-48' }));
+    },
+    { ...recent, body: 'Draft I never saved' },
+  );
   await page.goto('/journal');
   const article = page.locator('main article');
   await expect(article.getByRole('textbox', { name: 'Markdown' })).toHaveValue('Draft I never saved');
   await expect(article.getByRole('status')).toHaveText('Recovered your unsaved draft.');
   await article.getByRole('button', { name: 'Cancel' }).click();
   await expect(article.getByRole('heading', { name: 'Week 48' })).toBeVisible();
-  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('career-workspace:')))).toEqual([]);
+  expect(
+    await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('career-workspace:'))),
+  ).toEqual([]);
 });
 
 test('a link to a personal entry opens it past the lock; a plain reload locks again', async ({ page }) => {
@@ -276,7 +392,13 @@ test('a link to a personal entry opens it past the lock; a plain reload locks ag
 test('the catch-up note uses the local date: 7 days is fine, 8 is stale', async ({ page }) => {
   // 8 PM in Chicago is already the next day in UTC.
   await page.clock.setFixedTime(new Date('2026-11-27T20:00:00'));
-  const week = (day: 'Thursday — Nov 19' | 'Friday — Nov 20') => ({ ...older, slug: '2026/week-47', week: 47, dates: '2026-11-16 to 2026-11-22', body: `## What I did\n### ${day}\n- x\n` });
+  const week = (day: 'Thursday — Nov 19' | 'Friday — Nov 20') => ({
+    ...older,
+    slug: '2026/week-47',
+    week: 47,
+    dates: '2026-11-16 to 2026-11-22',
+    body: `## What I did\n### ${day}\n- x\n`,
+  });
   await mockJournal(page, { weeks: [week('Friday — Nov 20')] });
   await page.goto('/journal');
   await expect(page.locator('main article').getByRole('heading', { name: 'Week 47' })).toBeVisible();
@@ -295,7 +417,8 @@ test.describe('phone', () => {
     await page.goto('/journal');
     const main = page.locator('main');
     await expect(main.locator('article')).toHaveCount(0);
-    const w48 = main.getByRole('button', { name: /W48/ }), w26 = main.getByRole('button', { name: /W26/ });
+    const w48 = main.getByRole('button', { name: /W48/ }),
+      w26 = main.getByRole('button', { name: /W26/ });
     await expect(w48).toHaveAttribute('aria-expanded', 'true');
     await expect(main.getByText('— Fixed the Alloy PR')).toBeVisible();
     await expect(main.getByText('Blockers · none')).toBeVisible();

@@ -19,7 +19,11 @@ export function SearchField({ label, size = 'md', hint, placeholder, className, 
       <SearchIcon size={size === 'sm' ? 13 : 14} />
       <span className="ui-sr-only">{label}</span>
       <input type="search" className="ui-search__input" placeholder={placeholder ?? label} {...props} />
-      {hint && <kbd className="ui-search__hint" aria-hidden="true">{hint}</kbd>}
+      {hint && (
+        <kbd className="ui-search__hint" aria-hidden="true">
+          {hint}
+        </kbd>
+      )}
     </label>
   );
 }

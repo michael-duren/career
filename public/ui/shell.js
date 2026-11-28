@@ -40,16 +40,24 @@ export const SETTINGS_CACHE_KEY = 'career-shell-settings';
  * and module pages not in the bar (More lists them). Undefined for pages outside every module.
  */
 export function currentTab(tabs, path) {
-  const owner = currentLink(tabs.filter(tab => !tab.hidden), path);
+  const owner = currentLink(
+    tabs.filter(tab => !tab.hidden),
+    path,
+  );
   if (owner || !currentLink(tabs, path)) return owner;
   return tabs.find(tab => tab.dataset.moduleId === 'more');
 }
 
 /** Whether a settings payload (API, cache, event or channel) has the shape the menus read. */
 export function validSettings(settings) {
-  return !!settings && typeof settings === 'object' && Array.isArray(settings.moduleOrder)
-    && !!settings.modules && typeof settings.modules === 'object'
-    && (settings.effective === undefined || (!!settings.effective && typeof settings.effective === 'object'));
+  return (
+    !!settings &&
+    typeof settings === 'object' &&
+    Array.isArray(settings.moduleOrder) &&
+    !!settings.modules &&
+    typeof settings.modules === 'object' &&
+    (settings.effective === undefined || (!!settings.effective && typeof settings.effective === 'object'))
+  );
 }
 
 /** How many leading links fit in `available` px, with `gap` px between neighbours. */
@@ -65,8 +73,12 @@ export function fitCount(widths, available, gap) {
 /** The menu item owning path: Home for "/", else the module whose data-routes match whole segments. */
 export function currentLink(items, path) {
   const clean = path.replace(/\/+$/, '') || '/';
-  return items.find(li => (li.dataset.routes ?? '').split(' ').filter(Boolean).some(route =>
-    route === '/' ? clean === '/' : clean === route || clean.startsWith(`${route}/`)));
+  return items.find(li =>
+    (li.dataset.routes ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .some(route => (route === '/' ? clean === '/' : clean === route || clean.startsWith(`${route}/`))),
+  );
 }
 
 /** "5:20 PM", "12:05 AM" (same output as formatTime in src/lib/format.ts). */
@@ -131,12 +143,16 @@ function initHeader(header) {
     const gap = parseFloat(getComputedStyle(menu).columnGap) || 0;
     const widths = shown.map(li => li.getBoundingClientRect().width);
     let fit = fitCount(widths, menu.clientWidth, gap);
-    if (fit < shown.length) fit = fitCount(widths, menu.clientWidth - moreItem.getBoundingClientRect().width - gap, gap);
+    if (fit < shown.length)
+      fit = fitCount(widths, menu.clientWidth - moreItem.getBoundingClientRect().width - gap, gap);
     const overflow = shown.slice(fit);
     for (const li of overflow) moreMenu.append(li);
     moreItem.hidden = !overflow.length;
     if (moreItem.hidden) setOpen(false);
-    moreItem.classList.toggle('is-current', overflow.some(li => li.querySelector('[aria-current]')));
+    moreItem.classList.toggle(
+      'is-current',
+      overflow.some(li => li.querySelector('[aria-current]')),
+    );
     header.dataset.ready = '';
   }
 
@@ -149,12 +165,19 @@ function initHeader(header) {
     if (event.key !== 'Escape' || moreMenu.hidden) return;
     const inside = moreItem.contains(document.activeElement);
     setOpen(false);
-    if (inside) { event.preventDefault(); moreButton.focus(); }
+    if (inside) {
+      event.preventDefault();
+      moreButton.focus();
+    }
   });
   // Close when focus lands elsewhere (Tab out). Not on focusout: a tap blurs the button with no
   // relatedTarget before the link's click, and closing then would swallow the click.
-  document.addEventListener('focusin', event => { if (!moreItem.contains(event.target)) setOpen(false); });
-  document.addEventListener('pointerdown', event => { if (!moreItem.contains(event.target)) setOpen(false); });
+  document.addEventListener('focusin', event => {
+    if (!moreItem.contains(event.target)) setOpen(false);
+  });
+  document.addEventListener('pointerdown', event => {
+    if (!moreItem.contains(event.target)) setOpen(false);
+  });
 
   // Phone top bar: the search button opens the full-screen search page (shell.css draws the
   // header's search markup over the page, under the top bar; site-search.js runs it). Cancel, the
@@ -185,15 +208,22 @@ function initHeader(header) {
   }
   const searching = () => header.classList.contains('is-searching');
   searchToggle?.addEventListener('click', () => setSearching(!searching()));
-  header.querySelector('[data-app-search-cancel]')?.addEventListener('click', () => { setSearching(false); searchToggle?.focus(); });
+  header.querySelector('[data-app-search-cancel]')?.addEventListener('click', () => {
+    setSearching(false);
+    searchToggle?.focus();
+  });
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || !searching()) return;
     setSearching(false);
     searchToggle?.focus();
   });
   // Wider than a phone the header field is back; drop the full-screen page.
-  phone.addEventListener('change', () => { if (!phone.matches && searching()) setSearching(false); });
-  window.addEventListener('resize', () => { if (searching()) placeSearch(); });
+  phone.addEventListener('change', () => {
+    if (!phone.matches && searching()) setSearching(false);
+  });
+  window.addEventListener('resize', () => {
+    if (searching()) placeSearch();
+  });
 
   new ResizeObserver(() => layout()).observe(header);
   document.fonts?.ready.then(layout);
@@ -205,7 +235,10 @@ function initHeader(header) {
     }
     applySettings(settings);
     try {
-      localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify({ modules: settings.modules, moduleOrder: settings.moduleOrder, effective: settings.effective }));
+      localStorage.setItem(
+        SETTINGS_CACHE_KEY,
+        JSON.stringify({ modules: settings.modules, moduleOrder: settings.moduleOrder, effective: settings.effective }),
+      );
     } catch {
       // Storage blocked: the tab bar waits for /api/settings on every page.
     }
@@ -219,17 +252,24 @@ function initHeader(header) {
   if (validSettings(cached)) {
     applySettings(cached);
   } else if (cached !== null) {
-    try { localStorage.removeItem(SETTINGS_CACHE_KEY); } catch { /* blocked: nothing to clear */ }
+    try {
+      localStorage.removeItem(SETTINGS_CACHE_KEY);
+    } catch {
+      /* blocked: nothing to clear */
+    }
   }
   // Mark the current tab among the tabs showing now (rendered, or from the cache).
   if (tabBar) markCurrentTab();
 
   fetch('/api/settings', { cache: 'no-store' })
-    .then(response => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
+    .then(response => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
     .then(remember)
-    .catch(error => console.warn('Module settings could not be loaded; the menu and tab bar keep their current links.', error));
+    .catch(error =>
+      console.warn('Module settings could not be loaded; the menu and tab bar keep their current links.', error),
+    );
   window.addEventListener(SETTINGS_EVENT, event => remember(event.detail));
-  if (typeof BroadcastChannel === 'function') new BroadcastChannel(SETTINGS_CHANNEL).addEventListener('message', event => remember(event.data));
+  if (typeof BroadcastChannel === 'function')
+    new BroadcastChannel(SETTINGS_CHANNEL).addEventListener('message', event => remember(event.data));
 
   const clock = header.querySelector('[data-app-clock]');
   function tick() {

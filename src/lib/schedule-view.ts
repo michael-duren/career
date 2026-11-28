@@ -3,7 +3,20 @@
 import { goalPattern, type GoalPatternName } from './ui.ts';
 import type { SchedulerSession, SchedulerWeek } from './scheduler.ts';
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
 const utc = (date: string) => new Date(`${date}T12:00:00Z`);
@@ -53,7 +66,12 @@ export function blockState(session: Pick<SchedulerSession, 'actual'>): BlockStat
 export type GoalHours = { required: number | null; planned: number; delta: number | null; short: boolean };
 // goalHours is one GOAL HOURS row: required hours, planned (recorded plus still scheduled), and
 // the difference, which is negative when the week falls short.
-export function goalHours(summary: Pick<SchedulerWeek['goals'][number], 'requiredHours' | 'actualHours' | 'remainingScheduledHours' | 'uncoveredHours'>): GoalHours {
+export function goalHours(
+  summary: Pick<
+    SchedulerWeek['goals'][number],
+    'requiredHours' | 'actualHours' | 'remainingScheduledHours' | 'uncoveredHours'
+  >,
+): GoalHours {
   const planned = summary.actualHours + summary.remainingScheduledHours;
   const required = summary.requiredHours;
   return { required, planned, delta: required === null ? null : planned - required, short: summary.uncoveredHours > 0 };

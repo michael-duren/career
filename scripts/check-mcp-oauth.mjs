@@ -20,16 +20,26 @@ try {
     revocation: Boolean(metadata.revocation_endpoint),
     machineGrant: metadata.grant_types_supported?.includes('client_credentials') === true,
   };
-  for (const [name, passes] of Object.entries(checks)) console.log(`${name}: ${passes ? 'advertised' : 'needs provider configuration or verification'}`);
+  for (const [name, passes] of Object.entries(checks))
+    console.log(`${name}: ${passes ? 'advertised' : 'needs provider configuration or verification'}`);
   const jwks = await safeFetch(config.jwksUri);
   if (!jwks.ok || !Array.isArray((await jwks.json()).keys)) throw new Error('Signing keys unavailable');
   if (process.env.CAREER_MCP_CHECK_ACCESS_TOKEN) {
     await verifyMcpToken(process.env.CAREER_MCP_CHECK_ACCESS_TOKEN, config);
-    console.log('accessToken: verified signature, token type, issuer, audience, owner/service identity, expiry and scope');
-  } else console.log('accessToken: not checked; provide CAREER_MCP_CHECK_ACCESS_TOKEN through a secret environment to verify a real grant');
-  console.log('Metadata checks do not prove client compatibility. Complete login, refresh and revocation in each target client.');
+    console.log(
+      'accessToken: verified signature, token type, issuer, audience, owner/service identity, expiry and scope',
+    );
+  } else
+    console.log(
+      'accessToken: not checked; provide CAREER_MCP_CHECK_ACCESS_TOKEN through a secret environment to verify a real grant',
+    );
+  console.log(
+    'Metadata checks do not prove client compatibility. Complete login, refresh and revocation in each target client.',
+  );
   if (Object.entries(checks).some(([name, passes]) => name !== 'machineGrant' && !passes)) process.exitCode = 1;
 } catch {
-  console.error('OAuth qualification failed. Check server configuration, public discovery, trusted issuer/JWKS, provider capabilities and the supplied access token.');
+  console.error(
+    'OAuth qualification failed. Check server configuration, public discovery, trusted issuer/JWKS, provider capabilities and the supplied access token.',
+  );
   process.exitCode = 1;
 }

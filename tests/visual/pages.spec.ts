@@ -58,7 +58,10 @@ async function growToContent(page: Page, size: { width: number; height: number }
     height = content;
     await page.setViewportSize({ width: size.width, height });
   }
-  expect(await page.evaluate(() => document.documentElement.scrollHeight), 'page height did not settle').toBeLessThanOrEqual(height);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollHeight),
+    'page height did not settle',
+  ).toBeLessThanOrEqual(height);
 }
 
 async function settle(page: Page) {
@@ -68,7 +71,15 @@ async function settle(page: Page) {
     await document.fonts.ready;
     // Lazy images below the first screen would never start loading.
     for (const img of document.images) img.loading = 'eager';
-    await Promise.all([...document.images].map(img => img.complete ? null : new Promise(done => { img.onload = img.onerror = done; })));
+    await Promise.all(
+      [...document.images].map(img =>
+        img.complete
+          ? null
+          : new Promise(done => {
+              img.onload = img.onerror = done;
+            }),
+      ),
+    );
   });
 }
 
@@ -80,7 +91,10 @@ for (const theme of THEMES) {
       for (const shot of PAGES) {
         test(shot.name, async ({ page, baseURL, context }) => {
           if (shot.signedOut) await context.clearCookies();
-          await context.route(url => url.origin !== new URL(baseURL!).origin, route => route.abort());
+          await context.route(
+            url => url.origin !== new URL(baseURL!).origin,
+            route => route.abort(),
+          );
           // No logos: they come from an outside favicon service; every company shows its initials.
           await context.route('**/api/companies/logo?**', route => route.fulfill({ status: 404, body: '' }));
           await page.clock.setFixedTime(NOW);

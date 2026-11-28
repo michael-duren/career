@@ -3,7 +3,11 @@ import { glob } from 'astro/loaders';
 import { BOOK_CATEGORIES } from './lib/books';
 
 const docsCollection = defineCollection({
-  loader: glob({ pattern: '**/*.{md,mdx}', base: './src/content/docs', generateId: ({ entry }) => entry.replace(/\.mdx?$/, '') }),
+  loader: glob({
+    pattern: '**/*.{md,mdx}',
+    base: './src/content/docs',
+    generateId: ({ entry }) => entry.replace(/\.mdx?$/, ''),
+  }),
   schema: z.object({
     title: z.string(),
     description: z.string().optional(),
@@ -44,9 +48,7 @@ const booksCollection = defineCollection({
     cover: z.string().url().optional(),
     isbn: z.string().optional(),
     // Lifecycle. "reading" surfaces a book in the Currently Reading row.
-    status: z
-      .enum(['backlog', 'reading', 'paused', 'completed', 'reference'])
-      .default('backlog'),
+    status: z.enum(['backlog', 'reading', 'paused', 'completed', 'reference']).default('backlog'),
     // Exactly one book should set featured: true — it becomes the highlighted hero.
     featured: z.boolean().default(false),
     // Explicit progress override. If omitted, progress is computed from the

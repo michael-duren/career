@@ -8,12 +8,17 @@ export const isAutoTitle = (title: string) => autoTitle.test(title);
 export function thoughtTitle(body: string): string {
   const words = body.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return '';
-  let title = words.slice(0, 6).join(' '), cut = words.length > 6;
+  let title = words.slice(0, 6).join(' '),
+    cut = words.length > 6;
   const chars = [...title];
-  if (chars.length > 60) { title = chars.slice(0, 60).join(''); cut = true; }
+  if (chars.length > 60) {
+    title = chars.slice(0, 60).join('');
+    cut = true;
+  }
   return cut ? `${title.replace(/[ .,;:!?-]+$/, '')}...` : title;
 }
-export const thoughtExcerpt = (entry: { body?: string; excerpt?: string }) => (entry.excerpt ?? entry.body ?? '').replace(/\s+/g, ' ').trim();
+export const thoughtExcerpt = (entry: { body?: string; excerpt?: string }) =>
+  (entry.excerpt ?? entry.body ?? '').replace(/\s+/g, ' ').trim();
 /** "Tue 24 Nov · 7:15 AM" in the browser zone, or '' for a bad timestamp. */
 export const thoughtDate = (startedAt: string) => {
   const date = new Date(startedAt);
@@ -24,10 +29,16 @@ export function recordingStamp(startedAt: string, now = new Date()): { date: str
   const date = new Date(startedAt);
   if (Number.isNaN(date.getTime())) return { date: '', time: '' };
   const day = formatDate(date).toUpperCase();
-  return { date: date.getFullYear() === now.getFullYear() ? day : `${day} ${date.getFullYear()}`, time: formatTime(date) };
+  return {
+    date: date.getFullYear() === now.getFullYear() ? day : `${day} ${date.getFullYear()}`,
+    time: formatTime(date),
+  };
 }
 /** Search over a thought's title, tags and transcript (the list's excerpt, or the body). */
-export function matchesThought(entry: { title: string; tags: string[]; body?: string; excerpt?: string }, query: string): boolean {
+export function matchesThought(
+  entry: { title: string; tags: string[]; body?: string; excerpt?: string },
+  query: string,
+): boolean {
   const needle = query.trim().toLowerCase();
   return !needle || `${entry.title} ${entry.tags.join(' ')} ${thoughtExcerpt(entry)}`.toLowerCase().includes(needle);
 }
@@ -36,8 +47,11 @@ export function matchesThought(entry: { title: string; tags: string[]; body?: st
  * swings above and below the middle, newest at the right. No levels gives a flat line.
  */
 export function waveformPoints(levels: number[], { width = 360, height = 44, step = 5 } = {}): string {
-  const count = Math.floor(width / step) + 1, mid = height / 2, amp = mid - 2;
-  const recent = levels.slice(-count), offset = count - recent.length;
+  const count = Math.floor(width / step) + 1,
+    mid = height / 2,
+    amp = mid - 2;
+  const recent = levels.slice(-count),
+    offset = count - recent.length;
   return Array.from({ length: count }, (_, i) => {
     const level = i < offset ? 0 : Math.max(0, Math.min(1, recent[i - offset] || 0));
     const y = mid - (i % 2 ? -1 : 1) * level * amp;

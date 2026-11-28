@@ -1,12 +1,19 @@
 import { dayNumber, timelineHours, type Goal } from './timeline.ts';
 
 /** Recorded scheduler work for one goal: all-time total and totals keyed by week Monday. */
-export interface GoalHours { totalHours: number; weekHours: Record<string, number> }
+export interface GoalHours {
+  totalHours: number;
+  weekHours: Record<string, number>;
+}
 
 /** Expected hours on the goal's selected weekdays between two inclusive dates, or undefined without an estimate. */
 export function expectedHours(goal: Goal, from: string, to: string): number | undefined {
   if (goal.dailyHours === undefined) return undefined;
-  return timelineHours([goal], Math.max(dayNumber(from), dayNumber(goal.startDate)), Math.min(dayNumber(to), dayNumber(goal.endDate)) + 1).total;
+  return timelineHours(
+    [goal],
+    Math.max(dayNumber(from), dayNumber(goal.startDate)),
+    Math.min(dayNumber(to), dayNumber(goal.endDate)) + 1,
+  ).total;
 }
 
 export interface GoalPace {

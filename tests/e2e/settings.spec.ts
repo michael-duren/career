@@ -3,15 +3,28 @@ import { test, expect, type Page } from '@playwright/test';
 // Settings → Modules, Theme and Account (docs/redesign/pages/settings-modules.md). Every change
 // saves at once and the header and phone tab bar follow without a reload.
 
-type Saved = { modules: Record<string, boolean>; moduleOrder: string[]; theme: string; effective: Record<string, boolean> };
+type Saved = {
+  modules: Record<string, boolean>;
+  moduleOrder: string[];
+  theme: string;
+  effective: Record<string, boolean>;
+};
 
-const readSettings = (page: Page): Promise<Saved> => page.evaluate(async () => (await fetch('/api/settings', { cache: 'no-store' })).json());
+const readSettings = (page: Page): Promise<Saved> =>
+  page.evaluate(async () => (await fetch('/api/settings', { cache: 'no-store' })).json());
 
 async function restore(page: Page, original: Saved) {
-  await page.evaluate(async body => {
-    const response = await fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!response.ok) throw new Error(`PATCH /api/settings: ${response.status}`);
-  }, { modules: original.modules, moduleOrder: original.moduleOrder, theme: original.theme });
+  await page.evaluate(
+    async body => {
+      const response = await fetch('/api/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(`PATCH /api/settings: ${response.status}`);
+    },
+    { modules: original.modules, moduleOrder: original.moduleOrder, theme: original.theme },
+  );
   await page.evaluate(() => localStorage.removeItem('career-theme'));
 }
 
@@ -49,10 +62,13 @@ test.describe('wide enough for every header link', () => {
       await expect(row('timeline')).toContainText('Schedule and Agent context use this');
 
       // Journal off: paused with the real entry count, gone from the header without a reload.
-      const journalCount = (await page.evaluate(async () => (await fetch('/api/counts')).json())).counts.journal as number;
+      const journalCount = (await page.evaluate(async () => (await fetch('/api/counts')).json())).counts
+        .journal as number;
       await main(page).getByRole('switch', { name: 'Journal' }).click();
       await expect(main(page).getByRole('switch', { name: 'Journal' })).toHaveAttribute('aria-checked', 'false');
-      await expect(row('journal')).toContainText(journalCount ? `paused · ${journalCount} ${journalCount === 1 ? 'entry' : 'entries'} kept` : 'paused');
+      await expect(row('journal')).toContainText(
+        journalCount ? `paused · ${journalCount} ${journalCount === 1 ? 'entry' : 'entries'} kept` : 'paused',
+      );
       await expect(main(page).getByText('9 of 10 on')).toBeVisible();
       await expect(journalLink).toHaveAttribute('hidden', '');
       await expect(page.locator('#app-more-menu li[data-module-id="journal"]')).toHaveCount(0);
@@ -86,7 +102,9 @@ test('quick changes save one at a time, in order', async ({ page }) => {
   const original = await readSettings(page);
   const bodies: unknown[] = [];
   let release = () => {};
-  const held = new Promise<void>(resolve => { release = resolve; });
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
   await page.route('**/api/settings', async route => {
     if (route.request().method() !== 'PATCH') return route.continue();
     bodies.push(route.request().postDataJSON());
@@ -103,7 +121,12 @@ test('quick changes save one at a time, in order', async ({ page }) => {
     expect(bodies).toEqual([{ modules: { notes: false } }]);
     release();
     await expect.poll(() => bodies).toEqual([{ modules: { notes: false } }, { modules: { bookshelf: false } }]);
-    await expect.poll(async () => { const saved = await readSettings(page); return [saved.modules.notes, saved.modules.bookshelf]; }).toEqual([false, false]);
+    await expect
+      .poll(async () => {
+        const saved = await readSettings(page);
+        return [saved.modules.notes, saved.modules.bookshelf];
+      })
+      .toEqual([false, false]);
     await expect(main(page).getByText('8 of 10 on')).toBeVisible();
   } finally {
     release();
@@ -115,9 +138,15 @@ test('quick changes save one at a time, in order', async ({ page }) => {
 test('a failed save says so and shows what is really saved', async ({ page }) => {
   await page.goto('/settings/modules');
   await expect(main(page).getByText('10 of 10 on')).toBeVisible();
-  await page.route('**/api/settings', route => route.request().method() === 'PATCH'
-    ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Database unavailable' }) })
-    : route.continue());
+  await page.route('**/api/settings', route =>
+    route.request().method() === 'PATCH'
+      ? route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'Database unavailable' }),
+        })
+      : route.continue(),
+  );
   await main(page).getByRole('switch', { name: 'Notes' }).click();
   await expect(main(page).getByRole('alert')).toHaveText('Database unavailable');
   await expect(main(page).getByRole('switch', { name: 'Notes' })).toHaveAttribute('aria-checked', 'true');
@@ -146,7 +175,9 @@ test('the module order changes by keyboard and by dragging, and fills the tab ba
     await page.mouse.move(from.x + from.width / 2, top.y + 4, { steps: 8 });
     await page.mouse.up();
     await expect(orderList(page).locator('li').first()).toContainText('Bookshelf');
-    await expect.poll(async () => (await readSettings(page)).moduleOrder.slice(0, 3)).toEqual(['bookshelf', 'timeline', 'notes']);
+    await expect
+      .poll(async () => (await readSettings(page)).moduleOrder.slice(0, 3))
+      .toEqual(['bookshelf', 'timeline', 'notes']);
     await expect(page.locator('[data-app-menu] > li[data-module-id]:visible > a').nth(1)).toHaveText('BOOKS');
   } finally {
     await restore(page, original);
@@ -174,7 +205,9 @@ test('Account signs out, and stays put when sign out fails', async ({ page }) =>
   await expect(page).toHaveURL(/\/settings\/account$/);
   // Answer the logout without ending the shared test session.
   await page.unroute('**/api/auth/logout');
-  await page.route('**/api/auth/logout', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  await page.route('**/api/auth/logout', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
+  );
   await page.getByRole('button', { name: 'SIGN OUT' }).click();
   await expect(page).toHaveURL(/\/login$/);
 });
@@ -190,7 +223,13 @@ test.describe('phone', () => {
       await expect(main(page).getByRole('link', { name: '← MORE' })).toHaveAttribute('href', '/more');
       await main(page).getByRole('switch', { name: 'Leetgrinder' }).tap();
       await expect(preview(page).locator('li')).toHaveText(['HOME', 'TIMELINE', 'SCHEDULE', 'COMPANIES', 'MORE']);
-      await expect(page.locator('[data-app-tabbar] [data-module-id]:visible')).toHaveText(['HOME', 'TIMELINE', 'SCHEDULE', 'COMPANIES', 'MORE']);
+      await expect(page.locator('[data-app-tabbar] [data-module-id]:visible')).toHaveText([
+        'HOME',
+        'TIMELINE',
+        'SCHEDULE',
+        'COMPANIES',
+        'MORE',
+      ]);
       await expect(page.locator('[data-app-tabbar] [aria-current="page"]')).toHaveText('MORE');
     } finally {
       await restore(page, original);

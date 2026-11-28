@@ -2,6 +2,11 @@
 import DocsLayout from '../layouts/DocsLayout.astro';
 import { WeeklyScheduler } from '../components/WeeklyScheduler';
 ---
-<DocsLayout title="Weekly scheduler" description="Plan goal work around your week and record what actually happened" page>
+
+<DocsLayout
+  title="Weekly scheduler"
+  description="Plan goal work around your week and record what actually happened"
+  page
+>
   <WeeklyScheduler client:load />
 </DocsLayout>

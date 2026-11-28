@@ -7,7 +7,7 @@ const child = spawn(process.execPath, ['node_modules/.bin/astro', 'dev', ...proc
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => child.kill(signal));
 }
-child.on('error', (error) => {
+child.on('error', error => {
   console.error(error);
   process.exitCode = 1;
 });

@@ -12,7 +12,9 @@ export const isSkipped = (session: SchedulerSession) => session.actual?.status =
  * has not ended yet, so a session in progress stays next until it ends.
  */
 export function nextSession(sessions: SchedulerSession[], now: number): SchedulerSession | undefined {
-  return sessions.find(session => session.plan && !isDone(session) && !isSkipped(session) && Date.parse(session.plan.end) > now);
+  return sessions.find(
+    session => session.plan && !isDone(session) && !isSkipped(session) && Date.parse(session.plan.end) > now,
+  );
 }
 
 /** The accent note: "1 of 3 done — next in 25 min", "… — next at 5:45 PM" or "… — now until 6:45 PM". */
@@ -47,9 +49,9 @@ export function windowHours(start: string, end: string): string {
 export function isoWeek(date: string): number {
   const day = new Date(`${date}T12:00:00Z`);
   // Move to the Thursday of this week; its year is the ISO year.
-  day.setUTCDate(day.getUTCDate() + 3 - (day.getUTCDay() + 6) % 7);
+  day.setUTCDate(day.getUTCDate() + 3 - ((day.getUTCDay() + 6) % 7));
   const firstThursday = new Date(Date.UTC(day.getUTCFullYear(), 0, 4, 12));
-  firstThursday.setUTCDate(firstThursday.getUTCDate() + 3 - (firstThursday.getUTCDay() + 6) % 7);
+  firstThursday.setUTCDate(firstThursday.getUTCDate() + 3 - ((firstThursday.getUTCDay() + 6) % 7));
   return 1 + Math.round((day.getTime() - firstThursday.getTime()) / (7 * 86400000));
 }
 
@@ -62,5 +64,5 @@ export const STREAK_TICKS = 60;
 export function streakScale(streak: number, record: number): { count: number; filled: number; max: number } {
   const max = Math.max(1, streak, record);
   if (max <= STREAK_TICKS) return { count: max, filled: streak, max };
-  return { count: STREAK_TICKS, filled: Math.round(streak / max * STREAK_TICKS), max };
+  return { count: STREAK_TICKS, filled: Math.round((streak / max) * STREAK_TICKS), max };
 }

@@ -24,7 +24,9 @@ const LABEL_ALPHA = { dark: 0.6, vellum: 0.64, cobalt: 0.78, concrete: 0.6 } as 
 function themeBlock(theme: string): Record<string, string> {
   const match = css.match(new RegExp(`\\[data-theme="${theme}"\\]\\s*\\{([^}]*)\\}`));
   assert.ok(match, `no [data-theme="${theme}"] block in public/ui/tokens.css`);
-  return Object.fromEntries([...match[1].matchAll(/--([\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]));
+  return Object.fromEntries(
+    [...match[1].matchAll(/--([\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]),
+  );
 }
 
 // Declarations of the CSS block whose selector list is exactly `selector` (whitespace-insensitive).
@@ -32,14 +34,19 @@ function blockFor(selector: string): Record<string, string> | undefined {
   const wanted = selector.replace(/\s+/g, '');
   for (const [, sel, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (sel.replace(/^[\s\S]*;/, '').replace(/\s+/g, '') !== wanted) continue;
-    return Object.fromEntries([...body.matchAll(/--([\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]));
+    return Object.fromEntries(
+      [...body.matchAll(/--([\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]),
+    );
   }
   return undefined;
 }
 
 const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 function luminance([r, g, b]: number[]) {
-  const [R, G, B] = [r, g, b].map(v => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  const [R, G, B] = [r, g, b].map(v => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
   return 0.2126 * R + 0.7152 * G + 0.0722 * B;
 }
 function contrast(a: number[], b: number[]) {
@@ -47,7 +54,8 @@ function contrast(a: number[], b: number[]) {
   return (hi + 0.05) / (lo + 0.05);
 }
 // What the browser paints for rgba(ink, alpha) on a solid paper background.
-const over = (ink: number[], paper: number[], alpha: number) => ink.map((v, i) => Math.round(alpha * v + (1 - alpha) * paper[i]));
+const over = (ink: number[], paper: number[], alpha: number) =>
+  ink.map((v, i) => Math.round(alpha * v + (1 - alpha) * paper[i]));
 
 test('theme names and fallback', () => {
   assert.deepEqual([...THEMES], ['dark', 'vellum', 'cobalt', 'concrete']);
@@ -65,18 +73,29 @@ test('applyTheme sets data-theme and remembers it, even without storage', () => 
   const root = { dataset: {} as Record<string, string> } as unknown as HTMLElement;
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   try {
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { setItem: (key: string, value: string) => saved.set(key, value) } });
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: { setItem: (key: string, value: string) => saved.set(key, value) },
+    });
     assert.equal(applyTheme('concrete', root), true);
     assert.equal(root.dataset.theme, 'concrete');
     assert.equal(saved.get(THEME_STORAGE_KEY), 'concrete');
 
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('blocked'); } });
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('blocked');
+      },
+    });
     assert.equal(applyTheme('vellum', root), false);
     assert.equal(root.dataset.theme, 'vellum');
 
     // An unknown value changes nothing, so a buggy caller cannot overwrite the saved choice.
     saved.set(THEME_STORAGE_KEY, 'cobalt');
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { setItem: (key: string, value: string) => saved.set(key, value) } });
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: { setItem: (key: string, value: string) => saved.set(key, value) },
+    });
     assert.equal(applyTheme('neon' as never, root), false);
     assert.equal(root.dataset.theme, 'vellum');
     assert.equal(saved.get(THEME_STORAGE_KEY), 'cobalt');
@@ -93,23 +112,42 @@ function runThemeHead(getItem: () => string | null): string | undefined {
   assert.ok(body, 'no inline script in ThemeHead.astro');
   const documentElement = { dataset: {} as Record<string, string> };
   const keys: string[] = [];
-  runInNewContext(`const themes = ${JSON.stringify(THEMES)}, fallback = ${JSON.stringify(DEFAULT_THEME)}, key = ${JSON.stringify(THEME_STORAGE_KEY)};${body}`, {
-    document: { documentElement },
-    localStorage: { getItem: (key: string) => { keys.push(key); return getItem(); } },
-  });
+  runInNewContext(
+    `const themes = ${JSON.stringify(THEMES)}, fallback = ${JSON.stringify(DEFAULT_THEME)}, key = ${JSON.stringify(THEME_STORAGE_KEY)};${body}`,
+    {
+      document: { documentElement },
+      localStorage: {
+        getItem: (key: string) => {
+          keys.push(key);
+          return getItem();
+        },
+      },
+    },
+  );
   assert.deepEqual(keys, [THEME_STORAGE_KEY]);
   return documentElement.dataset.theme;
 }
 
 test('the pre-paint script agrees with resolveTheme', () => {
-  for (const saved of [null, '', 'neon', 'Cobalt', ...THEMES]) assert.equal(runThemeHead(() => saved), resolveTheme(saved), String(saved));
-  assert.equal(runThemeHead(() => { throw new Error('blocked'); }), DEFAULT_THEME);
+  for (const saved of [null, '', 'neon', 'Cobalt', ...THEMES])
+    assert.equal(
+      runThemeHead(() => saved),
+      resolveTheme(saved),
+      String(saved),
+    );
+  assert.equal(
+    runThemeHead(() => {
+      throw new Error('blocked');
+    }),
+    DEFAULT_THEME,
+  );
 });
 
 test('every theme defines the spec palette', () => {
   for (const theme of THEMES) {
     const block = themeBlock(theme);
-    for (const [token, value] of Object.entries(SPEC[theme])) assert.equal(block[token]?.toUpperCase(), value, `${theme} --${token}`);
+    for (const [token, value] of Object.entries(SPEC[theme]))
+      assert.equal(block[token]?.toUpperCase(), value, `${theme} --${token}`);
     assert.deepEqual(block['ink-rgb'].split(',').map(Number), rgb(block.ink), `${theme} --ink-rgb matches --ink`);
     // Native controls and scrollbars follow the paper's lightness.
     const scheme = css.match(new RegExp(`\\[data-theme="${theme}"\\]\\s*\\{[^}]*color-scheme:\\s*(\\w+)`))?.[1];
@@ -120,7 +158,8 @@ test('every theme defines the spec palette', () => {
 test('dark is also the default without a data-theme attribute', () => {
   const block = blockFor(':root,[data-theme="dark"]');
   assert.ok(block, 'no `:root, [data-theme="dark"]` block');
-  for (const [token, value] of Object.entries(SPEC.dark)) assert.equal(block[token]?.toUpperCase(), value, `default --${token}`);
+  for (const [token, value] of Object.entries(SPEC.dark))
+    assert.equal(block[token]?.toUpperCase(), value, `default --${token}`);
   assert.equal(block['ink-60-alpha'], '0.6');
 });
 
@@ -141,11 +180,30 @@ test('alpha steps resolve per theme root and map into Tailwind', () => {
   const steps = blockFor(':root,[data-theme]');
   assert.ok(steps, 'no `:root, [data-theme]` block for the alpha steps');
   assert.equal(steps['ink-60'], 'rgba(var(--ink-rgb), var(--ink-60-alpha))');
-  for (const [step, alpha] of [['50', '0.5'], ['30', '0.3'], ['14', '0.14'], ['07', '0.07'], ['05', '0.05']]) assert.equal(steps[`ink-${step}`], `rgba(var(--ink-rgb), ${alpha})`, `--ink-${step}`);
+  for (const [step, alpha] of [
+    ['50', '0.5'],
+    ['30', '0.3'],
+    ['14', '0.14'],
+    ['07', '0.07'],
+    ['05', '0.05'],
+  ])
+    assert.equal(steps[`ink-${step}`], `rgba(var(--ink-rgb), ${alpha})`, `--ink-${step}`);
 
   const tailwind = blockFor('@theme inline');
   assert.ok(tailwind, 'no `@theme inline` block');
-  for (const token of ['paper', 'ink', 'accent', 'ink-hover', 'ink-60', 'ink-50', 'ink-30', 'ink-14', 'ink-07', 'ink-05']) assert.equal(tailwind[`color-${token}`], `var(--${token})`, `--color-${token}`);
+  for (const token of [
+    'paper',
+    'ink',
+    'accent',
+    'ink-hover',
+    'ink-60',
+    'ink-50',
+    'ink-30',
+    'ink-14',
+    'ink-07',
+    'ink-05',
+  ])
+    assert.equal(tailwind[`color-${token}`], `var(--${token})`, `--color-${token}`);
   const body = css.match(/\bbody\s*\{([^}]*)\}/)?.[1] ?? '';
   assert.match(body, /\bbg-paper\b/);
   assert.match(body, /\btext-ink\b/);
@@ -158,16 +216,24 @@ test('alpha steps resolve per theme root and map into Tailwind', () => {
 });
 
 test('fonts are self-hosted, never loaded from a font CDN', () => {
-  for (const pkg of ['@fontsource-variable/inter-tight', '@fontsource/ibm-plex-mono', '@fontsource/architects-daughter']) assert.match(css, new RegExp(`@import "${pkg}/`));
-  const files = (dir: string): string[] => readdirSync(dir).flatMap(name => {
-    if (name === 'node_modules' || name.startsWith('.')) return [];
-    const path = join(dir, name);
-    return statSync(path).isDirectory() ? files(path) : [path];
-  });
+  for (const pkg of [
+    '@fontsource-variable/inter-tight',
+    '@fontsource/ibm-plex-mono',
+    '@fontsource/architects-daughter',
+  ])
+    assert.match(css, new RegExp(`@import "${pkg}/`));
+  const files = (dir: string): string[] =>
+    readdirSync(dir).flatMap(name => {
+      if (name === 'node_modules' || name.startsWith('.')) return [];
+      const path = join(dir, name);
+      return statSync(path).isDirectory() ? files(path) : [path];
+    });
   const root = new URL('..', import.meta.url).pathname;
-  const cdn = /fonts\.(googleapis|gstatic|google)\.com|rsms\.me\/inter|unpkg\.com\/@?fontsource|fonts\.bunny\.net|use\.typekit\.net|p\.typekit\.net|cdn\.jsdelivr\.net\/npm\/@?fontsource/;
+  const cdn =
+    /fonts\.(googleapis|gstatic|google)\.com|rsms\.me\/inter|unpkg\.com\/@?fontsource|fonts\.bunny\.net|use\.typekit\.net|p\.typekit\.net|cdn\.jsdelivr\.net\/npm\/@?fontsource/;
   for (const file of ['src', 'public', 'internal', 'extension'].flatMap(dir => files(join(root, dir)))) {
-    if (!/\.(astro|[cm]?[jt]sx?|css|html|templ|go|svg|webmanifest|json)$/.test(file) || file.endsWith('_templ.go')) continue;
+    if (!/\.(astro|[cm]?[jt]sx?|css|html|templ|go|svg|webmanifest|json)$/.test(file) || file.endsWith('_templ.go'))
+      continue;
     assert.doesNotMatch(readFileSync(file, 'utf8'), cdn, file);
   }
 });
@@ -176,7 +242,10 @@ test('fonts are self-hosted, never loaded from a font CDN', () => {
 // reference, raised where a theme's label alpha is higher, so the text keeps 4.5:1 everywhere.
 test('inactive segmented tab text meets 4.5:1 on every theme', () => {
   const primitives = readFileSync(new URL('../public/ui/primitives.css', import.meta.url), 'utf8');
-  assert.match(primitives, /\.ui-tabs__tab \{[^}]*color: rgba\(var\(--ink-rgb\), max\(0\.7, var\(--ink-60-alpha\)\)\);/);
+  assert.match(
+    primitives,
+    /\.ui-tabs__tab \{[^}]*color: rgba\(var\(--ink-rgb\), max\(0\.7, var\(--ink-60-alpha\)\)\);/,
+  );
   for (const theme of THEMES) {
     const block = themeBlock(theme);
     const alpha = Math.max(0.7, Number(block['ink-60-alpha']));
