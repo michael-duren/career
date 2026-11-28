@@ -100,7 +100,13 @@ make otel-up   # Alloy (OTLP :4317) -> Prometheus (:9090) -> Grafana (:3000)
 
 ## Testing
 
+`make check` runs everything a change must pass before it is pushed: format and tidy checks, strict lint
+(golangci-lint, ESLint, `tsc` with the strictest preset), `go vet`, Go tests with `-race`, `npm test` and
+`npm run tc`. `make fmt` fixes formatting. The rules behind the checks, and how `lint/pending/` skips areas still
+being cleaned up, are in [AGENTS.md](../AGENTS.md).
+
 ```sh
+make check          # every check a PR must pass
 make test           # Go tests
 make test-postgres  # Go race tests against local PostgreSQL
 npm test            # TypeScript unit tests and extension tests
