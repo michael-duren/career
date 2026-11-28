@@ -8,7 +8,8 @@ type VerifyResponse = AuthResponse;
 
 /** Reads the auth API's JSON body, keeping only the fields it is documented to send. */
 function authResponse(body: unknown): AuthResponse {
-  if (typeof body !== 'object' || body === null) return { authenticated: false };
+  if (typeof body !== 'object' || body === null)
+    return { authenticated: false, error: 'Unexpected response from server.' };
   const field = (key: string): unknown => Reflect.get(body, key);
   const username = field('username');
   const error = field('error');

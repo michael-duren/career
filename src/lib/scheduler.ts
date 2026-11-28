@@ -271,7 +271,7 @@ export function draftMutation(draft: SessionDraft, week: SchedulerWeek): Mutatio
   return { ...base, action: 'session', id: draft.id, session };
 }
 type PlannedSession = SchedulerSession & { plan: NonNullable<SchedulerSession['plan']> };
-const isPlanned = (session: SchedulerSession): session is PlannedSession => session.plan !== null;
+const isPlanned = (session: SchedulerSession): session is PlannedSession => Boolean(session.plan);
 /** Today's planned goal sessions in start order. Only goal work can be checked off. */
 export function todaysTodos(week: SchedulerWeek, today: string): SchedulerSession[] {
   return week.sessions

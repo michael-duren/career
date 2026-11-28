@@ -198,6 +198,49 @@ test('pausing sync waits only for the take in flight, holds the rest until resum
   }
 });
 
+test('an unreadable stored record is skipped and the valid clips are still returned', async () => {
+  Object.defineProperty(globalThis, 'indexedDB', { value: indexedDB, configurable: true });
+  const originalWarn = console.warn;
+  const warnings: unknown[][] = [];
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args);
+  };
+  try {
+    for (const clip of await queuedClips()) await removeClip(clip.clientId);
+    await enqueueClip({
+      clientId: 'valid',
+      recordedAt: '2026-09-19T10:00:00Z',
+      durationMs: 1000,
+      noteId: undefined,
+      audio: new Blob(['a'], { type: 'audio/webm' }),
+    });
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open('career-running-clips-v1', 1);
+      open.onerror = () => reject(open.error ?? new Error('open failed'));
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('clips', 'readwrite');
+        tx.objectStore('clips').put({ clientId: 'malformed', recordedAt: 5 });
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error ?? new Error('put failed'));
+      };
+    });
+    assert.deepEqual(
+      (await queuedClips()).map(clip => clip.clientId),
+      ['valid'],
+    );
+    assert.equal(warnings.length, 1);
+    assert.deepEqual(warnings[0]?.[1], { clientId: 'malformed', fields: ['clientId', 'recordedAt'] });
+  } finally {
+    console.warn = originalWarn;
+    await removeClip('malformed');
+    await removeClip('valid');
+  }
+});
+
 test('running notes explicitly opt in to agent and MCP context', () => {
   const data: Workspace = {
     version: 2,

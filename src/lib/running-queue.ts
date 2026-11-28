@@ -17,12 +17,19 @@ function isQueuedClip(value: unknown): value is QueuedClip {
     typeof value.recordedAt === 'string' &&
     'durationMs' in value &&
     typeof value.durationMs === 'number' &&
-    (!('noteId' in value) || typeof value.noteId === 'string')
+    (!('noteId' in value) || value.noteId === undefined || typeof value.noteId === 'string')
   );
 }
-function storedClip(value: unknown): QueuedClip {
-  if (!isQueuedClip(value)) throw new Error('Local audio storage holds an unreadable clip');
-  return value;
+/** The stored clip, or undefined (with a warning naming it, never its audio) when the record is unreadable. */
+function storedClip(value: unknown): QueuedClip | undefined {
+  if (isQueuedClip(value)) return value;
+  const record = typeof value === 'object' && value !== null ? value : undefined;
+  const clientId: unknown = record ? Reflect.get(record, 'clientId') : undefined;
+  console.warn('Skipping an unreadable clip in local audio storage.', {
+    clientId: typeof clientId === 'string' ? clientId : undefined,
+    fields: record ? Object.keys(record) : typeof value,
+  });
+  return undefined;
 }
 /** A non-empty string property of a parsed JSON body, if it has one. */
 function textField(body: unknown, key: string): string | undefined {
@@ -66,7 +73,7 @@ async function transaction<T>(
 export const enqueueClip = (clip: QueuedClip) => transaction('readwrite', s => s.put(clip));
 export const queuedClips = async (): Promise<QueuedClip[]> => {
   const stored: unknown[] = await transaction<unknown[]>('readonly', s => s.getAll());
-  return stored.map(storedClip);
+  return stored.flatMap(value => storedClip(value) ?? []);
 };
 export const removeClip = (id: string) => transaction('readwrite', s => s.delete(id));
 const queuedClip = async (id: string): Promise<QueuedClip | undefined> => {
