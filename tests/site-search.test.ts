@@ -13,7 +13,7 @@ test('search groups cover exactly the modules with search results, in registry o
 });
 
 test('sign out clears recent searches', () => {
-  assert.match(readFileSync('src/lib/auth.ts', 'utf8'), new RegExp(`removeItem\\("${RECENT_KEY}"\\)`));
+  assert.match(readFileSync('src/lib/auth.ts', 'utf8'), new RegExp(`removeItem\\(['"]${RECENT_KEY}['"]\\)`));
 });
 
 test('results link to their pages', () => {

@@ -74,8 +74,8 @@ function runDetector() {
 
 // Trimmed from real neetcode.io responses (2026-09-30): Submit answers one
 // result object, Run an array of them.
-const SUBMIT_ACCEPTED = { data: { token: "e8064668-613a-4a47-b279-0d5a206d774d", language_id: 1, status: { id: 3, description: "Accepted" }, test_case_count: 32, correct_test_case_count: 32 } };
-const RUN_ACCEPTED = { data: [{ token: "8e04706e-d772-4577-bf5a-be826d193db3", status: { id: 3, description: "Accepted" }, test_case_count: 1 }] };
+const SUBMIT_ACCEPTED = { data: { token: "00000000-0000-4000-8000-000000000001", language_id: 1, status: { id: 3, description: "Accepted" }, test_case_count: 32, correct_test_case_count: 32 } };
+const RUN_ACCEPTED = { data: [{ token: "00000000-0000-4000-8000-000000000002", status: { id: 3, description: "Accepted" }, test_case_count: 1 }] };
 
 function submit(FakeXHR, url, sent, response) {
   const xhr = new FakeXHR();

@@ -154,7 +154,7 @@ func TestRegistryMatchesFrontend(t *testing.T) {
 	}
 	_, defs, _ := strings.Cut(text, "export const MODULES")
 	defs, _, _ = strings.Cut(defs, "\n];")
-	blocks := strings.Split(defs, "{ id: '")[1:]
+	blocks := regexp.MustCompile(`\{\s*id: '`).Split(defs, -1)[1:]
 	if len(blocks) != len(Registry) {
 		t.Fatalf("%d frontend modules, %d Go", len(blocks), len(Registry))
 	}

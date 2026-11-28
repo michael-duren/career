@@ -169,7 +169,7 @@ func TestPasteLanguagesHaveLabels(t *testing.T) {
 	if list == nil {
 		t.Fatal("PASTE_LANGUAGES not found in lib.js")
 	}
-	langs := regexp.MustCompile(`"([^"]+)"`).FindAllSubmatch(list[1], -1)
+	langs := regexp.MustCompile(`["']([^"']+)["']`).FindAllSubmatch(list[1], -1)
 	if len(langs) == 0 {
 		t.Fatal("PASTE_LANGUAGES is empty")
 	}
