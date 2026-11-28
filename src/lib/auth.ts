@@ -4,35 +4,44 @@ interface AuthResponse {
   error?: string;
 }
 
-interface VerifyResponse {
-  authenticated: boolean;
-  username?: string;
-  error?: string;
+type VerifyResponse = AuthResponse;
+
+/** Reads the auth API's JSON body, keeping only the fields it is documented to send. */
+function authResponse(body: unknown): AuthResponse {
+  if (typeof body !== 'object' || body === null) return { authenticated: false };
+  const field = (key: string): unknown => Reflect.get(body, key);
+  const username = field('username');
+  const error = field('error');
+  return {
+    authenticated: field('authenticated') === true,
+    ...(typeof username === 'string' ? { username } : {}),
+    ...(typeof error === 'string' ? { error } : {}),
+  };
 }
 
 const AUTH_TOKEN_KEY = 'auth_token';
 const AUTH_USERNAME_KEY = 'auth_username';
 
-export class AuthService {
-  static getUsername(): string | null {
+export const AuthService = {
+  getUsername(): string | null {
     if (typeof window === 'undefined') return null;
     return localStorage.getItem(AUTH_USERNAME_KEY);
-  }
+  },
 
-  static setAuth(username: string): void {
+  setAuth(username: string): void {
     if (typeof window === 'undefined') return;
     localStorage.setItem(AUTH_USERNAME_KEY, username);
-  }
+  },
 
-  static clearAuth(): void {
+  clearAuth(): void {
     if (typeof window === 'undefined') return;
     localStorage.removeItem(AUTH_TOKEN_KEY);
     localStorage.removeItem(AUTH_USERNAME_KEY);
-  }
+  },
 
-  static async login(username: string, password: string): Promise<AuthResponse> {
+  async login(username: string, password: string): Promise<AuthResponse> {
     try {
-      this.clearAuth();
+      AuthService.clearAuth();
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: {
@@ -44,55 +53,55 @@ export class AuthService {
         }),
       });
 
-      const data: AuthResponse = await response.json();
+      const data = authResponse(await response.json());
 
       if (data.authenticated && data.username) {
-        this.setAuth(data.username);
+        AuthService.setAuth(data.username);
       }
 
       return data;
-    } catch (error) {
+    } catch {
       return {
         authenticated: false,
         error: 'Network error. Please try again.',
       };
     }
-  }
+  },
 
-  static async verify(): Promise<VerifyResponse> {
+  async verify(): Promise<VerifyResponse> {
     try {
       const response = await fetch('/api/auth/verify', { cache: 'no-store' });
 
-      const data: VerifyResponse = await response.json();
+      const data = authResponse(await response.json());
 
       if (!data.authenticated) {
-        this.clearAuth();
+        AuthService.clearAuth();
       }
 
       return data;
-    } catch (error) {
-      this.clearAuth();
+    } catch {
+      AuthService.clearAuth();
       return { authenticated: false };
     }
-  }
+  },
 
-  static async logout(): Promise<void> {
+  async logout(): Promise<void> {
     await fetch('/api/auth/logout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
     }).catch(() => undefined);
-    this.clearAuth();
+    AuthService.clearAuth();
     window.location.href = '/login';
-  }
+  },
 
-  static isAuthenticated(): boolean {
+  isAuthenticated(): boolean {
     return false;
-  }
-}
+  },
+};
 
 // Server-side authentication check for Astro pages
-export async function checkAuth(request: Request): Promise<{ authenticated: boolean; username?: string }> {
+export async function checkAuth(request: Request): Promise<{ authenticated: boolean; username?: string | undefined }> {
   const cookieHeader = request.headers.get('cookie');
 
   if (!cookieHeader) {
@@ -102,8 +111,8 @@ export async function checkAuth(request: Request): Promise<{ authenticated: bool
   // Parse cookies to get the token
   const cookies = Object.fromEntries(
     cookieHeader.split('; ').map(cookie => {
-      const [key, value] = cookie.split('=');
-      return [key, decodeURIComponent(value || '')];
+      const [key = '', value = ''] = cookie.split('=');
+      return [key, decodeURIComponent(value)];
     }),
   );
 
@@ -115,17 +124,19 @@ export async function checkAuth(request: Request): Promise<{ authenticated: bool
 
   try {
     // Verify token with the backend
-    const response = await fetch(`${process.env.URL || 'http://localhost:8080'}/api/auth/verify`, {
+    const backend = process.env.URL;
+    const origin = backend === undefined || backend === '' ? 'http://localhost:8080' : backend;
+    const response = await fetch(`${origin}/api/auth/verify`, {
       headers: { Cookie: `session=${encodeURIComponent(token)}` },
     });
 
-    const data: VerifyResponse = await response.json();
+    const data = authResponse(await response.json());
 
     return {
-      authenticated: data.authenticated || false,
+      authenticated: data.authenticated,
       username: data.username,
     };
-  } catch (error) {
+  } catch {
     return { authenticated: false };
   }
 }
@@ -148,7 +159,7 @@ export async function signOut(): Promise<boolean> {
     return null;
   });
   if (!response?.ok && response?.status !== 401) {
-    if (response) console.warn(`Sign out request failed: HTTP ${response.status}`);
+    if (response) console.warn(`Sign out request failed: HTTP ${String(response.status)}`);
     return false;
   }
   try {

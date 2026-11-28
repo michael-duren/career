@@ -4,7 +4,7 @@ import { createRemoteJWKSet, jwtVerify, errors, type JWTVerifyGetKey } from 'jos
 export const MCP_SCOPE = 'career:read';
 export const MCP_METADATA_PATH = '/.well-known/oauth-protected-resource/api/mcp';
 export const MCP_METADATA_PATHS = [MCP_METADATA_PATH, '/.well-known/oauth-protected-resource'];
-export type OAuthConfig = {
+export interface OAuthConfig {
   mode: 'oauth';
   resource: string;
   issuer: string;
@@ -14,7 +14,7 @@ export type OAuthConfig = {
   serviceIdentities: { subject: string; clientId: string }[];
   allowedOrigins: string[];
   tokenProfile: 'at+jwt' | 'token_use';
-};
+}
 export type McpAuthConfig =
   OAuthConfig | { mode: 'legacy'; token: string; allowedOrigins: string[] } | { mode: 'disabled' };
 export class McpAuthError extends Error {
@@ -25,6 +25,24 @@ export class McpAuthError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+/** An empty variable counts as unset. */
+function nonEmpty(value: string | undefined): string | undefined {
+  return value === '' ? undefined : value;
+}
+
+function isServiceIdentity(identity: unknown): identity is { subject: string; clientId: string } {
+  return (
+    typeof identity === 'object' &&
+    identity !== null &&
+    'subject' in identity &&
+    typeof identity.subject === 'string' &&
+    identity.subject !== '' &&
+    'clientId' in identity &&
+    typeof identity.clientId === 'string' &&
+    identity.clientId !== ''
+  );
 }
 
 function endpoint(value: string | undefined, local: boolean): URL {
@@ -64,29 +82,21 @@ export function readMcpAuthConfig(env: NodeJS.ProcessEnv = process.env): McpAuth
     if (mode !== 'oauth') throw new Error('Invalid auth mode');
     const resource = endpoint(env.CAREER_MCP_RESOURCE, local).href;
     if (new URL(resource).pathname !== '/api/mcp') throw new Error('Invalid resource path');
-    const issuer = env.CAREER_MCP_OAUTH_ISSUER!;
+    const issuer = env.CAREER_MCP_OAUTH_ISSUER;
+    if (issuer === undefined) throw new Error('Missing issuer');
     endpoint(issuer, local);
     const jwksUri = endpoint(env.CAREER_MCP_OAUTH_JWKS_URI, local).href;
-    const audience = env.CAREER_MCP_OAUTH_AUDIENCE || resource;
+    const audience = nonEmpty(env.CAREER_MCP_OAUTH_AUDIENCE) ?? resource;
     const ownerSubject = env.CAREER_MCP_OWNER_SUBJECT;
     if (!ownerSubject?.trim()) throw new Error('Missing owner');
-    const serviceIdentities = JSON.parse(env.CAREER_MCP_SERVICE_IDENTITIES || '[]');
-    if (
-      !Array.isArray(serviceIdentities) ||
-      serviceIdentities.length > 100 ||
-      serviceIdentities.some(
-        identity =>
-          !identity ||
-          typeof identity.subject !== 'string' ||
-          !identity.subject ||
-          identity.subject === ownerSubject ||
-          typeof identity.clientId !== 'string' ||
-          !identity.clientId,
-      )
-    ) {
+    const parsed: unknown = JSON.parse(nonEmpty(env.CAREER_MCP_SERVICE_IDENTITIES) ?? '[]');
+    if (!Array.isArray(parsed) || parsed.length > 100) throw new Error('Invalid service identities');
+    const identities: unknown[] = parsed;
+    if (!identities.every(isServiceIdentity) || identities.some(identity => identity.subject === ownerSubject)) {
       throw new Error('Invalid service identities');
     }
-    const tokenProfile = env.CAREER_MCP_TOKEN_PROFILE || 'at+jwt';
+    const serviceIdentities = identities;
+    const tokenProfile = nonEmpty(env.CAREER_MCP_TOKEN_PROFILE) ?? 'at+jwt';
     if (tokenProfile !== 'at+jwt' && tokenProfile !== 'token_use') throw new Error('Invalid token profile');
     return { mode, resource, issuer, jwksUri, audience, ownerSubject, serviceIdentities, allowedOrigins, tokenProfile };
   } catch {
@@ -100,13 +110,17 @@ function remoteKeys(uri: string) {
   if (!keys) {
     // jose refuses redirects, bounds retrieval, and caches/refreshes keys, including unknown kids.
     keys = createRemoteJWKSet(new URL(uri), { timeoutDuration: 5000, cooldownDuration: 80800, cacheMaxAge: 808000 });
-    if (keySets.size >= 8) keySets.delete(keySets.keys().next().value!);
+    const oldest = keySets.keys().next().value;
+    if (keySets.size >= 8 && oldest !== undefined) keySets.delete(oldest);
     keySets.set(uri, keys);
   }
   return keys;
 }
 
-export type McpPrincipal = { clientId?: string; kind: 'owner' | 'service' | 'legacy' };
+export interface McpPrincipal {
+  clientId?: string | undefined;
+  kind: 'owner' | 'service' | 'legacy';
+}
 export type McpTokenVerifier = (token: string, config: OAuthConfig) => Promise<McpPrincipal>;
 
 export async function verifyMcpToken(
@@ -127,7 +141,8 @@ export async function verifyMcpToken(
     payload = result.payload;
     if (config.tokenProfile === 'token_use' && payload.token_use !== 'access') throw new Error('Not an access token');
     if (payload.token_use !== undefined && payload.token_use !== 'access') throw new Error('Not an access token');
-    if (payload.iat! > Date.now() / 1000 + 5 || payload.exp! <= payload.iat! || payload.exp! - payload.iat! > 600)
+    const { iat, exp } = payload;
+    if (iat === undefined || exp === undefined || iat > Date.now() / 1000 + 5 || exp <= iat || exp - iat > 600)
       throw new Error('Invalid lifetime');
   } catch (error) {
     if (

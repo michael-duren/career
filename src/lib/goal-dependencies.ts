@@ -1,9 +1,11 @@
-import { dayNumber, type Goal } from './timeline.ts';
+import { dayNumber, goalDependsOn, type Goal } from './timeline.ts';
 export const finished = (g: Goal) => g.status === 'done' || g.status === 'dropped';
 export function dependencyState(goal: Goal, goals: Goal[]) {
-  const prerequisites = (goal.dependsOn ?? []).map(id => goals.find(g => g.id === id)).filter((g): g is Goal => !!g);
+  const prerequisites = goalDependsOn(goal)
+    .map(id => goals.find(g => g.id === id))
+    .filter((g): g is Goal => !!g);
   const blockers = prerequisites.filter(g => !finished(g));
-  const missing = (goal.dependsOn ?? []).filter(id => !goals.some(g => g.id === id));
+  const missing = goalDependsOn(goal).filter(id => !goals.some(g => g.id === id));
   return {
     ready: !finished(goal) && !blockers.length && !missing.length,
     blocked: !finished(goal) && (!!blockers.length || !!missing.length),
@@ -19,7 +21,8 @@ export function dependencyCycle(goals: Goal[], draft: Goal): string[] | null {
   function visit(id: string, path: string[]): string[] | null {
     if (path.includes(id)) return [...path.slice(path.indexOf(id)), id];
     if (visited.has(id)) return null;
-    for (const next of byId.get(id)?.dependsOn ?? []) {
+    const goal = byId.get(id);
+    for (const next of goal ? goalDependsOn(goal) : []) {
       const cycle = visit(next, [...path, id]);
       if (cycle) return cycle;
     }
@@ -34,11 +37,12 @@ export function criticalPath(goals: Goal[], target: string): { ids: string[]; da
   const visiting = new Set<string>();
   function walk(id: string): { ids: string[]; days: number } {
     if (visiting.has(id)) throw new Error('Dependency cycle');
-    if (memo.has(id)) return memo.get(id)!;
+    const known = memo.get(id);
+    if (known) return known;
     const goal = byId.get(id);
     if (!goal) return { ids: [], days: 0 };
     visiting.add(id);
-    const best = (goal.dependsOn ?? [])
+    const best = goalDependsOn(goal)
       .map(walk)
       .reduce((a, b) => (b.days > a.days ? b : a), { ids: [] as string[], days: 0 });
     const result = {

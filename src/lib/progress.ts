@@ -1,5 +1,5 @@
 export const PLAN_START = new Date('2026-04-20T00:00:00Z');
-export const TRACK_META: Record<string, { name: string }> = {
+export const TRACK_META: Partial<Record<string, { name: string }>> = {
   ostep: { name: 'OSTEP' },
   ebpf: { name: 'eBPF' },
   database: { name: 'Database project' },

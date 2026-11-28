@@ -20,6 +20,10 @@ export interface Goal {
   metadata: Record<string, string>;
   steps: { id: string; title: string; done: boolean }[];
 }
+/** A goal's prerequisites. Goals saved before dependencies existed have no dependsOn. */
+export function goalDependsOn(goal: { dependsOn?: string[] | null | undefined }): string[] {
+  return goal.dependsOn ?? [];
+}
 export const DAY = 86400000;
 export const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY;
 export const dayString = (day: number) => new Date(day * DAY).toISOString().slice(0, 10);
@@ -84,9 +88,9 @@ export function workloadFor(goals: Goal[], draft: Goal) {
   ].sort((a, b) => a - b);
   const segments: { start: number; end: number; weekdays: number[]; count: number; hours: number; unknown: number }[] =
     [];
-  for (let index = 0; index < boundaries.length - 1; index++) {
-    const from = boundaries[index],
-      to = boundaries[index + 1];
+  for (const [index, from] of boundaries.entries()) {
+    const to = boundaries.at(index + 1);
+    if (to === undefined) break;
     const active = policies.filter(policy => policy.start <= from && policy.end >= to);
     const patterns = new Map<string, { weekdays: number[]; count: number; hours: number; unknown: number }>();
     for (const weekday of allWeekdays) {
@@ -94,7 +98,7 @@ export function workloadFor(goals: Goal[], draft: Goal) {
       const count = required.length;
       const hours = required.reduce((sum, policy) => sum + (policy.goal.dailyHours ?? 0), 0);
       const unknown = required.filter(policy => policy.goal.dailyHours === undefined).length;
-      const key = `${count}:${hours}:${unknown}`;
+      const key = `${String(count)}:${String(hours)}:${String(unknown)}`;
       const pattern = patterns.get(key);
       if (pattern) pattern.weekdays.push(weekday);
       else patterns.set(key, { weekdays: [weekday], count, hours, unknown });
@@ -102,8 +106,7 @@ export function workloadFor(goals: Goal[], draft: Goal) {
     for (const pattern of patterns.values()) {
       const previous = segments.at(-1);
       if (
-        previous &&
-        previous.end === from &&
+        previous?.end === from &&
         previous.count === pattern.count &&
         previous.hours === pattern.hours &&
         previous.unknown === pattern.unknown &&
@@ -158,7 +161,7 @@ export function goalProgress(goal: Goal): number {
 export function goalTag(goal: Goal, today: string): string {
   const state = goalState(goal, today);
   if (state === 'late' || state === 'done' || state === 'dropped') return state;
-  return goal.steps.length ? `${goal.steps.filter(step => step.done).length}/${goal.steps.length}` : '';
+  return goal.steps.length ? `${String(goal.steps.filter(step => step.done).length)}/${String(goal.steps.length)}` : '';
 }
 
 /** Header counts. Late goals are also counted under their status (active or planned); dropped goals are not counted. */
@@ -177,9 +180,10 @@ export function timelineCounts(goals: Goal[], today: string) {
  * month, at least `minimum` months long. With no goals it is `minimum` months from the first of `fallback`'s month.
  */
 export function fitRange(goals: Goal[], fallback: string, minimum = 6): { anchor: string; months: number } {
-  if (!goals.length) return { anchor: fallback.slice(0, 7) + '-01', months: minimum };
-  const first = goals.reduce((min, goal) => (goal.startDate < min ? goal.startDate : min), goals[0].startDate);
-  const last = goals.reduce((max, goal) => (goal.endDate > max ? goal.endDate : max), goals[0].endDate);
+  const firstGoal = goals.at(0);
+  if (!firstGoal) return { anchor: fallback.slice(0, 7) + '-01', months: minimum };
+  const first = goals.reduce((min, goal) => (goal.startDate < min ? goal.startDate : min), firstGoal.startDate);
+  const last = goals.reduce((max, goal) => (goal.endDate > max ? goal.endDate : max), firstGoal.endDate);
   const months =
     (Number(last.slice(0, 4)) - Number(first.slice(0, 4))) * 12 +
     Number(last.slice(5, 7)) -

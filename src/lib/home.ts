@@ -19,13 +19,13 @@ export function nextSession(sessions: SchedulerSession[], now: number): Schedule
 
 /** The accent note: "1 of 3 done — next in 25 min", "… — next at 5:45 PM" or "… — now until 6:45 PM". */
 export function progressNote(sessions: SchedulerSession[], now: number, timeZone?: string): string {
-  const done = `${sessions.filter(isDone).length} of ${sessions.length} done`;
+  const done = `${String(sessions.filter(isDone).length)} of ${String(sessions.length)} done`;
   const next = nextSession(sessions, now);
   if (!next?.plan) return done;
   const start = Date.parse(next.plan.start);
   if (start <= now) return `${done} — now until ${formatTime(next.plan.end, { timeZone })}`;
   const minutes = Math.ceil((start - now) / 60000);
-  return `${done} — ${minutes < 60 ? `next in ${minutes} min` : `next at ${formatTime(next.plan.start, { timeZone })}`}`;
+  return `${done} — ${minutes < 60 ? `next in ${String(minutes)} min` : `next at ${formatTime(next.plan.start, { timeZone })}`}`;
 }
 
 /** Planned length in minutes (0 for a session without a plan). */
@@ -36,8 +36,8 @@ export function sessionMinutes(session: SchedulerSession): number {
 
 /** "45 MIN" under an hour, else hours to the quarter: "1 H", "1.5 H", "2.25 H". */
 export function durationLabel(minutes: number): string {
-  if (minutes < 60) return `${minutes} MIN`;
-  return `${Math.round(minutes / 15) / 4} H`;
+  if (minutes < 60) return `${String(minutes)} MIN`;
+  return `${String(Math.round(minutes / 15) / 4)} H`;
 }
 
 /** Hours between two instants for the day window, to the half hour: "15.5". */

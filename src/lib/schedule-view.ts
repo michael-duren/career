@@ -37,15 +37,19 @@ export function weekRangeLabel(monday: string, short = false): string {
   const start = utc(monday);
   const end = new Date(start);
   end.setUTCDate(start.getUTCDate() + 6);
-  const month = (date: Date) => (short ? MONTHS[date.getUTCMonth()].slice(0, 3) : MONTHS[date.getUTCMonth()]);
-  if (start.getUTCMonth() === end.getUTCMonth()) return `${start.getUTCDate()} — ${end.getUTCDate()} ${month(end)}`;
-  return `${start.getUTCDate()} ${month(start)} — ${end.getUTCDate()} ${month(end)}`;
+  const month = (date: Date) => {
+    const name = MONTHS[date.getUTCMonth()] ?? '';
+    return short ? name.slice(0, 3) : name;
+  };
+  if (start.getUTCMonth() === end.getUTCMonth())
+    return `${String(start.getUTCDate())} — ${String(end.getUTCDate())} ${month(end)}`;
+  return `${String(start.getUTCDate())} ${month(start)} — ${String(end.getUTCDate())} ${month(end)}`;
 }
 
 // dayParts splits a date into the column/strip label pieces: { dow: 'MON', num: 23 }.
 export function dayParts(date: string): { dow: string; num: number } {
   const day = utc(date);
-  return { dow: DAYS[day.getUTCDay()], num: day.getUTCDate() };
+  return { dow: DAYS[day.getUTCDay()] ?? '', num: day.getUTCDate() };
 }
 
 // goalPatterns gives each goal of the week its pattern by position in week.goals, which the API
@@ -63,7 +67,12 @@ export function blockState(session: Pick<SchedulerSession, 'actual'>): BlockStat
   return session.actual ? 'done' : 'planned';
 }
 
-export type GoalHours = { required: number | null; planned: number; delta: number | null; short: boolean };
+export interface GoalHours {
+  required: number | null;
+  planned: number;
+  delta: number | null;
+  short: boolean;
+}
 // goalHours is one GOAL HOURS row: required hours, planned (recorded plus still scheduled), and
 // the difference, which is negative when the week falls short.
 export function goalHours(

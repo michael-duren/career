@@ -19,14 +19,14 @@ export function careerEntries(snapshot: Snapshot, journal?: 'running') {
   const d = snapshot.data;
   return [
     ...(journal === 'running' ? (snapshot.data.runningNotes ?? []) : []).map(entry => ({
-      kind: 'running' as Kind,
+      kind: 'running' satisfies Kind,
       id: entry.id,
       title: entry.title,
       date: entry.runDate,
       entry,
     })),
     ...(d.goals ?? []).map(entry => ({
-      kind: 'goal' as Kind,
+      kind: 'goal' satisfies Kind,
       id: entry.id,
       title: entry.title,
       date: entry.startDate,
@@ -37,42 +37,42 @@ export function careerEntries(snapshot: Snapshot, journal?: 'running') {
     ...d.weeks
       .filter(w => !isEmptyStarterWeek(w))
       .map(entry => ({
-        kind: 'work_journal' as Kind,
+        kind: 'work_journal' satisfies Kind,
         id: entry.slug,
-        title: `Week ${entry.week} · ${entry.dates}`,
+        title: `Week ${String(entry.week)} · ${entry.dates}`,
         date: entry.dates,
         entry,
       })),
     ...(d.personalJournal ?? []).map(entry => ({
-      kind: 'personal_journal' as Kind,
+      kind: 'personal_journal' satisfies Kind,
       id: entry.id,
       title: entry.title,
       date: entry.date,
       entry,
     })),
     ...d.notes.map(entry => ({
-      kind: 'note' as Kind,
+      kind: 'note' satisfies Kind,
       id: entry.id,
       title: entry.title,
       date: entry.updatedAt ?? '',
       entry,
     })),
     ...d.documents.map(entry => ({
-      kind: 'page' as Kind,
+      kind: 'page' satisfies Kind,
       id: entry.id,
       title: entry.title,
       date: entry.updatedAt ?? '',
       entry,
     })),
     ...d.books.map(entry => ({
-      kind: 'book' as Kind,
+      kind: 'book' satisfies Kind,
       id: entry.slug,
       title: entry.title,
       date: entry.updatedAt ?? '',
       entry,
     })),
     ...d.companies.map(entry => ({
-      kind: 'company' as Kind,
+      kind: 'company' satisfies Kind,
       id: entry.slug,
       title: entry.title,
       date: entry.updatedAt ?? '',
@@ -155,7 +155,9 @@ export function createCareerMcpServer(read: () => Promise<Snapshot>) {
       return result({
         revision: snapshot.revision,
         total: entries.length,
-        entries: entries.slice(offset, offset + limit).map(({ entry, ...summary }) => summary),
+        entries: entries
+          .slice(offset, offset + limit)
+          .map(item => Object.fromEntries(Object.entries(item).filter(([key]) => key !== 'entry'))),
         nextOffset: offset + limit < entries.length ? offset + limit : null,
       });
     }),
@@ -182,7 +184,7 @@ export function createCareerMcpServer(read: () => Promise<Snapshot>) {
           const text = JSON.stringify(entry);
           const lower = text.toLocaleLowerCase();
           if (!words.every(word => lower.includes(word))) return [];
-          const start = Math.max(0, lower.indexOf(words[0]) - 80);
+          const start = Math.max(0, lower.indexOf(words.at(0) ?? '') - 80);
           return [{ ...summary, excerpt: text.slice(start, start + 500) }];
         });
       return result({ revision: snapshot.revision, total: matches.length, matches: matches.slice(0, limit) });
@@ -260,7 +262,7 @@ export function createCareerMcpServer(read: () => Promise<Snapshot>) {
           role: 'user',
           content: {
             type: 'text',
-            text: `Help me think through ${topic || 'my career direction and next steps'}. First fetch get_career_overview, then search and read relevant sources. ${rules.join(' ')} Ask focused questions where my priorities are unclear. Offer concrete next steps without claiming to have saved them.`,
+            text: `Help me think through ${topic === undefined || topic === '' ? 'my career direction and next steps' : topic}. First fetch get_career_overview, then search and read relevant sources. ${rules.join(' ')} Ask focused questions where my priorities are unclear. Offer concrete next steps without claiming to have saved them.`,
           },
         },
       ],

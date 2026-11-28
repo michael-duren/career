@@ -1,6 +1,7 @@
 import type { RawBook } from './books';
 import type { RawCompany } from './companies';
 import { PLAN_START, weekNumberFor, type WeekEntry } from './progress.ts';
+import type { Goal } from './timeline';
 
 export interface NoteTodo {
   id: string;
@@ -65,7 +66,7 @@ export interface Workspace {
   personalJournal?: PersonalJournalEntry[];
   runningNotes?: RunningNote[];
   /** Saved status and dependsOn are authoritative; readiness is derived. */
-  goals?: import('./timeline').Goal[];
+  goals?: Goal[];
   version: 2;
   catalogVersion?: 1;
   notes: Note[];
@@ -76,8 +77,10 @@ export interface Workspace {
 }
 export function migrateWorkspace(existing: LegacyWorkspace | Workspace | null, seed: Workspace): Workspace {
   if (!existing) return seed;
+  // Saved data may hold a version these types do not know about.
+  const version: number = existing.version;
   if (existing.version === 2) return existing;
-  if (existing.version !== 1 || !Array.isArray(existing.notes) || !Array.isArray(existing.weeks)) {
+  if (version !== 1 || !Array.isArray(existing.notes) || !Array.isArray(existing.weeks)) {
     throw new Error('Unsupported workspace version. Existing data was not changed.');
   }
   return { ...existing, version: 2, books: seed.books, companies: seed.companies, documents: seed.documents };
@@ -86,7 +89,7 @@ export function migrateWorkspace(existing: LegacyWorkspace | Workspace | null, s
 function replaceSection(body: string, heading: string, replacement: string): string {
   const pattern = new RegExp(`(^## ${heading}\\s*\\r?\\n)[\\s\\S]*?(?=^## |$(?![\\s\\S]))`, 'mi');
   return pattern.test(body)
-    ? body.replace(pattern, (_match, header) => `${header}\n${replacement.trim()}\n\n`)
+    ? body.replace(pattern, (_match, header: string) => `${header}\n${replacement.trim()}\n\n`)
     : `${body.trim()}\n\n## ${heading}\n\n${replacement.trim()}\n`;
 }
 
@@ -107,16 +110,12 @@ export function updateBookCatalog(existing: Workspace, seed: Workspace): Workspa
     let body = saved.body;
     if (saved.slug === 'network-programming-using-internet-sockets') {
       if (/^- \[[ xX]\] TODO\s*$/m.test(body))
-        body = replaceSection(
-          body,
-          'Chapters',
-          corrected.body.match(/^## Chapters\s*\n([\s\S]*?)(?=^## )/m)?.[1] ?? '',
-        );
+        body = replaceSection(body, 'Chapters', /^## Chapters\s*\n([\s\S]*?)(?=^## )/m.exec(corrected.body)?.[1] ?? '');
       if (body.includes('Current reading for the freeCodeCamp eBPF course'))
-        body = replaceSection(body, 'Why', corrected.body.match(/^## Why\s*\n([\s\S]*?)(?=^## )/m)?.[1] ?? '');
+        body = replaceSection(body, 'Why', /^## Why\s*\n([\s\S]*?)(?=^## )/m.exec(corrected.body)?.[1] ?? '');
     }
     if (saved.slug === 'ostep') {
-      const old = body.match(/^## Chapters\s*\n([\s\S]*?)(?=^## )/m)?.[1] ?? '';
+      const old = /^## Chapters\s*\n([\s\S]*?)(?=^## )/m.exec(body)?.[1] ?? '';
       const oldTasks = old.split('\n').filter(line => /^\s*- \[[ xX]\]/.test(line));
       if (oldTasks.length === 14 && oldTasks[0]?.includes('Intro: Processes')) {
         const completedGroups = oldTasks.map(line => /\[[xX]\]/.test(line));
@@ -137,7 +136,7 @@ export function updateBookCatalog(existing: Workspace, seed: Workspace): Workspa
           [45, 48, 49, 50],
         ];
         const completed = new Set(groups.flatMap((chapters, index) => (completedGroups[index] ? chapters : [])));
-        const newList = (corrected.body.match(/^## Chapters\s*\n([\s\S]*?)(?=^## )/m)?.[1] ?? '')
+        const newList = (/^## Chapters\s*\n([\s\S]*?)(?=^## )/m.exec(corrected.body)?.[1] ?? '')
           .split('\n')
           .map(line => {
             const chapter = /^- \[ \] (\d+)\./.exec(line)?.[1];
@@ -177,7 +176,7 @@ export const collectionKey = {
 } as const;
 export const getEntryId = (entry: WorkspaceEntry) => ('id' in entry ? entry.id : entry.slug);
 export const getEntryTitle = (entry: WorkspaceEntry) =>
-  'title' in entry ? entry.title : `Week ${entry.week} · ${entry.dates}`;
+  'title' in entry ? entry.title : `Week ${String(entry.week)} · ${entry.dates}`;
 export function workspaceEntries(data: Workspace, kind: EntryKind): WorkspaceEntry[] {
   return data[collectionKey[kind]] ?? [];
 }
@@ -191,7 +190,7 @@ export interface Snapshot {
 }
 
 export function localDate(date = new Date()): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  return `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 export function newWeek(date: string): JournalWeek {
@@ -200,7 +199,7 @@ export function newWeek(date: string): JournalWeek {
   const start = new Date(PLAN_START.getTime() + (week - 1) * 7 * 86400000);
   const end = new Date(start.getTime() + 6 * 86400000);
   return {
-    slug: `${start.getUTCFullYear()}/week-${String(week).padStart(2, '0')}`,
+    slug: `${String(start.getUTCFullYear())}/week-${String(week).padStart(2, '0')}`,
     week,
     year: start.getUTCFullYear(),
     dates: `${start.toISOString().slice(0, 10)} to ${end.toISOString().slice(0, 10)}`,
@@ -216,13 +215,13 @@ export function appendDailyEntry(body: string, date: string, text: string): stri
   const weekday = day.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
   const label = day.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   const lines = body.split('\n');
-  let section = lines.findIndex(line => /^## What I did\s*$/i.test(line));
+  const section = lines.findIndex(line => /^## What I did\s*$/i.test(line));
   if (section === -1) return `## What I did\n\n### ${weekday} — ${label}\n${text.trim()}\n\n${body}`;
-  let end = lines.findIndex((line, i) => i > section && /^## /.test(line));
+  let end = lines.findIndex((line, i) => i > section && line.startsWith('## '));
   if (end === -1) end = lines.length;
   const heading = lines.findIndex((line, i) => i > section && i < end && line.startsWith(`### ${weekday}`));
   if (heading !== -1) {
-    const next = lines.findIndex((line, i) => i > heading && i < end && /^### /.test(line));
+    const next = lines.findIndex((line, i) => i > heading && i < end && line.startsWith('### '));
     const at = next === -1 ? end : next;
     lines.splice(at, 0, text.trim(), '');
   } else {

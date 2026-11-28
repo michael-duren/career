@@ -16,7 +16,7 @@ export function countWords(body: string): number {
 }
 
 /** List results carry a server summary; a note saved in this session carries its body instead. */
-export function noteStats(note: Pick<Note, 'body' | 'todos' | 'summary'>): NoteStats {
+export function noteStats(note: Pick<Note, 'todos' | 'summary'> & { body?: string | undefined }): NoteStats {
   const words = note.summary?.wordCount ?? countWords(note.body ?? '');
   const todos = note.summary?.todoCount ?? note.todos?.length ?? 0;
   const todosDone = note.summary?.todoDone ?? note.todos?.filter(todo => todo.done).length ?? 0;
@@ -37,7 +37,7 @@ export function topicCounts(notes: Pick<Note, 'topic'>[]): TopicCount[] {
 
 /** True when the note's title, topic, summary or tags contain the query (case-insensitive). */
 export function matchesNoteSearch(
-  note: Pick<Note, 'title' | 'topic' | 'description' | 'tags'>,
+  note: Pick<Note, 'title' | 'topic' | 'tags'> & { description?: string | undefined },
   query: string,
 ): boolean {
   const needle = query.trim().toLowerCase();
@@ -62,12 +62,12 @@ export function noteCardDate(iso: string | undefined, now = new Date()): string 
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   const label = formatDate(date);
-  return date.getFullYear() === now.getFullYear() ? label : `${label} ${date.getFullYear()}`;
+  return date.getFullYear() === now.getFullYear() ? label : `${label} ${String(date.getFullYear())}`;
 }
 
 /** The body without a leading "# Title" heading that repeats the note's title (the reader already shows it). */
 export function withoutTitleHeading(body: string, title: string): string {
   // An optional closing run of #s counts only after whitespace (CommonMark), so "# C#" keeps its #.
   const match = /^\s*#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*(?:\r?\n|$)/.exec(body);
-  return match && match[1].trim() === title.trim() ? body.slice(match[0].length).replace(/^\s*\n/, '') : body;
+  return match?.at(1)?.trim() === title.trim() ? body.slice(match[0].length).replace(/^\s*\n/, '') : body;
 }

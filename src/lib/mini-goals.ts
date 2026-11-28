@@ -2,7 +2,12 @@ import type { Goal } from './timeline.ts';
 
 /** Mini goals are a goal's steps: ordered, dateless sub-goals persisted with the goal. */
 export type MiniGoal = Goal['steps'][number];
-export type StepMove = { stepId: string; from: string; to: string; index: number };
+export interface StepMove {
+  stepId: string;
+  from: string;
+  to: string;
+  index: number;
+}
 
 export const newMiniGoal = (title: string): MiniGoal => ({ id: crypto.randomUUID(), title: title.trim(), done: false });
 

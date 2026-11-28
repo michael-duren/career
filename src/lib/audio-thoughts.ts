@@ -10,7 +10,7 @@ export function thoughtTitle(body: string): string {
   if (!words.length) return '';
   let title = words.slice(0, 6).join(' '),
     cut = words.length > 6;
-  const chars = [...title];
+  const chars = Array.from(title);
   if (chars.length > 60) {
     title = chars.slice(0, 60).join('');
     cut = true;
@@ -30,7 +30,7 @@ export function recordingStamp(startedAt: string, now = new Date()): { date: str
   if (Number.isNaN(date.getTime())) return { date: '', time: '' };
   const day = formatDate(date).toUpperCase();
   return {
-    date: date.getFullYear() === now.getFullYear() ? day : `${day} ${date.getFullYear()}`,
+    date: date.getFullYear() === now.getFullYear() ? day : `${day} ${String(date.getFullYear())}`,
     time: formatTime(date),
   };
 }
@@ -55,6 +55,6 @@ export function waveformPoints(levels: number[], { width = 360, height = 44, ste
   return Array.from({ length: count }, (_, i) => {
     const level = i < offset ? 0 : Math.max(0, Math.min(1, recent[i - offset] || 0));
     const y = mid - (i % 2 ? -1 : 1) * level * amp;
-    return `${i * step},${Math.round(y * 10) / 10}`;
+    return `${String(i * step)},${String(Math.round(y * 10) / 10)}`;
   }).join(' ');
 }

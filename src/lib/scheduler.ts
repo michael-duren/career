@@ -15,7 +15,7 @@ export function snapMinutes(minutes: number): number {
 export function clockLabel(minutes: number): string {
   const day = Math.floor(minutes / 1440);
   const within = ((minutes % 1440) + 1440) % 1440;
-  return `${String(Math.floor(within / 60)).padStart(2, '0')}:${String(within % 60).padStart(2, '0')}${day ? ` +${day}d` : ''}`;
+  return `${String(Math.floor(within / 60)).padStart(2, '0')}:${String(within % 60).padStart(2, '0')}${day ? ` +${String(day)}d` : ''}`;
 }
 // displayClock is for on-screen labels only (12-hour via the shared formatter,
 // plus "+1d" past midnight); clockLabel stays 24-hour since its output is
@@ -24,7 +24,7 @@ export function displayClock(minutes: number, compact = false): string {
   // A bad geometry value must not throw mid-render or mid-drag; show nothing instead.
   if (!Number.isFinite(minutes)) return '';
   const day = Math.floor(minutes / 1440);
-  return `${formatTime(minutes, { compact })}${day ? ` +${day}d` : ''}`;
+  return `${formatTime(minutes, { compact })}${day ? ` +${String(day)}d` : ''}`;
 }
 export function localFields(instant: string, timezone: string) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -63,7 +63,7 @@ export function localInstant(date: string, time: string, timezone: string, prefe
       return local.date === date && local.time === time;
     })
     .sort((a, b) => a - b);
-  const first = matches[0];
+  const first = matches.at(0);
   if (first === undefined)
     throw new Error('This local time does not exist because the clocks change. Choose another time.');
   const preferred =
@@ -192,15 +192,15 @@ export type Settings = z.infer<typeof settingsSchema>;
 export type Assignment = z.infer<typeof assignmentSchema>;
 export type Mutation = { revision: string; week: string; newStep?: { title: string } } & (
   | { action: 'settings'; settings: Settings }
-  | { action: 'rule'; id?: string; rule: z.infer<typeof ruleSchema>; effectiveFrom?: string }
-  | { action: 'session'; id?: string; session: SchedulerSession }
+  | { action: 'rule'; id?: string | undefined; rule: z.infer<typeof ruleSchema>; effectiveFrom?: string }
+  | { action: 'session'; id?: string | undefined; session: SchedulerSession }
   | { action: 'cancel'; id: string; scope?: 'date' | 'future' }
-  | { action: 'actual'; id?: string; session?: SchedulerSession; actual: z.infer<typeof actualSchema> }
+  | { action: 'actual'; id?: string | undefined; session?: SchedulerSession; actual: z.infer<typeof actualSchema> }
   | { action: 'clearActual'; id: string }
 );
-export type SessionDraft = {
-  id?: string;
-  ruleId?: string;
+export interface SessionDraft {
+  id?: string | undefined;
+  ruleId?: string | undefined;
   assignment: Assignment;
   newStepTitle?: string;
   date: string;
@@ -214,7 +214,7 @@ export type SessionDraft = {
   originalStart?: string;
   originalEnd?: string;
   explanation?: string;
-};
+}
 export function draftMutation(draft: SessionDraft, week: SchedulerWeek): Mutation {
   const resolve = (date: string, time: string, original?: string) => {
     if (original) {
@@ -270,13 +270,16 @@ export function draftMutation(draft: SessionDraft, week: SchedulerWeek): Mutatio
     };
   return { ...base, action: 'session', id: draft.id, session };
 }
+type PlannedSession = SchedulerSession & { plan: NonNullable<SchedulerSession['plan']> };
+const isPlanned = (session: SchedulerSession): session is PlannedSession => session.plan !== null;
 /** Today's planned goal sessions in start order. Only goal work can be checked off. */
 export function todaysTodos(week: SchedulerWeek, today: string): SchedulerSession[] {
   return week.sessions
     .filter(
-      session => session.date === today && session.state !== 'canceled' && session.plan && session.assignment.goalId,
+      (session): session is PlannedSession =>
+        session.date === today && session.state !== 'canceled' && isPlanned(session) && !!session.assignment.goalId,
     )
-    .sort((a, b) => Date.parse(a.plan!.start) - Date.parse(b.plan!.start));
+    .sort((a, b) => Date.parse(a.plan.start) - Date.parse(b.plan.start));
 }
 /** This week's planned goal sessions before today that were neither checked off nor skipped, plus any in `keep`. */
 export function earlierUnchecked(
@@ -286,14 +289,14 @@ export function earlierUnchecked(
 ): SchedulerSession[] {
   return week.sessions
     .filter(
-      session =>
+      (session): session is PlannedSession =>
         session.date < today &&
         session.state !== 'canceled' &&
-        session.plan &&
-        session.assignment.goalId &&
+        isPlanned(session) &&
+        !!session.assignment.goalId &&
         (!session.actual || keep.has(session.id)),
     )
-    .sort((a, b) => Date.parse(a.plan!.start) - Date.parse(b.plan!.start));
+    .sort((a, b) => Date.parse(a.plan.start) - Date.parse(b.plan.start));
 }
 /** Explicit start/end times are real recorded work, edited as actual work rather than as a plan. */
 export const hasRecordedTimes = (session: SchedulerSession) => session.actual?.status === 'explicit';
@@ -303,7 +306,7 @@ export const editsAsPlan = (session: SchedulerSession) => Boolean(session.plan) 
 export const canRemove = (session: SchedulerSession) =>
   !hasRecordedTimes(session) || (!session.plan && !session.ruleId);
 export class SchedulerError extends Error {
-  current?: SchedulerWeek;
+  current?: SchedulerWeek | undefined;
   conflictIds: string[];
   constructor(message: string, current?: SchedulerWeek, conflictIds: string[] = []) {
     super(message);
@@ -325,7 +328,7 @@ export async function schedulerRequest(path: string, body?: unknown): Promise<un
       .safeParse(value);
     throw error.success
       ? new SchedulerError(error.data.error, error.data.current, error.data.conflictIds)
-      : new Error(`Scheduler request failed (${response.status}).`);
+      : new Error(`Scheduler request failed (${String(response.status)}).`);
   }
   return value;
 }
@@ -437,15 +440,18 @@ export function quickAddSlot(
     start: '',
     end: '',
     reason:
-      day?.reason ||
-      'No valid future slot is available on this scheduling date. Choose another date or record actual work.',
+      day?.reason === undefined || day.reason === ''
+        ? 'No valid future slot is available on this scheduling date. Choose another date or record actual work.'
+        : day.reason,
   };
   if (!day?.valid) return fallback;
   const end = Date.parse(day.end);
   let start = Math.max(Date.parse(day.start), (Math.floor(now.getTime() / 60000) + 1) * 60000);
   const blocked = [
     ...week.busy,
-    ...week.sessions.filter(session => session.state === 'accepted' && session.plan).map(session => session.plan!),
+    ...week.sessions
+      .filter((session): session is PlannedSession => session.state === 'accepted' && isPlanned(session))
+      .map(session => session.plan),
   ].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   for (const interval of blocked) {
     const a = Date.parse(interval.start),
@@ -462,7 +468,10 @@ export function quickAddSlot(
   return { start: new Date(start).toISOString(), end: new Date(Math.min(end, start + duration * 60000)).toISOString() };
 }
 
-export type CopiedSessionItem = { assignment: Assignment; durationMinutes: number };
+export interface CopiedSessionItem {
+  assignment: Assignment;
+  durationMinutes: number;
+}
 export function copySessionItem(session: SchedulerSession, week: SchedulerWeek): CopiedSessionItem {
   const interval = session.actual && session.actual.status !== 'skipped' ? session.actual : session.plan;
   const durationMinutes = interval

@@ -201,7 +201,9 @@ export const MODULES: readonly ModuleDef[] = [
 ];
 
 export function moduleById(id: ModuleId): ModuleDef {
-  return MODULES.find(m => m.id === id)!;
+  const def = MODULES.find(m => m.id === id);
+  if (!def) throw new Error(`Unknown module: ${id}`);
+  return def;
 }
 
 /** The module that owns a page path, matching whole path segments. */
@@ -228,7 +230,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /** Whether a module is usable: switched on (missing counts as on) and every dependency usable. */
 export function isEnabled(settings: Pick<Settings, 'modules'>, id: ModuleId, seen: ModuleId[] = []): boolean {
-  if (seen.includes(id) || settings.modules[id] === false) return false;
+  if (seen.includes(id) || !(settings.modules[id] ?? true)) return false;
   return moduleById(id).dependsOn.every(dep => isEnabled(settings, dep, [...seen, id]));
 }
 
@@ -309,7 +311,7 @@ export function appearsIn(m: ModuleDef): string[] {
 }
 
 const joinNames = (names: string[]) =>
-  names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
+  names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}` : (names[0] ?? '');
 
 export interface ModuleStatus {
   text: string;
@@ -332,7 +334,7 @@ export function moduleStatus(
   if (!isEnabled(settings, id)) {
     const n = counts[id];
     const noun = COUNT_NOUNS[id];
-    return { text: noun && n ? `paused · ${n} ${noun[n === 1 ? 0 : 1]} kept` : 'paused', tone: 'muted' };
+    return { text: noun && n ? `paused · ${String(n)} ${noun[n === 1 ? 0 : 1]} kept` : 'paused', tone: 'muted' };
   }
   const blocked = moduleById(id).partsNeed?.find(p => !isEnabled(settings, p.module));
   if (blocked)
@@ -345,15 +347,17 @@ export function moduleStatus(
 /** The hint under the tab bar preview: which module slides in when the last tab's module is turned off. */
 export function tabBarHint(settings: Pick<Settings, 'modules' | 'moduleOrder'>): string {
   const enabled = enabledModules(settings);
-  if (enabled.length <= 3) return '';
-  return `turn off ${enabled[2].label} and ${enabled[3].label} slides in`;
+  const third = enabled.at(2);
+  const fourth = enabled.at(3);
+  if (!third || !fourth) return '';
+  return `turn off ${third.label} and ${fourth.label} slides in`;
 }
 
 /** order with the module at from moved to index to. */
 export function moveModule(order: ModuleId[], from: number, to: number): ModuleId[] {
   const next = [...order];
-  const [moved] = next.splice(from, 1);
-  next.splice(Math.max(0, Math.min(to, next.length)), 0, moved);
+  const moved = next.splice(from, 1);
+  next.splice(Math.max(0, Math.min(to, next.length)), 0, ...moved);
   return next;
 }
 
@@ -405,7 +409,7 @@ export function loadSettings(): Promise<Settings> {
 export function moduleEnabled(id: ModuleId): Promise<boolean> {
   return loadSettings().then(
     settings => isEnabled(settings, id),
-    error => {
+    (error: unknown) => {
       console.warn(`Module settings could not be loaded; assuming ${id} is on.`, error);
       return true;
     },

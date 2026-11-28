@@ -19,8 +19,9 @@ export function expectedHours(goal: Goal, from: string, to: string): number | un
 export interface GoalPace {
   logged: number;
   thisWeek: number;
-  expectedToDate?: number;
-  plannedTotal?: number;
+  /** Unset when the goal has no daily hours to plan with. */
+  expectedToDate?: number | undefined;
+  plannedTotal?: number | undefined;
   stepsDone: number;
   stepsTotal: number;
 }

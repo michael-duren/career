@@ -18,8 +18,17 @@ const headers = {
 };
 const failure = (status: number, error: string, extra = {}) =>
   new Response(JSON.stringify({ error }), { status, headers: { ...headers, ...extra } });
-type Audit = { requestId: string; status: number; clientId?: string; tool?: string };
-type Options = { config?: McpAuthConfig; verify?: McpTokenVerifier; audit?: (event: Audit) => void };
+interface Audit {
+  requestId: string;
+  status: number;
+  clientId?: string | undefined;
+  tool?: string;
+}
+interface Options {
+  config?: McpAuthConfig;
+  verify?: McpTokenVerifier;
+  audit?: (event: Audit) => void;
+}
 const allowedHeaders = ['authorization', 'content-type', 'accept', 'mcp-protocol-version', 'mcp-session-id'];
 
 export async function handleCareerMcp(
@@ -82,7 +91,12 @@ export async function handleCareerMcp(
   event.status = response.status;
   // Never log request bodies, URLs, subjects, credentials, or provider errors.
   try {
-    (options.audit ?? (record => console.info(JSON.stringify({ event: 'career_mcp', ...record }))))(event);
+    (
+      options.audit ??
+      (record => {
+        process.stdout.write(`${JSON.stringify({ event: 'career_mcp', ...record })}\n`);
+      })
+    )(event);
   } catch {
     /* Logging must not change authorization. */
   }
@@ -100,7 +114,7 @@ async function handleAuthorizedMcp(request: Request, read: () => Promise<Snapsho
   const chunks: Uint8Array[] = [];
   if (reader) {
     try {
-      while (true) {
+      for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
         size += value.byteLength;
@@ -132,10 +146,8 @@ async function handleAuthorizedMcp(request: Request, read: () => Promise<Snapsho
   )
     event.tool = call.params.name;
   const server = createCareerMcpServer(read);
-  const transport = new WebStandardStreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
-    enableJsonResponse: true,
-  });
+  // No sessionIdGenerator: the endpoint is stateless.
+  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
   try {
     await server.connect(transport);
     const response = await transport.handleRequest(request, { parsedBody: body });

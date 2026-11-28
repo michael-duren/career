@@ -159,5 +159,5 @@ export function goalFromDraft(draft: GoalDraft, id: string, now: Date): Goal | n
 /** Today in the browser's time zone, as an <input type="date"> value. */
 export function localDate(now: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return `${String(now.getFullYear())}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }

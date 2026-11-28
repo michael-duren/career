@@ -1,4 +1,5 @@
-import { defineCollection, z } from 'astro:content';
+import { defineCollection } from 'astro:content';
+import { z } from 'astro/zod';
 import { glob } from 'astro/loaders';
 import { BOOK_CATEGORIES } from './lib/books';
 
@@ -44,8 +45,8 @@ const booksCollection = defineCollection({
     category: z.enum(BOOK_CATEGORIES),
     // Short articles, blog posts, and research papers use the "paper" type.
     type: z.enum(['book', 'course', 'paper']).default('book'),
-    url: z.string().url().optional(),
-    cover: z.string().url().optional(),
+    url: z.url().optional(),
+    cover: z.url().optional(),
     isbn: z.string().optional(),
     // Lifecycle. "reading" surfaces a book in the Currently Reading row.
     status: z.enum(['backlog', 'reading', 'paused', 'completed', 'reference']).default('backlog'),
@@ -74,8 +75,8 @@ const companiesCollection = defineCollection({
     title: z.string(),
     category: z.string(),
     type: z.literal('company'),
-    url: z.string().url(),
-    cover: z.string().url().optional(),
+    url: z.url(),
+    cover: z.url().optional(),
     status: z.enum(['not_started', 'applied', 'interviewing', 'offer', 'rejected', 'passed']),
     featured: z.boolean(),
     priority: z.enum(['low', 'medium', 'high']),

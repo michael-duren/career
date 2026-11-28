@@ -139,7 +139,7 @@ function parseLog(body: string): LogNote[] {
 
   for (const raw of lines) {
     const line = raw.trimEnd();
-    if (/^##\s+/.test(line) && !/^###/.test(line)) {
+    if (/^##\s+/.test(line) && !line.startsWith('###')) {
       flush();
       date = null;
       inLog = /log|notes|journal/i.test(line);
@@ -209,7 +209,7 @@ export function buildShelf(raws: RawBook[]): ShelfData {
 
   // The hero: explicit featured flag wins; else the first currently-reading book.
   const reading = all.filter(b => b.status === 'reading');
-  const featured = all.find(b => b.featured) ?? reading[0] ?? null;
+  const featured = all.find(b => b.featured) ?? reading.at(0) ?? null;
   const currentlyReading = reading.filter(b => b.slug !== featured?.slug);
 
   // Group by category, in the canonical category order.
@@ -252,7 +252,8 @@ export function buildShelf(raws: RawBook[]): ShelfData {
 
 /** When the item last changed: the saved timestamp, else the newest log date. "" when unknown. */
 export function lastUpdated(book: Book): string {
-  return book.updatedAt || book.lastNote?.date || '';
+  const saved = book.updatedAt ?? '';
+  return saved !== '' ? saved : (book.lastNote?.date ?? '');
 }
 
 function updatedKey(book: Book): number {

@@ -64,12 +64,14 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export function shortDate(dates: string): string {
   const m = /(\d{4})-(\d{2})-(\d{2})/.exec(dates);
   if (!m) return dates;
-  const month = MONTHS[parseInt(m[2], 10) - 1] ?? m[2];
-  return `${month} ${parseInt(m[3], 10)}`;
+  const monthText = m.at(2) ?? '';
+  const month = MONTHS[parseInt(monthText, 10) - 1] ?? monthText;
+  return `${month} ${String(parseInt(m.at(3) ?? '', 10))}`;
 }
 
 export function trackLabel(key: string): string {
-  if (TRACK_META[key]) return TRACK_META[key].name;
+  const meta = TRACK_META[key];
+  if (meta) return meta.name;
   // Keys typed as names ("LeetCode", "System design") are shown as written.
   if (!/^[a-z]/.test(key)) return key;
   return key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
@@ -85,10 +87,12 @@ function toParts(lines: string[]): LogPart[] {
     if (t === '' || t === '-' || t === '*') continue;
     // A bullet starts a new part; its marker is not part of the text.
     const bullet = /^[-*+]\s+(.*)$/.exec(t);
-    const item = bullet ? bullet[1] : t;
+    const item = bullet?.at(1) ?? t;
     const m = /^([A-Z][A-Za-z]{0,11}):\s*(.*)$/.exec(item);
-    if (m) {
-      cur = { label: m[1], text: m[2] };
+    const label = m?.at(1);
+    const text = m?.at(2);
+    if (label !== undefined && text !== undefined) {
+      cur = { label, text };
       parts.push(cur);
     } else if (bullet) {
       cur = { label: '', text: item };
@@ -117,7 +121,7 @@ function makeDoc(
   parts: LogPart[],
 ): LogDoc {
   return {
-    id: `${w.year}-w${w.week}-${section}-${day || section}`,
+    id: `${String(w.year)}-w${String(w.week)}-${section}-${day || section}`,
     slug: w.slug,
     week: w.week,
     year: w.year,
@@ -149,10 +153,14 @@ export function buildLogDocs(weeks: WeekEntry[]): LogDoc[] {
 
     const flushDay = () => {
       if (section !== 'what') return;
-      if (section === 'what' && dayHeading) {
+      if (dayHeading) {
         const parts = toParts(buf);
         if (parts.length) {
-          const day = dayHeading.split(/[\s—–-]/)[0].trim();
+          const day =
+            dayHeading
+              .split(/[\s—–-]/)
+              .at(0)
+              ?.trim() ?? '';
           docs.push(makeDoc(w, activeTracks, 'day', dayHeading, day, dayIndexOf(day), parts));
         }
       }
@@ -161,12 +169,10 @@ export function buildLogDocs(weeks: WeekEntry[]): LogDoc[] {
 
     const flushBlock = () => {
       if (section !== 'blockers' && section !== 'notes') return;
-      if (section === 'blockers' || section === 'notes') {
-        const parts = toParts(buf);
-        if (parts.length) {
-          const label = section === 'blockers' ? 'Blockers' : 'Notes';
-          docs.push(makeDoc(w, activeTracks, section, label, '', section === 'blockers' ? 7 : 8, parts));
-        }
+      const parts = toParts(buf);
+      if (parts.length) {
+        const label = section === 'blockers' ? 'Blockers' : 'Notes';
+        docs.push(makeDoc(w, activeTracks, section, label, '', section === 'blockers' ? 7 : 8, parts));
       }
       buf = [];
     };

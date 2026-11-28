@@ -70,7 +70,11 @@ export function proposePlacement(input: PlacementInput, week: SchedulerWeek, now
       if (!session && startMs <= now.getTime()) return { kind: 'invalid', message: 'Plans must start in the future.' };
       const day = week.days.find(value => value.date === date);
       if (!day?.valid)
-        return { kind: 'invalid', message: day?.reason || 'This scheduling day has invalid boundaries.' };
+        return {
+          kind: 'invalid',
+          message:
+            day?.reason === undefined || day.reason === '' ? 'This scheduling day has invalid boundaries.' : day.reason,
+        };
       if (startMs < Date.parse(day.start) || endMs > Date.parse(day.end))
         return { kind: 'invalid', message: 'Planned sessions must fit inside one scheduling day.' };
       const goalId = input.kind === 'assignment' ? input.assignment.goalId : session?.assignment.goalId;
@@ -82,7 +86,7 @@ export function proposePlacement(input: PlacementInput, week: SchedulerWeek, now
           date > goal.endDate ||
           (goal.eligibleFrom && date < goal.eligibleFrom) ||
           (goal.stoppedDate && date > goal.stoppedDate) ||
-          goal.pauses?.some(pause => date >= pause.from && date <= pause.to)
+          goal.pauses.some(pause => date >= pause.from && date <= pause.to)
         ) {
           return { kind: 'invalid', message: 'This goal is not eligible on the selected date.' };
         }

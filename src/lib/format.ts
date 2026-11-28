@@ -6,12 +6,12 @@
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-export type TimeOptions = {
+export interface TimeOptions {
   // compact drops ":00" on the hour ("9 AM") for tight places.
-  compact?: boolean;
+  compact?: boolean | undefined;
   // timeZone is used when formatting an instant; defaults to the browser zone.
-  timeZone?: string;
-};
+  timeZone?: string | undefined;
+}
 
 // A time of day: minutes since midnight (wrapped into one day), or an instant.
 export type TimeValue = number | string | Date;
@@ -40,8 +40,8 @@ export function formatTime(value: TimeValue, options: TimeOptions = {}): string 
     minute = minutes % 60;
   const hour = hour24 % 12 || 12;
   const meridiem = hour24 < 12 ? 'AM' : 'PM';
-  if (options.compact && minute === 0) return `${hour} ${meridiem}`;
-  return `${hour}:${String(minute).padStart(2, '0')} ${meridiem}`;
+  if (options.compact && minute === 0) return `${String(hour)} ${meridiem}`;
+  return `${String(hour)}:${String(minute).padStart(2, '0')} ${meridiem}`;
 }
 
 // formatTimeRange renders "7:15 AM – 8:45 AM", or "9 AM – 4 PM" when compact.
@@ -59,7 +59,8 @@ function dateFields(
   timeZone?: string,
 ): { year: number; month: number; day: number; weekday: number } {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    const [year, month, day] = value.split('-').map(Number);
+    // The pattern above guarantees all three parts.
+    const [year = 0, month = 0, day = 0] = value.split('-').map(Number);
     const date = new Date(Date.UTC(year, month - 1, day));
     if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day)
       throw new Error('Invalid date.');
@@ -83,13 +84,13 @@ function dateFields(
 // formatDate renders "Nov 24".
 export function formatDate(value: DateValue, timeZone?: string): string {
   const { month, day } = dateFields(value, timeZone);
-  return `${MONTHS[month - 1]} ${day}`;
+  return `${MONTHS[month - 1]} ${String(day)}`;
 }
 
 // formatWeekdayDate renders "Tue 24 Nov".
 export function formatWeekdayDate(value: DateValue, timeZone?: string): string {
   const { month, day, weekday } = dateFields(value, timeZone);
-  return `${WEEKDAYS[weekday]} ${day} ${MONTHS[month - 1]}`;
+  return `${WEEKDAYS[weekday]} ${String(day)} ${MONTHS[month - 1]}`;
 }
 
 // formatNumericDate renders "24.11.26"; only for the large Home date.

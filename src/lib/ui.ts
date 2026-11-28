@@ -9,10 +9,14 @@ export type GoalPatternName = HatchPattern | 'outline';
 // goalPattern maps a goal's position (0-based) to its pattern; goals past the third,
 // and invalid positions, fall back to an outline.
 export function goalPattern(index: number): GoalPatternName {
-  return Number.isInteger(index) && index >= 0 && index < GOAL_PATTERNS.length ? GOAL_PATTERNS[index] : 'outline';
+  const pattern = Number.isInteger(index) && index >= 0 ? GOAL_PATTERNS.at(index) : undefined;
+  return pattern ?? 'outline';
 }
 
-export type Tick = { on: boolean; major: boolean };
+export interface Tick {
+  on: boolean;
+  major: boolean;
+}
 
 // tickMarks lays out a tick scale of `count` ticks with the first `filled` filled.
 // Every 5th tick (0, 5, 10, ...) is a taller major tick. count is capped at MAX_TICKS (a guard
@@ -32,8 +36,11 @@ export function monogram(name: string): string {
     .split(/\s+/)
     .filter(Boolean);
   if (words.length === 0) return '?';
-  const letters = words.length > 1 ? [...words[0]][0] + [...words[1]][0] : [...words[0]].slice(0, 2).join('');
-  return letters.toUpperCase();
+  // Code points, so a letter outside the BMP is never cut in half.
+  const letters = words.map(word => Array.from(word));
+  const first = letters.at(0) ?? [];
+  const second = letters.at(1);
+  return (second ? `${first.at(0) ?? ''}${second.at(0) ?? ''}` : first.slice(0, 2).join('')).toUpperCase();
 }
 
 // nextTabIndex implements the tablist keyboard pattern (WAI-ARIA APG, automatic

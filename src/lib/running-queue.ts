@@ -1,11 +1,48 @@
-export type QueuedClip = { clientId: string; audio: Blob; recordedAt: string; durationMs: number; noteId?: string };
+export interface QueuedClip {
+  clientId: string;
+  audio: Blob;
+  recordedAt: string;
+  durationMs: number;
+  noteId?: string;
+}
+function isQueuedClip(value: unknown): value is QueuedClip {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'clientId' in value &&
+    typeof value.clientId === 'string' &&
+    'audio' in value &&
+    value.audio instanceof Blob &&
+    'recordedAt' in value &&
+    typeof value.recordedAt === 'string' &&
+    'durationMs' in value &&
+    typeof value.durationMs === 'number' &&
+    (!('noteId' in value) || typeof value.noteId === 'string')
+  );
+}
+function storedClip(value: unknown): QueuedClip {
+  if (!isQueuedClip(value)) throw new Error('Local audio storage holds an unreadable clip');
+  return value;
+}
+/** A non-empty string property of a parsed JSON body, if it has one. */
+function textField(body: unknown, key: string): string | undefined {
+  if (typeof body !== 'object' || body === null) return undefined;
+  const value: unknown = Reflect.get(body, key);
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
 // Keep the audio in durable browser storage until the server acknowledges its UUID.
 function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('career-running-clips-v1', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('clips', { keyPath: 'clientId' });
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('clips', { keyPath: 'clientId' });
+    };
+    request.onsuccess = () => {
+      resolve(request.result);
+    };
+    request.onerror = () => {
+      reject(request.error ?? new Error('Local audio storage failed'));
+    };
   });
 }
 async function transaction<T>(
@@ -27,9 +64,15 @@ async function transaction<T>(
   });
 }
 export const enqueueClip = (clip: QueuedClip) => transaction('readwrite', s => s.put(clip));
-export const queuedClips = () => transaction<QueuedClip[]>('readonly', s => s.getAll());
+export const queuedClips = async (): Promise<QueuedClip[]> => {
+  const stored: unknown[] = await transaction<unknown[]>('readonly', s => s.getAll());
+  return stored.map(storedClip);
+};
 export const removeClip = (id: string) => transaction('readwrite', s => s.delete(id));
-const queuedClip = (id: string) => transaction<QueuedClip | undefined>('readonly', s => s.get(id));
+const queuedClip = async (id: string): Promise<QueuedClip | undefined> => {
+  const stored = await transaction<unknown>('readonly', s => s.get(id));
+  return stored === undefined ? undefined : storedClip(stored);
+};
 /**
  * Unsent takes that would land in a thought once uploaded: those addressed to it,
  * and unaddressed ones the server would group into it. The server groups each take
@@ -71,7 +114,9 @@ export function pauseSync(): { uploading: boolean; settled: Promise<void>; resum
   let resumed = false;
   return {
     uploading: !!uploading,
-    settled: (uploading ?? Promise.resolve()).catch(() => {}),
+    settled: (uploading ?? Promise.resolve()).catch(() => {
+      // The sync loop reports upload failures; waiting here only needs the take to settle.
+    }),
     resume: () => {
       if (!resumed) {
         resumed = true;
@@ -97,10 +142,10 @@ async function uploadTake(clip: QueuedClip, onChange: () => void) {
     throw new Error(
       response.status === 401
         ? 'Sign in to upload saved clips.'
-        : (await response.json()).error || 'Upload failed; audio remains on this device.',
+        : (textField(await response.json(), 'error') ?? 'Upload failed; audio remains on this device.'),
     );
-  const acknowledgement = await response.json();
-  if (acknowledgement.clipId !== clip.clientId || typeof acknowledgement.noteId !== 'string' || !acknowledgement.noteId)
+  const acknowledgement: unknown = await response.json();
+  if (textField(acknowledgement, 'clipId') !== clip.clientId || !textField(acknowledgement, 'noteId'))
     throw new Error('Upload acknowledgement invalid; audio remains on this device.');
   await removeClip(clip.clientId);
   onChange();

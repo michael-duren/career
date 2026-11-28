@@ -23,7 +23,8 @@ const categories = [
 const priority = { high: 0, medium: 1, low: 2 };
 
 function section(body: string, heading: string): string {
-  return body.match(new RegExp(`^## ${heading}\\s*\\r?\\n([\\s\\S]*?)(?=^## |$(?![\\s\\S]))`, 'm'))?.[1].trim() ?? '';
+  const pattern = new RegExp(`^## ${heading}\\s*\\r?\\n([\\s\\S]*?)(?=^## |$(?![\\s\\S]))`, 'm');
+  return pattern.exec(body)?.at(1)?.trim() ?? '';
 }
 
 export function buildBoard(raws: RawCompany[]): CompanyBoardData {
@@ -47,8 +48,7 @@ export function buildBoard(raws: RawCompany[]): CompanyBoardData {
     );
     const relationship = steps.findIndex(step => step.label === 'Reach out and start building a relationship');
     if (research >= 0 && relationship > research) {
-      const [step] = steps.splice(research, 1);
-      steps.splice(relationship, 0, step);
+      steps.splice(relationship, 0, ...steps.splice(research, 1));
     }
     const company: Company = {
       ...raw,
@@ -61,7 +61,7 @@ export function buildBoard(raws: RawCompany[]): CompanyBoardData {
         .map(line =>
           line
             .replace(/^\s*-\s+/, '')
-            .replace(/\n  /g, '\n')
+            .replace(/\n {2}/g, '\n')
             .trim(),
         ),
     };
@@ -105,7 +105,7 @@ export function companyDomain(url: string | undefined): string | undefined {
     if (
       (protocol !== 'http:' && protocol !== 'https:') ||
       !hostname.includes('.') ||
-      /^\d+$/.test(hostname.split('.').pop()!) ||
+      /^\d+$/.test(hostname.split('.').at(-1) ?? '') ||
       hostname.startsWith('[')
     )
       return undefined;

@@ -13,8 +13,14 @@ const MONTH_DAY =
 /** The ISO dates in a week's "2026-11-23 to 2026-11-29" range, or null when it doesn't parse. */
 export function weekBounds(dates: string): { start: string; end: string } | null {
   const found = dates.match(/\d{4}-\d{2}-\d{2}/g);
-  if (!found || found.length === 0) return null;
-  return { start: found[0], end: found[1] ?? found[0] };
+  const first = found?.at(0);
+  if (!found || first === undefined) return null;
+  return { start: first, end: found.at(1) ?? first };
+}
+
+/** Saved weeks always carry a body, but callers may pass entries that do not. */
+interface OptionalBody {
+  body?: string | undefined;
 }
 
 function validDate(iso: string): boolean {
@@ -40,7 +46,7 @@ export type JournalSectionKind = 'what' | 'blockers' | 'notes' | 'other';
 /** One day under What I did (label "Monday · Nov 23"), or the single unlabeled group of other sections. */
 export interface JournalGroup {
   label: string;
-  date?: string;
+  date?: string | undefined;
   items: string[];
 }
 export interface JournalSection {
@@ -71,22 +77,28 @@ function sectionKind(title: string): JournalSectionKind {
 function dayGroup(heading: string, weekStart: string | null): JournalGroup {
   const text = heading.trim();
   const index = WEEKDAYS.findIndex(day => text.toLowerCase().startsWith(day.toLowerCase()));
-  if (index === -1) return { label: text, items: [] };
-  const day = WEEKDAYS[index];
+  const day = index === -1 ? undefined : WEEKDAYS.at(index);
+  if (day === undefined) return { label: text, items: [] };
   let date: string | undefined;
   const named = MONTH_DAY.exec(text.slice(day.length));
   if (weekStart && validDate(weekStart)) {
-    date = addDays(weekStart, index);
+    const weekdayDate = addDays(weekStart, index);
+    date = weekdayDate;
     // A heading's own month and day win when they fall in a different week than its weekday.
-    const month = named ? MONTHS.indexOf(named[1].toLowerCase()) : -1;
-    if (named && month >= 0) {
+    const monthName = named?.at(1);
+    const dayOfMonth = named?.at(2);
+    const month = monthName === undefined ? -1 : MONTHS.indexOf(monthName.toLowerCase());
+    if (dayOfMonth !== undefined && month >= 0) {
       const year = Number(weekStart.slice(0, 4));
       const candidates = [year - 1, year, year + 1]
-        .map(y => `${y}-${String(month + 1).padStart(2, '0')}-${String(Number(named[2])).padStart(2, '0')}`)
+        .map(y => `${String(y)}-${String(month + 1).padStart(2, '0')}-${String(Number(dayOfMonth)).padStart(2, '0')}`)
         .filter(validDate);
-      const nearest = candidates.sort(
-        (a, b) => Math.abs(Date.parse(a) - Date.parse(date!)) - Math.abs(Date.parse(b) - Date.parse(date!)),
-      )[0];
+      const nearest = candidates
+        .sort(
+          (a, b) =>
+            Math.abs(Date.parse(a) - Date.parse(weekdayDate)) - Math.abs(Date.parse(b) - Date.parse(weekdayDate)),
+        )
+        .at(0);
       if (nearest) date = nearest;
     }
   }
@@ -99,10 +111,10 @@ function addLine(group: JournalGroup, raw: string) {
   const bullet = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(text);
   // An indented line without a bullet continues the item above it.
   if (!bullet && /^\s/.test(raw) && group.items.length) {
-    group.items[group.items.length - 1] += ` ${text}`;
+    group.items.push(`${group.items.pop() ?? ''} ${text}`);
     return;
   }
-  group.items.push(bullet ? bullet[1] : text);
+  group.items.push(bullet?.[1] ?? text);
 }
 
 /**
@@ -113,18 +125,19 @@ export function parseWeekBody(body: string, weekStart: string | null): JournalSe
   const sections: JournalSection[] = [];
   let current: JournalSection | null = null;
   let fence = false;
-  const start = (kind: JournalSectionKind, title: string) => {
-    current = { kind, title, groups: [], markdown: '', rich: false };
-    sections.push(current);
-    return current;
+  const start = (kind: JournalSectionKind, title: string): JournalSection => {
+    const section: JournalSection = { kind, title, groups: [], markdown: '', rich: false };
+    sections.push(section);
+    return section;
   };
   for (const raw of body.replace(/\r\n?/g, '\n').split('\n')) {
-    const heading = !fence && /^##\s+(.*)$/.exec(raw);
-    if (heading && !raw.startsWith('###')) {
-      start(sectionKind(heading[1]), heading[1].trim());
+    const heading = fence ? undefined : /^##\s+(.*)$/.exec(raw)?.at(1);
+    if (heading !== undefined && !raw.startsWith('###')) {
+      current = start(sectionKind(heading), heading.trim());
       continue;
     }
-    const section: JournalSection = current ?? start('other', '');
+    current ??= start('other', '');
+    const section = current;
     section.markdown += `${raw}\n`;
     if (/^\s*(```|~~~)/.test(raw)) {
       fence = !fence;
@@ -141,14 +154,18 @@ export function parseWeekBody(body: string, weekStart: string | null): JournalSe
       /^\s*[-*+]\s+\[[ xX]\]/.test(raw)
     )
       section.rich = true;
-    const day = /^###\s+(.*)$/.exec(raw);
-    if (day) {
-      section.groups.push(section.kind === 'what' ? dayGroup(day[1], weekStart) : { label: day[1].trim(), items: [] });
+    const day = /^###\s+(.*)$/.exec(raw)?.at(1);
+    if (day !== undefined) {
+      section.groups.push(section.kind === 'what' ? dayGroup(day, weekStart) : { label: day.trim(), items: [] });
       continue;
     }
     if (!raw.trim()) continue;
-    if (!section.groups.length) section.groups.push({ label: '', items: [] });
-    addLine(section.groups[section.groups.length - 1], raw);
+    let group = section.groups.at(-1);
+    if (!group) {
+      group = { label: '', items: [] };
+      section.groups.push(group);
+    }
+    addLine(group, raw);
   }
   for (const section of sections) {
     section.markdown = section.markdown.trim();
@@ -181,15 +198,14 @@ export function sectionEmpty(section: JournalSection): boolean {
  * The date of the most recent written day across all weeks: the latest dated "### Day" group
  * with items, or, for a week with writing but no day headings, the week's start date.
  */
-export function latestEntryDate(weeks: Pick<WeekEntry, 'dates' | 'body'>[]): string | null {
+export function latestEntryDate(weeks: (Pick<WeekEntry, 'dates'> & OptionalBody)[]): string | null {
   let latest: string | null = null;
   for (const week of weeks) {
     const start = weekBounds(week.dates)?.start ?? null;
     const sections = parseWeekBody(week.body ?? '', start);
     const dated = sections
       .flatMap(section => section.groups)
-      .filter(group => group.date && group.items.length)
-      .map(group => group.date!);
+      .flatMap(group => (group.date && group.items.length ? [group.date] : []));
     const written = sections.some(section => !sectionEmpty(section));
     const candidate = dated.sort().at(-1) ?? (written && start && validDate(start) ? start : null);
     if (candidate && (!latest || candidate > latest)) latest = candidate;
@@ -209,11 +225,11 @@ function tokens(query: string): string[] {
 }
 
 /** Every search word appears in the week's number, dates, tags or text. */
-export function weekMatches(week: Pick<WeekEntry, 'week' | 'dates' | 'tags' | 'body'>, query: string): boolean {
+export function weekMatches(week: Pick<WeekEntry, 'week' | 'dates' | 'tags'> & OptionalBody, query: string): boolean {
   const words = tokens(query);
   if (!words.length) return true;
   const hay =
-    `w${week.week} week ${week.week} ${week.dates} ${weekRange(week.dates)} ${week.tags.join(' ')} ${week.body ?? ''}`.toLowerCase();
+    `w${String(week.week)} week ${String(week.week)} ${week.dates} ${weekRange(week.dates)} ${week.tags.join(' ')} ${week.body ?? ''}`.toLowerCase();
   return words.every(word => hay.includes(word));
 }
 
@@ -231,12 +247,12 @@ export function personalMatches(
 
 /** "4 work weeks · 1 personal". */
 export function journalCounts(weeks: number, personal: number): string {
-  return `${weeks} work week${weeks === 1 ? '' : 's'} · ${personal} personal`;
+  return `${String(weeks)} work week${weeks === 1 ? '' : 's'} · ${String(personal)} personal`;
 }
 
 /** Hours rounded to at most one decimal: 2, 2.5. */
 export function hoursText(hours: number): string {
-  return `${Math.round(hours * 10) / 10}`;
+  return String(Math.round(hours * 10) / 10);
 }
 
 /** The text on a week's measurement line: recorded goal hours first, then older per-track hours. */

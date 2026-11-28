@@ -1,4 +1,5 @@
 import type { Snapshot, Workspace } from './workspace';
+import { goalDependsOn } from './timeline.ts';
 import { isEmptyStarterWeek } from './workspace.ts';
 
 export const contextRules = [
@@ -41,7 +42,7 @@ export function journalMarkdown(data: Workspace, kind: 'work' | 'personal' | 'ru
     (entries.length
       ? entries
           .map(entry => {
-            const title = 'week' in entry ? `Week ${entry.week} · ${entry.dates}` : entry.title;
+            const title = 'week' in entry ? `Week ${String(entry.week)} · ${entry.dates}` : entry.title;
             const metadata =
               'week' in entry
                 ? {
@@ -74,8 +75,8 @@ export function contextMarkdown(snapshot: Snapshot): string {
     .map(
       goal =>
         `## ${line(goal.title)}\n\n` +
-        `- ID: ${goal.id}\n- Status: ${goal.status}\n- Depends on: ${(goal.dependsOn ?? []).join(', ') || 'None'}\n- Scheduled: ${goal.startDate} → ${goal.endDate}\n- Updated: ${goal.updatedAt}\n` +
-        `- Mini goals complete: ${goal.steps.filter(s => s.done).length}/${goal.steps.length}\n\n` +
+        `- ID: ${goal.id}\n- Status: ${goal.status}\n- Depends on: ${goalDependsOn(goal).join(', ') || 'None'}\n- Scheduled: ${goal.startDate} → ${goal.endDate}\n- Updated: ${goal.updatedAt}\n` +
+        `- Mini goals complete: ${String(goal.steps.filter(s => s.done).length)}/${String(goal.steps.length)}\n\n` +
         `### Mini goals\n\n${goal.steps.map(s => `- [${s.done ? 'x' : ' '}] ${line(s.title)}`).join('\n') || 'No mini goals.'}\n\n` +
         `### Metadata\n\n${source(JSON.stringify(goal.metadata, null, 2))}\n\n` +
         `### Goal notes\n\n${goal.notes.map(n => `Recorded: ${n.createdAt}\n\n${source(n.body)}`).join('\n\n') || 'No notes.'}\n`,
@@ -97,7 +98,7 @@ export function contextMarkdown(snapshot: Snapshot): string {
     `# Agent context\n\nWorkspace revision: ${snapshot.revision ?? 'initial'}\n\n` +
     context.rules.map(rule => `- ${rule}`).join('\n') +
     '\n\n' +
-    `# Current timeline goals (${context.goals.length})\n\n${goals || 'No goals are currently saved. Do not infer active goals from historical context.\n'}\n` +
+    `# Current timeline goals (${String(context.goals.length)})\n\n${goals || 'No goals are currently saved. Do not infer active goals from historical context.\n'}\n` +
     journalMarkdown(snapshot.data, 'work') +
     '\n' +
     journalMarkdown(snapshot.data, 'personal') +

@@ -5,7 +5,8 @@ export interface Connection {
   name: string;
   role: string;
   companyName: string;
-  companySlug?: string;
+  /** Unset on a new connection drawn up without a company. */
+  companySlug?: string | undefined;
   email: string;
   url?: string;
   connectedOn?: string;
@@ -131,10 +132,10 @@ export function initials(name: string): string {
 export function relativeDays(date: string | undefined, today: string): string {
   if (!date) return 'Never';
   const days = daysBetween(date, today);
-  if (days <= 0) return days === 0 ? 'Today' : `In ${-days}d`;
-  if (days < 60) return `${days}d ago`;
-  if (days < 730) return `${Math.round(days / 30)}mo ago`;
-  return `${Math.round(days / 365)}y ago`;
+  if (days <= 0) return days === 0 ? 'Today' : `In ${String(-days)}d`;
+  if (days < 60) return `${String(days)}d ago`;
+  if (days < 730) return `${String(Math.round(days / 30))}mo ago`;
+  return `${String(Math.round(days / 365))}y ago`;
 }
 
 export function matchesQuery(c: Connection, query: string): boolean {
@@ -349,7 +350,7 @@ export function lastContactTag(c: Connection): string {
 export function lastContactNote(c: Connection, today: string): string {
   if (!c.lastContactedOn) return 'never contacted';
   const days = daysBetween(c.lastContactedOn, today);
-  const ago = days === 0 ? 'today' : days === 1 ? '1 day ago' : days < 0 ? 'in the future' : `${days} days ago`;
+  const ago = days === 0 ? 'today' : days === 1 ? '1 day ago' : days < 0 ? 'in the future' : `${String(days)} days ago`;
   return `last contact ${formatDate(c.lastContactedOn)} · ${ago}`;
 }
 
@@ -371,7 +372,7 @@ export function linkedGoal(goals: Goal[]): Goal | undefined {
 
 /** The goal with its link set or cleared. */
 export function withCatchUpLink(goal: Goal, linked: boolean): Goal {
-  const { [CATCH_UP_GOAL_KEY]: _old, ...metadata } = goal.metadata;
+  const metadata = Object.fromEntries(Object.entries(goal.metadata).filter(([key]) => key !== CATCH_UP_GOAL_KEY));
   return { ...goal, metadata: linked ? { ...metadata, [CATCH_UP_GOAL_KEY]: 'linked' } : metadata };
 }
 
