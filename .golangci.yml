@@ -121,11 +121,11 @@ linters:
       - std-error-handling
     rules:
       # G302: a directory needs the execute bit; 0700 is owner-only.
-      - path: ^cmd/api/
+      - path: ^cmd/api/main\.go$
         linters: [gosec]
         text: G302
       # G703: the path is the operator's own --file flag on a local CLI.
-      - path: ^cmd/api/
+      - path: ^cmd/api/main\.go$
         linters: [gosec]
         text: G703
       # Tests repeat literals and build fixtures inline on purpose.
