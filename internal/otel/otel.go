@@ -1,3 +1,4 @@
+// Package otel sets up the OpenTelemetry metrics pipeline and global providers.
 package otel
 
 import (
@@ -26,7 +27,7 @@ type Options struct {
 // Setup bootstraps the OpenTelemetry pipeline and registers global providers.
 // Call the returned shutdown func on exit to flush pending telemetry.
 func Setup(ctx context.Context, opts Options) (func(context.Context) error, error) {
-	var shutdownFuncs []func(context.Context) error
+	shutdownFuncs := make([]func(context.Context) error, 0, 1)
 	shutdown := func(ctx context.Context) error {
 		var err error
 		for _, fn := range shutdownFuncs {

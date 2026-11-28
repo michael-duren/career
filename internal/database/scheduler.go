@@ -284,7 +284,7 @@ func (s *Store) schedulerUpdate(ctx context.Context, w string, m *scheduler.Muta
 			if ue := json.Unmarshal(baseline, &d); ue != nil {
 				return scheduler.Week{}, ue
 			}
-			var c *scheduler.Conflict
+			var c *scheduler.ConflictError
 			if errors.As(e, &c) {
 				return d.Week(w, now, busy), e
 			}
@@ -349,7 +349,7 @@ func (s *Store) schedulerUpdate(ctx context.Context, w string, m *scheduler.Muta
 			if ue := json.Unmarshal(before, &original); ue != nil {
 				return scheduler.Week{}, ue
 			}
-			return original.Week(w, now, busy), &scheduler.Conflict{Message: fmt.Sprintf("Recurring plan needs placement on %v", dates), IDs: ids}
+			return original.Week(w, now, busy), &scheduler.ConflictError{Message: fmt.Sprintf("Recurring plan needs placement on %v", dates), IDs: ids}
 		}
 	}
 	after, e := json.Marshal(d)

@@ -320,10 +320,10 @@ func (s *Server) syncSchedulerGoogle(ctx context.Context, now time.Time, periodi
 	c = current
 	c.Error = ""
 	if availabilityErr != nil {
-		c.Error = availabilityErr.Error()
+		c.Error = scheduler.UserMessage(availabilityErr)
 	}
 	if len(exportErrors) > 0 {
-		c.Error = exportErrors[len(exportErrors)-1].Error()
+		c.Error = scheduler.UserMessage(exportErrors[len(exportErrors)-1])
 	}
 	if err = s.db.UpdateSchedulerGoogleHealth(ctx, &c); err != nil {
 		return err

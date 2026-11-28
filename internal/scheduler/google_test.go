@@ -3,6 +3,8 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,12 +19,16 @@ func TestGoogleBusyExcludesOutputAndRejectsPartialErrors(t *testing.T) {
 				ID string `json:"id"`
 			} `json:"items"`
 		}
-		json.NewDecoder(r.Body).Decode(&body)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
 		if len(body.Items) != 1 || body.Items[0].ID != "input" {
 			t.Errorf("items = %+v", body.Items)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"calendars":{"input":{"errors":[{"reason":"notFound"}]}}}`))
+		if _, err := w.Write([]byte(`{"calendars":{"input":{"errors":[{"reason":"notFound"}]}}}`)); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 	c := GoogleClient{HTTP: server.Client(), APIBase: server.URL}
@@ -35,21 +41,23 @@ func TestGoogleEventRetryUsesStableIdentity(t *testing.T) {
 	calls := []string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method)
-		if !strings.HasSuffix(r.URL.Path, GoogleEventID("account", "session")) && r.Method != "POST" {
+		if !strings.HasSuffix(r.URL.Path, GoogleEventID("account", "session")) && r.Method != http.MethodPost {
 			t.Errorf("unstable path: %s", r.URL.Path)
 		}
-		if r.Method == "PUT" {
-			w.WriteHeader(404)
-			w.Write([]byte(`{}`))
+		if r.Method == http.MethodPut {
+			w.WriteHeader(http.StatusNotFound)
+			writeEmptyJSON(t, w)
 			return
 		}
 		var event GoogleEvent
-		json.NewDecoder(r.Body).Decode(&event)
+		if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
+			t.Error(err)
+		}
 		if event.ID != GoogleEventID("account", "session") {
 			t.Errorf("event ID = %s", event.ID)
 		}
-		w.WriteHeader(409)
-		w.Write([]byte(`{}`))
+		w.WriteHeader(http.StatusConflict)
+		writeEmptyJSON(t, w)
 	}))
 	defer server.Close()
 	c := GoogleClient{HTTP: server.Client(), APIBase: server.URL}
@@ -83,9 +91,11 @@ func TestGoogleSecretEncryption(t *testing.T) {
 
 func TestGoogleBusyReturnsIntervalsAndSkipsEmptySelection(t *testing.T) {
 	calls := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls++
-		w.Write([]byte(`{"calendars":{"input":{"busy":[{"start":"2026-09-28T10:00:00Z","end":"2026-09-28T11:00:00Z"}]}}}`))
+		if _, err := w.Write([]byte(`{"calendars":{"input":{"busy":[{"start":"2026-09-28T10:00:00Z","end":"2026-09-28T11:00:00Z"}]}}}`)); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 	c := GoogleClient{HTTP: server.Client(), APIBase: server.URL}
@@ -101,32 +111,69 @@ func TestGoogleBusyReturnsIntervalsAndSkipsEmptySelection(t *testing.T) {
 }
 
 func TestGoogleAuthorizationRevokedRequiresReconnect(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
-		w.Write([]byte(`{"error":"invalid_grant"}`))
+		if _, err := w.Write([]byte(`{"error":"invalid_grant"}`)); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 	c := GoogleClient{HTTP: server.Client(), TokenURL: server.URL, APIBase: server.URL}
-	if _, err := c.Token(context.Background(), nil); err != ErrGoogleReconnect {
+	if _, err := c.Token(context.Background(), nil); !errors.Is(err, ErrGoogleReconnect) {
 		t.Fatalf("refresh error=%v", err)
 	}
-	if _, err := c.Calendars(context.Background(), "expired"); err != ErrGoogleReconnect {
+	if _, err := c.Calendars(context.Background(), "expired"); !errors.Is(err, ErrGoogleReconnect) {
 		t.Fatalf("calendar error=%v", err)
 	}
 }
 
 func TestGoogleDeletedEventSignalsNewIdentity(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "POST" {
-			w.WriteHeader(409)
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusConflict)
 		} else {
-			w.WriteHeader(410)
+			w.WriteHeader(http.StatusGone)
 		}
-		w.Write([]byte(`{}`))
+		writeEmptyJSON(t, w)
 	}))
 	defer server.Close()
 	c := GoogleClient{HTTP: server.Client(), APIBase: server.URL}
-	if err := c.UpsertEvent(context.Background(), "token", "calendar", GoogleEvent{ID: "deleted"}); err != ErrGoogleEventDeleted {
+	if err := c.UpsertEvent(context.Background(), "token", "calendar", GoogleEvent{ID: "deleted"}); !errors.Is(err, ErrGoogleEventDeleted) {
 		t.Fatalf("deleted event=%v", err)
+	}
+}
+
+// writeEmptyJSON writes an empty JSON object body.
+func writeEmptyJSON(t *testing.T, w http.ResponseWriter) {
+	t.Helper()
+	if _, err := w.Write([]byte(`{}`)); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestUserMessage(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{ErrGoogleEventDeleted, "Google event was deleted and needs a new identity"},
+		{ErrGoogleReconnect, "Google authorization expired; reconnect your account"},
+		{errGoogleUnavailable, "Google Calendar is unavailable; retry your saved draft"},
+		{errGoogleAuthUnavailable, "Google authorization is unavailable"},
+		{errGoogleInvalidAuth, "Google returned an invalid authorization"},
+		{errGoogleNoIdentity, "Google account identity is missing"},
+		{errGoogleTooManyCals, "Google calendar list exceeds supported size"},
+		{errGoogleNoCalendar, "Google did not return a destination calendar"},
+		{errGoogleIncomplete, "Google availability is incomplete; check selected calendars and retry"},
+		{errGoogleInvalidBusy, "Google returned invalid busy times"},
+		{fmt.Errorf("%w: Google credentials cannot be decrypted; restore the scheduler key or reconnect", ErrGoogleReconnect), "Google authorization expired; reconnect your account: Google credentials cannot be decrypted; restore the scheduler key or reconnect"},
+		{errTooManyBusyCalendars, "select at most 50 busy calendars"},
+		{googleError{Status: http.StatusInternalServerError}, "Google Calendar request failed (HTTP 500)"},
+		{errInvalidSealed, "invalid encrypted Google credentials"},
+		{nil, ""},
+	} {
+		if got := UserMessage(tc.err); got != tc.want {
+			t.Errorf("UserMessage(%v) = %q, want %q", tc.err, got, tc.want)
+		}
 	}
 }

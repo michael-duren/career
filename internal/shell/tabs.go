@@ -1,3 +1,6 @@
+// Package shell renders the app header for Go-rendered pages (docs/redesign/shell.md):
+// the desktop header and, below 768px, the phone top bar and tab bar. It mirrors src/components/AppHeader.astro and SiteSearch.astro: the
+// same markup, styled by /ui/shell.css and driven by /ui/shell.js and /ui/site-search.js.
 package shell
 
 import (
@@ -23,12 +26,16 @@ var tabIcons = func() map[string][]string {
 	return icons
 }()
 
+// moreID is the id of the More tab, which lists every module past the tab bar and Settings.
+const moreID = "more"
+
 // TabBarSize is how many module tabs sit between Home and More.
 const TabBarSize = 3
 
 // Tab is one phone tab bar slot: Home, a module, or More.
 type Tab struct {
 	Link
+
 	Icon []string
 	// Hidden is the server's first guess (the first TabBarSize modules in
 	// registry order show); shell.js then shows the first enabled modules in
@@ -43,7 +50,7 @@ func Tabs() []Tab {
 	for i, link := range Links() {
 		tabs = append(tabs, Tab{Link: link, Icon: tabIcons[link.ID], Hidden: i > TabBarSize})
 	}
-	return append(tabs, Tab{Link: Link{ID: "more", Short: "MORE", Href: "/more", Routes: "/more /settings"}, Icon: tabIcons["more"]})
+	return append(tabs, Tab{ID: moreID, Short: "MORE", Href: "/more", Routes: "/more /settings", Icon: tabIcons[moreID]})
 }
 
 // currentTab is the tab marked current before shell.js runs: Home or a
@@ -55,11 +62,11 @@ func currentTab(current string) string {
 			return current
 		}
 	}
-	if current == "settings" || current == "more" {
-		return "more"
+	if current == "settings" || current == moreID {
+		return moreID
 	}
 	if _, ok := modules.Lookup(current); ok {
-		return "more"
+		return moreID
 	}
 	return ""
 }

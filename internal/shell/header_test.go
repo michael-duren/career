@@ -21,11 +21,13 @@ func render(t *testing.T, current string) string {
 
 func TestHeaderListsHomeAndEveryModule(t *testing.T) {
 	html := render(t, "leetgrinder")
-	got := []string{}
-	for _, m := range regexp.MustCompile(`<li data-module-id="([^"]+)" data-routes="([^"]*)"><a class="app-link" href="([^"]+)"[^>]*>([^<]+)</a>`).FindAllStringSubmatch(html, -1) {
+	links := regexp.MustCompile(`<li data-module-id="([^"]+)" data-routes="([^"]*)"><a class="app-link" href="([^"]+)"[^>]*>([^<]+)</a>`).FindAllStringSubmatch(html, -1)
+	got := make([]string, 0, len(links))
+	for _, m := range links {
 		got = append(got, m[1]+" "+m[3]+" "+m[4])
 	}
-	want := []string{"home / HOME"}
+	want := make([]string, 0, 1+len(modules.Registry))
+	want = append(want, "home / HOME")
 	for _, m := range modules.Registry {
 		want = append(want, m.ID+" "+m.Pages[0]+" "+m.Short)
 	}
@@ -62,11 +64,13 @@ var tabPattern = regexp.MustCompile(`<a class="app-tab" href="([^"]+)" data-modu
 
 func TestTabBarHasHomeEveryModuleAndMore(t *testing.T) {
 	html := render(t, "leetgrinder")
-	got := []string{}
-	for _, m := range tabPattern.FindAllStringSubmatch(html, -1) {
+	tabs := tabPattern.FindAllStringSubmatch(html, -1)
+	got := make([]string, 0, len(tabs))
+	for _, m := range tabs {
 		got = append(got, m[2]+" "+m[1]+m[3])
 	}
-	want := []string{"home /"}
+	want := make([]string, 0, 1+len(modules.Registry)+1)
+	want = append(want, "home /")
 	for i, m := range modules.Registry {
 		hidden := ""
 		if i >= TabBarSize {

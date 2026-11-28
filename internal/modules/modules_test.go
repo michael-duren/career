@@ -134,8 +134,9 @@ func TestRegistryMatchesFrontend(t *testing.T) {
 	text := string(src)
 	quoted := regexp.MustCompile(`'([^']*)'`)
 	list := func(s string) []string {
-		out := []string{}
-		for _, m := range quoted.FindAllStringSubmatch(s, -1) {
+		matches := quoted.FindAllStringSubmatch(s, -1)
+		out := make([]string, 0, len(matches))
+		for _, m := range matches {
 			out = append(out, m[1])
 		}
 		return out
@@ -170,33 +171,39 @@ func TestRegistryMatchesFrontend(t *testing.T) {
 		if !strings.HasPrefix(block, m.ID+"'") {
 			t.Fatalf("module %d: %q", i, block[:20])
 		}
-		for name, want := range map[string][]string{"dependsOn": m.DependsOn, "kinds": m.Kinds, "mcpTools": m.MCPTools, "apiPrefixes": m.API} {
-			if got := field(block, name); !slices.Equal(got, append([]string{}, want...)) {
-				t.Errorf("%s %s: frontend %v, Go %v", m.ID, name, got, want)
-			}
+		checkFrontendModule(t, m, block, field)
+	}
+}
+
+// checkFrontendModule compares one frontend module block with its Go registry entry.
+func checkFrontendModule(t *testing.T, m Module, block string, field func(block, name string) []string) {
+	t.Helper()
+	for name, want := range map[string][]string{"dependsOn": m.DependsOn, "kinds": m.Kinds, "mcpTools": m.MCPTools, "apiPrefixes": m.API} {
+		if got := field(block, name); !slices.Equal(got, append([]string{}, want...)) {
+			t.Errorf("%s %s: frontend %v, Go %v", m.ID, name, got, want)
 		}
-		if label := regexp.MustCompile(`label: '([^']*)'`).FindStringSubmatch(block); label == nil || label[1] != m.Label {
-			t.Errorf("%s label: frontend %v, Go %q", m.ID, label, m.Label)
+	}
+	if label := regexp.MustCompile(`label: '([^']*)'`).FindStringSubmatch(block); label == nil || label[1] != m.Label {
+		t.Errorf("%s label: frontend %v, Go %q", m.ID, label, m.Label)
+	}
+	if short := regexp.MustCompile(`\bshort: '([^']*)'`).FindStringSubmatch(block); short == nil || short[1] != m.Short {
+		t.Errorf("%s short: frontend %v, Go %q", m.ID, short, m.Short)
+	}
+	toolsNeed := map[string]string{}
+	if tn := regexp.MustCompile(`toolsNeed: \{([^}]*)\}`).FindStringSubmatch(block); tn != nil {
+		for _, pair := range regexp.MustCompile(`(\w+): '(\w+)'`).FindAllStringSubmatch(tn[1], -1) {
+			toolsNeed[pair[1]] = pair[2]
 		}
-		if short := regexp.MustCompile(`\bshort: '([^']*)'`).FindStringSubmatch(block); short == nil || short[1] != m.Short {
-			t.Errorf("%s short: frontend %v, Go %q", m.ID, short, m.Short)
+	}
+	if len(toolsNeed) != len(m.ToolsNeed) {
+		t.Errorf("%s toolsNeed: frontend %v, Go %v", m.ID, toolsNeed, m.ToolsNeed)
+	}
+	for tool, need := range m.ToolsNeed {
+		if toolsNeed[tool] != need {
+			t.Errorf("%s toolsNeed %s: frontend %q, Go %q", m.ID, tool, toolsNeed[tool], need)
 		}
-		toolsNeed := map[string]string{}
-		if tn := regexp.MustCompile(`toolsNeed: \{([^}]*)\}`).FindStringSubmatch(block); tn != nil {
-			for _, pair := range regexp.MustCompile(`(\w+): '(\w+)'`).FindAllStringSubmatch(tn[1], -1) {
-				toolsNeed[pair[1]] = pair[2]
-			}
-		}
-		if len(toolsNeed) != len(m.ToolsNeed) {
-			t.Errorf("%s toolsNeed: frontend %v, Go %v", m.ID, toolsNeed, m.ToolsNeed)
-		}
-		for tool, need := range m.ToolsNeed {
-			if toolsNeed[tool] != need {
-				t.Errorf("%s toolsNeed %s: frontend %q, Go %q", m.ID, tool, toolsNeed[tool], need)
-			}
-		}
-		if got := field(block, "routes"); !slices.Equal(got, m.Pages) {
-			t.Errorf("%s routes: frontend %v, Go %v", m.ID, got, m.Pages)
-		}
+	}
+	if got := field(block, "routes"); !slices.Equal(got, m.Pages) {
+		t.Errorf("%s routes: frontend %v, Go %v", m.ID, got, m.Pages)
 	}
 }

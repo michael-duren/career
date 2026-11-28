@@ -22,7 +22,10 @@ func TestAnalysisConfig(t *testing.T) {
 	if c, err = Load(); err != nil || c.AnthropicAPIKey.Reveal() != key || c.AnalysisModel != "claude-opus-5" || c.AnalysisDailyLimit != 0 {
 		t.Fatalf("configured: %+v %v", c, err)
 	}
-	encoded, _ := json.Marshal(c)
+	encoded, err := json.Marshal(c.AnthropicAPIKey)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, printed := range []string{fmt.Sprint(c), fmt.Sprintf("%+v", c), fmt.Sprintf("%#v", c), fmt.Sprint(c.AnthropicAPIKey), string(encoded)} {
 		if strings.Contains(printed, key) {
 			t.Fatalf("key printed: %s", printed)

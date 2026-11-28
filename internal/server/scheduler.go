@@ -69,7 +69,7 @@ func (s *Server) schedulerMutate(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.db.SchedulerMutate(r.Context(), input, s.schedulerNow(), busy)
 	if err != nil {
-		var conflict *scheduler.Conflict
+		var conflict *scheduler.ConflictError
 		if errors.Is(err, database.ErrConflict) || errors.As(err, &conflict) {
 			ids := []string{}
 			if conflict != nil {

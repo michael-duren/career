@@ -336,7 +336,7 @@ func scheduleTime(value string, loc *time.Location, field string) (time.Time, er
 }
 
 func scheduleToolError(err error) error {
-	var conflict *scheduler.Conflict
+	var conflict *scheduler.ConflictError
 	switch {
 	case errors.Is(err, database.ErrConflict):
 		return invalidInput("the schedule changed since that revision; call get_weekly_schedule and retry with the new revision")

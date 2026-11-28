@@ -6,10 +6,20 @@
 package modules
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
+)
+
+// Errors returned by Settings.Apply; each is wrapped with the offending value.
+var (
+	errUnknownModule   = errors.New("unknown module")
+	errNeeds           = errors.New("needs")
+	errRepeatedInOrder = errors.New("repeated in moduleOrder")
+	errUnknownTheme    = errors.New("theme must be one of")
 )
 
 // Module describes what a module owns, so the server can hide all of it.
@@ -161,12 +171,10 @@ type Patch struct {
 func (s Settings) Apply(p Patch) (Settings, error) {
 	s = s.Normalize()
 	next := Settings{Modules: map[string]bool{}, Order: slices.Clone(s.Order), Theme: s.Theme, SetupCompletedAt: s.SetupCompletedAt}
-	for id, on := range s.Modules {
-		next.Modules[id] = on
-	}
+	maps.Copy(next.Modules, s.Modules)
 	for id, on := range p.Modules {
 		if _, ok := Lookup(id); !ok {
-			return s, fmt.Errorf("unknown module %q", id)
+			return s, fmt.Errorf("%w %q", errUnknownModule, id)
 		}
 		next.Modules[id] = on
 	}
@@ -183,16 +191,16 @@ func (s Settings) Apply(p Patch) (Settings, error) {
 				off = append(off, dl.Label)
 			}
 		}
-		return s, fmt.Errorf("%s needs %s", m.Label, strings.Join(off, " and "))
+		return s, fmt.Errorf("%s %w %s", m.Label, errNeeds, strings.Join(off, " and "))
 	}
 	if p.Order != nil {
 		seen := map[string]bool{}
 		for _, id := range p.Order {
 			if _, ok := Lookup(id); !ok {
-				return s, fmt.Errorf("unknown module %q in moduleOrder", id)
+				return s, fmt.Errorf("%w %q in moduleOrder", errUnknownModule, id)
 			}
 			if seen[id] {
-				return s, fmt.Errorf("module %q repeated in moduleOrder", id)
+				return s, fmt.Errorf("module %q %w", id, errRepeatedInOrder)
 			}
 			seen[id] = true
 		}
@@ -200,7 +208,7 @@ func (s Settings) Apply(p Patch) (Settings, error) {
 	}
 	if p.Theme != nil {
 		if !slices.Contains(Themes, *p.Theme) {
-			return s, fmt.Errorf("theme must be one of %s", strings.Join(Themes, ", "))
+			return s, fmt.Errorf("%w %s", errUnknownTheme, strings.Join(Themes, ", "))
 		}
 		next.Theme = *p.Theme
 	}

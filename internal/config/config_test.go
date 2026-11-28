@@ -71,12 +71,13 @@ func TestLeetgrinderSecretKey(t *testing.T) {
 	}
 	key := bytes.Repeat([]byte{9}, 32)
 	t.Setenv("LEETGRINDER_SECRET_KEY", base64.StdEncoding.EncodeToString(key))
-	if c, err := Load(); err != nil || !bytes.Equal(c.LeetgrinderSecretKey, key) {
+	explicit, err := Load()
+	if err != nil || !bytes.Equal(explicit.LeetgrinderSecretKey, key) {
 		t.Fatalf("explicit key: %v", err)
 	}
 	for _, bad := range []string{"not base64!", base64.StdEncoding.EncodeToString(key[:16])} {
 		t.Setenv("LEETGRINDER_SECRET_KEY", bad)
-		if _, err := Load(); err == nil {
+		if _, err = Load(); err == nil {
 			t.Fatalf("accepted key %q", bad)
 		}
 	}

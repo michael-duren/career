@@ -1,6 +1,7 @@
 package linkedin
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -25,7 +26,7 @@ func TestParseConnections(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v", got)
 	}
-	if _, err := ParseConnections(strings.NewReader("a,b\n1,2\n")); err != ErrNoHeader {
+	if _, err := ParseConnections(strings.NewReader("a,b\n1,2\n")); !errors.Is(err, ErrNoHeader) {
 		t.Fatalf("want ErrNoHeader, got %v", err)
 	}
 	unbalanced := "First Name,Last Name,URL,Email Address,Company,Position,Connected On\n" +

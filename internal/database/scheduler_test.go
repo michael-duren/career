@@ -57,7 +57,7 @@ func TestSchedulerConcurrentReservationsAndStaleDraft(t *testing.T) {
 		t.Fatalf("sessions=%d", len(fresh.Sessions))
 	}
 	_, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: fresh.Revision, Week: w.Week, Action: "session", Session: &session}, now, nil)
-	var reservation *scheduler.Conflict
+	var reservation *scheduler.ConflictError
 	if !errors.As(err, &reservation) {
 		t.Fatalf("overlapping fresh save: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestRuleChecksKnownReservationBeyondGenerationWindow(t *testing.T) {
 		return scheduler.Mutation{Revision: w.Revision, Week: week, Action: "rule", Rule: &scheduler.Rule{Weekday: 1, LocalStart: start, DurationMinutes: 60, EffectiveFrom: week, Assignment: scheduler.Assignment{Title: "Weekly"}}}
 	}
 	_, err = s.SchedulerMutate(ctx, makeRule("09:00"), now, nil)
-	var conflict *scheduler.Conflict
+	var conflict *scheduler.ConflictError
 	if !errors.As(err, &conflict) || !strings.Contains(err.Error(), reservationWeek) {
 		t.Fatalf("overlapping recurrence should name future date %s; got %v", reservationWeek, err)
 	}
@@ -184,7 +184,7 @@ func TestRuleChecksOvernightReservationOnSchedulingDate(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: week, Action: "rule", Rule: &scheduler.Rule{Weekday: 1, LocalStart: "23:45", DurationMinutes: 60, EffectiveFrom: week, Assignment: scheduler.Assignment{Title: "Overnight weekly"}}}, now, nil)
-	var conflict *scheduler.Conflict
+	var conflict *scheduler.ConflictError
 	if !errors.As(err, &conflict) || !strings.Contains(err.Error(), reservationDate) {
 		t.Fatalf("Monday overnight recurrence should collide with Tuesday 00:30 one-off on scheduling date %s; got %v", reservationDate, err)
 	}
@@ -201,7 +201,7 @@ func TestRuleChecksMatchingOccurrenceInsideDistantBusySpan(t *testing.T) {
 	}
 	busy := []scheduler.Busy{{ID: "multi-day", Start: time.Date(2026, 7, 6, 8, 0, 0, 0, time.UTC), End: time.Date(2026, 7, 10, 17, 0, 0, 0, time.UTC)}}
 	_, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: week, Action: "rule", Rule: &scheduler.Rule{Weekday: 3, LocalStart: "09:00", DurationMinutes: 60, EffectiveFrom: week, Assignment: scheduler.Assignment{Title: "Weekly"}}}, now, busy)
-	var conflict *scheduler.Conflict
+	var conflict *scheduler.ConflictError
 	if !errors.As(err, &conflict) || !strings.Contains(err.Error(), "2026-07-08") {
 		t.Fatalf("recurrence inside a distant multi-day busy reservation should name 2026-07-08; got %v", err)
 	}
@@ -229,7 +229,7 @@ func TestRuleChecksKnownFutureRuleWhenProbeOrdersItAfterNewRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: week, Action: "rule", Rule: &scheduler.Rule{Weekday: 1, LocalStart: "09:00", DurationMinutes: 60, EffectiveFrom: week, Assignment: scheduler.Assignment{Title: "New weekly"}}}, now, nil)
-	var conflict *scheduler.Conflict
+	var conflict *scheduler.ConflictError
 	if !errors.As(err, &conflict) || !strings.Contains(err.Error(), farDate) {
 		t.Fatalf("new recurrence should detect an existing unmaterialized future rule on %s; got %v", farDate, err)
 	}
@@ -260,7 +260,7 @@ func TestRuleChecksPreservedFutureDateException(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: week, Action: "rule", Rule: &scheduler.Rule{Weekday: 1, LocalStart: "09:00", DurationMinutes: 60, EffectiveFrom: week, Assignment: scheduler.Assignment{Title: "New weekly"}}}, now, nil)
-	var conflict *scheduler.Conflict
+	var conflict *scheduler.ConflictError
 	if !errors.As(err, &conflict) || !strings.Contains(err.Error(), "2026-07-06") {
 		t.Fatalf("recurrence should conflict with preserved exception occurrence; got %v", err)
 	}
@@ -556,7 +556,7 @@ func TestSchedulerNewStepIsCreatedOnlyWithTheSave(t *testing.T) {
 
 	// A reservation conflict rejects the save after writing the step, and the step rolls back.
 	rejected, err := s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "session", Session: session(15), NewStep: &scheduler.NewStep{Title: "Overlap"}}, now, nil)
-	var reservation *scheduler.Conflict
+	var reservation *scheduler.ConflictError
 	if !errors.As(err, &reservation) {
 		t.Fatalf("overlap: %v", err)
 	}

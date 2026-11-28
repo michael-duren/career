@@ -12,19 +12,24 @@ import (
 	"time"
 )
 
+// Connection is one row of Connections.csv.
 type Connection struct {
 	Name, Role, Company, Email, URL string
 	// ConnectedOn is YYYY-MM-DD or empty.
 	ConnectedOn string
 }
 
+// ErrNoHeader means no row named every expected column.
 var ErrNoHeader = errors.New("missing LinkedIn header row")
+
+// errUnbalancedQuote ends the message for a field past the size limit.
+var errUnbalancedQuote = errors.New("check for an unbalanced quote")
 
 // header skips LinkedIn's "Notes:" preamble and returns column indexes for the first row naming every column in want.
 func header(r *csv.Reader, want ...string) (map[string]int, error) {
 	for {
 		row, err := r.Read()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil, ErrNoHeader
 		}
 		if err != nil {
@@ -61,11 +66,11 @@ const (
 	maxMessageField    = 256 << 10
 )
 
-func checkRow(c *csv.Reader, row []string, max int) error {
+func checkRow(c *csv.Reader, row []string, limit int) error {
 	for i, field := range row {
-		if len(field) > max {
+		if len(field) > limit {
 			line, _ := c.FieldPos(i)
-			return fmt.Errorf("line %d: field longer than %d bytes; check for an unbalanced quote", line, max)
+			return fmt.Errorf("line %d: field longer than %d bytes; %w", line, limit, errUnbalancedQuote)
 		}
 	}
 	return nil
@@ -89,7 +94,7 @@ func ParseConnections(r io.Reader) ([]Connection, error) {
 	var out []Connection
 	for {
 		row, err := c.Read()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return out, nil
 		}
 		if err == nil {
@@ -126,7 +131,7 @@ func ParseLastMessages(r io.Reader) (map[string]string, error) {
 	last := map[string]string{}
 	for {
 		row, err := c.Read()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return last, nil
 		}
 		if err == nil {
@@ -189,11 +194,13 @@ func NormalizeCompany(name string) string {
 	return strings.Join(out, " ")
 }
 
+// Company is a tracked company to match LinkedIn company names against.
 type Company struct{ Slug, Title string }
 
 // Matcher links LinkedIn company names to tracked companies.
 type Matcher struct{ names []struct{ key, slug string } }
 
+// NewMatcher indexes companies by normalized title and slug.
 func NewMatcher(companies []Company) *Matcher {
 	m := &Matcher{}
 	for _, c := range companies {

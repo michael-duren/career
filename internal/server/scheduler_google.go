@@ -101,12 +101,12 @@ func (s *Server) schedulerGoogleCallback(w http.ResponseWriter, r *http.Request)
 	client := s.googleClient()
 	token, err := client.Token(r.Context(), url.Values{"client_id": {s.config.SchedulerGoogleClientID}, "client_secret": {s.config.SchedulerGoogleClientSecret.Reveal()}, "redirect_uri": {s.config.PublicOrigin + "/api/scheduler/google/callback"}, "code": {r.URL.Query().Get("code")}, "code_verifier": {verifier}, "grant_type": {"authorization_code"}})
 	if err != nil {
-		respond(w, 502, map[string]string{"error": err.Error()})
+		respond(w, 502, map[string]string{"error": scheduler.UserMessage(err)})
 		return
 	}
 	account, err := client.Account(r.Context(), token.AccessToken)
 	if err != nil {
-		respond(w, 502, map[string]string{"error": err.Error()})
+		respond(w, 502, map[string]string{"error": scheduler.UserMessage(err)})
 		return
 	}
 	if token.RefreshToken == "" {
@@ -123,7 +123,7 @@ func (s *Server) schedulerGoogleCallback(w http.ResponseWriter, r *http.Request)
 			calendar, err = client.CreateCalendar(r.Context(), token.AccessToken)
 		}
 		if err != nil {
-			respond(w, 502, map[string]string{"error": err.Error()})
+			respond(w, 502, map[string]string{"error": scheduler.UserMessage(err)})
 			return
 		}
 		c.CalendarID = calendar
@@ -198,7 +198,7 @@ func (s *Server) googleAccess(ctx context.Context, c *database.SchedulerGoogleCo
 	return fresh.AccessToken, nil
 }
 func (s *Server) recordGoogleError(ctx context.Context, c *database.SchedulerGoogleConnection, err error) {
-	c.Error = err.Error()
+	c.Error = scheduler.UserMessage(err)
 	if errors.Is(err, scheduler.ErrGoogleReconnect) {
 		c.ReconnectRequired = true
 	}
@@ -214,13 +214,13 @@ func (s *Server) schedulerGoogleCalendars(w http.ResponseWriter, r *http.Request
 	}
 	token, err := s.googleAccess(r.Context(), &c)
 	if err != nil {
-		respond(w, 503, map[string]string{"error": err.Error()})
+		respond(w, 503, map[string]string{"error": scheduler.UserMessage(err)})
 		return
 	}
 	calendars, err := s.googleClient().Calendars(r.Context(), token)
 	if err != nil {
 		s.recordGoogleError(r.Context(), &c, err)
-		respond(w, 502, map[string]string{"error": err.Error()})
+		respond(w, 502, map[string]string{"error": scheduler.UserMessage(err)})
 		return
 	}
 	selected := map[string]bool{}
@@ -265,12 +265,12 @@ func (s *Server) schedulerGoogleSelect(w http.ResponseWriter, r *http.Request) {
 	}
 	token, err := s.googleAccess(r.Context(), &c)
 	if err != nil {
-		respond(w, 503, map[string]string{"error": err.Error()})
+		respond(w, 503, map[string]string{"error": scheduler.UserMessage(err)})
 		return
 	}
 	calendars, err := s.googleClient().Calendars(r.Context(), token)
 	if err != nil {
-		respond(w, 502, map[string]string{"error": err.Error()})
+		respond(w, 502, map[string]string{"error": scheduler.UserMessage(err)})
 		return
 	}
 	valid := map[string]bool{}
@@ -449,7 +449,7 @@ func (s *Server) schedulerGoogleRefresh(w http.ResponseWriter, r *http.Request) 
 	}
 	busy, err := s.fetchSchedulerAvailability(r.Context(), input.Week, true, true)
 	if err != nil {
-		respond(w, 503, map[string]string{"error": err.Error()})
+		respond(w, 503, map[string]string{"error": scheduler.UserMessage(err)})
 		return
 	}
 	if _, err = s.db.SchedulerWeek(r.Context(), input.Week, s.schedulerNow(), busy); err != nil {

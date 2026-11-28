@@ -8,22 +8,29 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/michael-duren/career-strategy/internal/database"
-	"go.opentelemetry.io/otel"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"path"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel"
+
+	"github.com/michael-duren/career-strategy/internal/database"
 )
 
+// errWhisperStatus reports a non-200 response from the whisper server.
+var errWhisperStatus = errors.New("whisper status")
+
+// Worker transcribes queued running clips through the local whisper server.
 type Worker struct {
 	Store      *database.Store
 	URL, Model string
 	Client     *http.Client
 }
 
+// Run claims and transcribes clips every few seconds until ctx is done.
 func (w *Worker) Run(ctx context.Context) {
 	timer := time.NewTicker(5 * time.Second)
 	defer timer.Stop()
@@ -40,6 +47,8 @@ func (w *Worker) Run(ctx context.Context) {
 		}
 	}
 }
+
+// Step transcribes the next claimed clip, if any, and records the outcome.
 func (w *Worker) Step(ctx context.Context) error {
 	c, err := w.Store.ClaimRunningClip(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -88,7 +97,7 @@ func (w *Worker) transcribe(ctx context.Context, c database.RunningClip) (string
 	_ = m.Close()
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(w.URL, "/")+"/inference", &b)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(w.URL, "/")+"/inference", &b)
 	if err != nil {
 		return "", false, err
 	}
@@ -102,8 +111,8 @@ func (w *Worker) transcribe(ctx context.Context, c database.RunningClip) (string
 		return "", true, err
 	}
 	defer response.Body.Close()
-	if response.StatusCode != 200 {
-		return "", response.StatusCode >= 500, fmt.Errorf("whisper status %d", response.StatusCode)
+	if response.StatusCode != http.StatusOK {
+		return "", response.StatusCode >= 500, fmt.Errorf("%w %d", errWhisperStatus, response.StatusCode)
 	}
 	var out struct {
 		Text string `json:"text"`
