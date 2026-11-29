@@ -104,7 +104,7 @@ async function mockJournal(
   await page.route('**/api/entries/week**', route => {
     const request = route.request();
     if (request.method() === 'POST') {
-      const input = z.object({ entry: weekSchema }).parse(request.postDataJSON());
+      const input = z.looseObject({ entry: weekSchema }).parse(request.postDataJSON());
       saves.push(input);
       if (conflictsLeft-- > 0)
         return route.fulfill({
@@ -134,7 +134,7 @@ async function mockJournal(
   await page.route('**/api/entries/personal**', route => {
     const request = route.request();
     if (request.method() === 'POST') {
-      const input = z.object({ entry: personalSchema }).parse(request.postDataJSON());
+      const input = z.looseObject({ entry: personalSchema }).parse(request.postDataJSON());
       personalSaves.push(input);
       list.push(input.entry);
       return route.fulfill({ json: { entry: input.entry, revision: 'rev-new' } });

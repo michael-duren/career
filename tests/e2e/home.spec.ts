@@ -34,7 +34,7 @@ const session = (id: string, title: string, hour: number, date = today) => ({
   exception: false,
 });
 
-const mutation = z.looseObject({ id: z.string(), action: z.string(), actual: z.unknown() });
+const mutation = z.looseObject({ id: z.string(), action: z.string(), actual: z.unknown().optional() });
 
 async function mockWeek(page: Page) {
   const state = {

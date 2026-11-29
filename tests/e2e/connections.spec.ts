@@ -5,7 +5,7 @@ import { defined, nth } from './helpers.ts';
 // Request bodies the mocks read. Loose objects keep the other fields for the recorded calls.
 const queueBody = z.looseObject({
   id: z.string().optional(),
-  weeklyTarget: z.unknown(),
+  weeklyTarget: z.number().optional(),
   until: z.string().optional(),
   stage: z.string().optional(),
 });

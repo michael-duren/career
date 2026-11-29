@@ -337,7 +337,7 @@ test('the session editor creates a new subgoal only when the session saves', asy
   const dialog = page.locator('.scheduler-editor-dialog');
   const goalSteps = async () => {
     const { goals } = z
-      .object({ goals: z.array(z.looseObject({ id: z.string(), steps: z.unknown() })) })
+      .object({ goals: z.array(z.looseObject({ id: z.string(), steps: z.unknown().optional() })) })
       .parse(await (await request.get('/api/goals')).json());
     const steps = defined(
       goals.find(g => g.id === goal.id),
@@ -1762,8 +1762,8 @@ test('an open plan draft stays editable past its start boundary and offers actua
   await dialog.getByLabel('Start time', { exact: true }).fill('05:10');
   await dialog.getByLabel('End time', { exact: true }).fill('05:40');
   const actualWrite = z.looseObject({
-    session: z.looseObject({ assignment: z.unknown() }).optional(),
-    actual: z.unknown(),
+    session: z.looseObject({ assignment: z.unknown().optional() }).optional(),
+    actual: z.unknown().optional(),
   });
   const writes: z.infer<typeof actualWrite>[] = [];
   await page.route('**/api/scheduler/mutate', async route => {
@@ -1827,8 +1827,8 @@ test('a past planned session can be moved, checked off and undone from the edito
   };
   const mutationBody = z.looseObject({
     action: z.string(),
-    session: z.looseObject({ plan: z.unknown() }).optional(),
-    actual: z.unknown(),
+    session: z.looseObject({ plan: z.unknown().optional() }).optional(),
+    actual: z.unknown().optional(),
   });
   const writes: z.infer<typeof mutationBody>[] = [];
   await page.route('**/api/scheduler/week?*', route => route.fulfill({ json: { ...state, sessions: [session] } }));
