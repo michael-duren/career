@@ -29,6 +29,36 @@ const PRIORITY_TEXT: Record<Company['priority'], string> = {
   low: 'Low priority',
 };
 
+/** The src prop for Avatar and LogoSpot, only when there is an image. */
+const srcProps = (src: string | undefined) => (src === undefined ? {} : { src });
+
+/** The API's error message, when the body has a non-empty one. */
+function errorText(body: unknown): string | undefined {
+  if (typeof body !== 'object' || body === null || !('error' in body)) return undefined;
+  return typeof body.error === 'string' && body.error !== '' ? body.error : undefined;
+}
+
+/**
+ * The API's { entry, revision } envelope. Only the envelope is checked: the entry is the server's
+ * own type, which the board trusts as it did before.
+ */
+function envelope(value: unknown, failed: string): { entry: RawCompany; revision: string } {
+  if (typeof value !== 'object' || value === null || !('entry' in value) || !('revision' in value)) {
+    throw new Error(failed);
+  }
+  const { entry, revision } = value;
+  if (typeof entry !== 'object' || entry === null || typeof revision !== 'string') throw new Error(failed);
+  return { entry: entry as RawCompany, revision };
+}
+
+/** The connections list in GET /api/connections; the people themselves are the server's type. */
+function connectionList(value: unknown): Connection[] {
+  if (typeof value !== 'object' || value === null || !('connections' in value) || !Array.isArray(value.connections)) {
+    throw new Error('Malformed connections response');
+  }
+  return value.connections as Connection[];
+}
+
 interface Props {
   initialCompany: RawCompany;
   initialRevision: string;
@@ -40,9 +70,15 @@ interface Props {
 export function CompanyBoard({ initialCompany, initialRevision, detailSlug }: Props) {
   const [companies, setCompanies] = useState([initialCompany]);
   const [revisions, setRevisions] = useState<Record<string, string>>({ [detailSlug]: initialRevision });
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Partial<Record<string, string>>>({});
   const [connections, setConnections] = useState<Connection[]>();
   const [connectionsFailed, setConnectionsFailed] = useState(false);
+  // A new company page starts without the previous one's connection error (reset while rendering).
+  const [connectionsSlug, setConnectionsSlug] = useState(detailSlug);
+  if (connectionsSlug !== detailSlug) {
+    setConnectionsSlug(detailSlug);
+    setConnectionsFailed(false);
+  }
   // Connections belong to the People module; while it is off they are not shown here.
   const [peopleOn, setPeopleOn] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -52,24 +88,29 @@ export function CompanyBoard({ initialCompany, initialRevision, detailSlug }: Pr
   const data = buildBoard(companies.filter(company => company.slug === detailSlug));
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if (lock.current || Object.values(drafts).some(note => note.trim())) event.preventDefault();
+      if (lock.current || Object.values(drafts).some(note => note?.trim())) event.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+    };
   }, [drafts]);
   useEffect(() => {
     const url = `/api/connections?company=${encodeURIComponent(detailSlug)}`;
-    setConnectionsFailed(false);
     void moduleEnabled('people').then(on => {
       setPeopleOn(on);
       if (!on) return;
       return fetch(url, { cache: 'no-store' })
         .then(response => {
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          return response.json();
+          if (!response.ok) throw new Error(`HTTP ${String(response.status)}`);
+          return response.json() as Promise<unknown>;
         })
-        .then(result => setConnections(result.connections))
-        .catch(() => setConnectionsFailed(true));
+        .then(result => {
+          setConnections(connectionList(result));
+        })
+        .catch(() => {
+          setConnectionsFailed(true);
+        });
     });
   }, [detailSlug]);
   async function persist(slug: string, change: (company: RawCompany) => RawCompany, action: 'step' | 'note' = 'step') {
@@ -86,11 +127,11 @@ export function CompanyBoard({ initialCompany, initialRevision, detailSlug }: Pr
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ revision: revisions[slug], entry: change(company) }),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not save. Please retry.');
-      const savedCompany = result.entry as RawCompany;
-      setCompanies(current => current.map(item => (item.slug === slug ? savedCompany : item)));
-      setRevisions(current => ({ ...current, [slug]: result.revision }));
+      const result: unknown = await response.json();
+      if (!response.ok) throw new Error(errorText(result) ?? 'Could not save. Please retry.');
+      const saved = envelope(result, 'Could not save. Please retry.');
+      setCompanies(current => current.map(item => (item.slug === slug ? saved.entry : item)));
+      setRevisions(current => ({ ...current, [slug]: saved.revision }));
       if (action === 'note') setDrafts(previous => ({ ...previous, [slug]: '' }));
       setStatus(`${company.title}: ${action === 'note' ? 'note added' : 'step saved'}.`);
       window.dispatchEvent(new Event('workspace-saved'));
@@ -115,8 +156,8 @@ export function CompanyBoard({ initialCompany, initialRevision, detailSlug }: Pr
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: slug, revision: revisions[slug] }),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not delete. Please retry.');
+      const result: unknown = await response.json();
+      if (!response.ok) throw new Error(errorText(result) ?? 'Could not delete. Please retry.');
       window.dispatchEvent(new Event('workspace-saved'));
       // Release the lock first so the beforeunload guard doesn't prompt on the way out.
       lock.current = false;
@@ -136,10 +177,11 @@ export function CompanyBoard({ initialCompany, initialRevision, detailSlug }: Pr
     setError('');
     try {
       const response = await fetch(`/api/entries/company?id=${encodeURIComponent(detailSlug)}`, { cache: 'no-store' });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not load companies.');
-      setCompanies([result.entry]);
-      setRevisions({ [detailSlug]: result.revision });
+      const result: unknown = await response.json();
+      if (!response.ok) throw new Error(errorText(result) ?? 'Could not load companies.');
+      const loaded = envelope(result, 'Could not load companies.');
+      setCompanies([loaded.entry]);
+      setRevisions({ [detailSlug]: loaded.revision });
       setStatus('Latest companies loaded. Drafts kept.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load companies.');
@@ -168,7 +210,7 @@ export function CompanyBoard({ initialCompany, initialRevision, detailSlug }: Pr
       {visibleCompanies.map(company => (
         <article key={company.slug} className="min-w-0 max-w-[920px] space-y-6">
           <header className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-3">
-            <LogoSpot name={company.title} src={companyLogoUrl(company.url)} size={40} labelled />
+            <LogoSpot name={company.title} {...srcProps(companyLogoUrl(company.url))} size={40} labelled />
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               <Label className="truncate" title={company.category}>
                 {company.category}
@@ -246,7 +288,7 @@ export function CompanyBoard({ initialCompany, initialRevision, detailSlug }: Pr
               <SectionHeader
                 id={`steps-${company.slug}`}
                 title="Application steps"
-                meta={`${company.completed} of ${company.steps.length} done`}
+                meta={`${String(company.completed)} of ${String(company.steps.length)} done`}
                 rule
               />
               <ul className="m-0 list-none space-y-1 p-0">
@@ -305,7 +347,9 @@ export function CompanyBoard({ initialCompany, initialRevision, detailSlug }: Pr
                   className="mt-1 min-h-20 w-full border border-solid border-ink-30 bg-paper p-2 text-sm text-ink placeholder:text-ink-60 focus:border-ink"
                   placeholder="A contact, an impression, or a reminder…"
                   value={drafts[company.slug] ?? ''}
-                  onChange={event => setDrafts(previous => ({ ...previous, [company.slug]: event.target.value }))}
+                  onChange={event => {
+                    setDrafts(previous => ({ ...previous, [company.slug]: event.target.value }));
+                  }}
                 />
               </label>
               <Button type="submit" variant="primary" size="sm" disabled={busy || !drafts[company.slug]?.trim()}>
@@ -326,7 +370,7 @@ function CompanyConnections({
   failed,
 }: {
   company: Company;
-  connections?: Connection[];
+  connections?: Connection[] | undefined;
   failed: boolean;
 }) {
   const today = localDate();
@@ -345,7 +389,7 @@ function CompanyConnections({
               href={`/connections?id=${encodeURIComponent(person.id)}`}
               className="flex items-center gap-3 border-b border-solid border-ink-14 py-2 text-ink no-underline hover:bg-ink-05"
             >
-              <Avatar name={person.name} src={photoURL(person)} size={28} />
+              <Avatar name={person.name} {...srcProps(photoURL(person))} size={28} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{person.name}</span>
                 {person.role && <span className="block truncate text-ink-60">{person.role}</span>}
@@ -374,7 +418,7 @@ function CompanyConnections({
 // Render source links without injecting raw HTML from markdown.
 function inlineLinks(text: string) {
   return text.split(/(\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g).map((part, index) => {
-    const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+    const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(part);
     return link ? (
       <a
         key={index}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Avatar,
   Box,
@@ -72,14 +72,51 @@ const textarea =
   'w-full resize-y border border-ink-30 bg-transparent p-2.5 text-[13px] font-light text-ink placeholder:text-ink-60';
 const panelId = 'connections-panel';
 
+/** The API's error message, when the body has a non-empty one. */
+function errorText(body: unknown): string | undefined {
+  if (typeof body !== 'object' || body === null || !('error' in body)) return undefined;
+  return typeof body.error === 'string' && body.error !== '' ? body.error : undefined;
+}
+
+/** Avatar's src prop, only when the person has a photo. */
+const photoProps = (c: Connection) => {
+  const src = photoURL(c);
+  return src === undefined ? {} : { src };
+};
+
+/** A copy of the draft without one optional field. */
+function withoutField(c: Connection, key: 'url' | 'connectedOn' | 'lastContactedOn'): Connection {
+  const next = { ...c };
+  switch (key) {
+    case 'url':
+      delete next.url;
+      break;
+    case 'connectedOn':
+      delete next.connectedOn;
+      break;
+    case 'lastContactedOn':
+      delete next.lastContactedOn;
+      break;
+  }
+  return next;
+}
+
+/** A copy of the person without their photo. */
+function withoutPhoto(c: Connection): Connection {
+  const next = { ...c };
+  delete next.photo;
+  return next;
+}
+
+// The responses are the server's own types, which the page trusts as it did before; only error bodies are checked.
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: 'no-store', ...init });
   if (response.status === 401) {
     location.assign(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`);
     throw new Error('Session expired.');
   }
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'Request failed. Please retry.');
+  const result: unknown = await response.json();
+  if (!response.ok) throw new Error(errorText(result) ?? 'Request failed. Please retry.');
   return result as T;
 }
 
@@ -93,27 +130,37 @@ async function squarePhoto(file: File): Promise<Blob> {
   const side = Math.min(bitmap.width, bitmap.height);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
-  canvas
-    .getContext('2d')!
-    .drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256);
+  const context = canvas.getContext('2d');
+  if (!context) {
+    bitmap.close();
+    throw new Error('Could not process that image.');
+  }
+  context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256);
   bitmap.close();
-  return new Promise((resolve, reject) =>
+  return new Promise((resolve, reject) => {
     canvas.toBlob(
-      blob => (blob ? resolve(blob) : reject(new Error('Could not process that image.'))),
+      blob => {
+        if (blob) resolve(blob);
+        else reject(new Error('Could not process that image.'));
+      },
       'image/jpeg',
       0.85,
-    ),
-  );
+    );
+  });
 }
 
 function useMedia(query: string): boolean {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
     const media = window.matchMedia(query);
-    const update = () => setMatches(media.matches);
+    const update = () => {
+      setMatches(media.matches);
+    };
     update();
     media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
+    return () => {
+      media.removeEventListener('change', update);
+    };
   }, [query]);
   return matches;
 }
@@ -159,67 +206,71 @@ export function ConnectionsBoard() {
   const [goals, setGoals] = useState<Goal[]>();
   const [goalRevisions, setGoalRevisions] = useState<Record<string, string>>({});
 
-  async function load() {
+  // Stable, and written as a promise chain so it visibly sets no state before the first response.
+  const load = useCallback(() => {
     let on = true;
-    try {
-      on = await moduleEnabled('companies');
-      setCompaniesOn(on);
-      setCompaniesFailed(false);
-      if (!on) setCompanyFilter('all');
-      // A failed company list is reported on its own; connections still load.
-      const companyList = on
-        ? api<{ entries: { entry: CompanyOption }[] }>('/api/entries/company?limit=100').catch(error => {
-            console.warn('Companies could not be loaded.', error);
-            setCompaniesFailed(true);
-            return { entries: [] as { entry: CompanyOption }[] };
-          })
-        : Promise.resolve({ entries: [] as { entry: CompanyOption }[] });
-      // The queue and goals are extras: when they fail the rest of the page still works.
-      const queueRequest = on
-        ? api<ConnectionQueue>('/api/connections/queue')
-            .then(queue => {
-              setQueueFailed(false);
-              return queue;
+    return moduleEnabled('companies')
+      .then(async enabled => {
+        on = enabled;
+        setCompaniesOn(on);
+        setCompaniesFailed(false);
+        if (!on) setCompanyFilter('all');
+        // A failed company list is reported on its own; connections still load.
+        const companyList = on
+          ? api<{ entries: { entry: CompanyOption }[] }>('/api/entries/company?limit=100').catch((error: unknown) => {
+              console.warn('Companies could not be loaded.', error);
+              setCompaniesFailed(true);
+              return { entries: [] as { entry: CompanyOption }[] };
             })
-            .catch(error => {
-              console.warn('The catch-up queue could not be loaded.', error);
-              setQueueFailed(true);
-              return undefined;
-            })
-        : Promise.resolve(undefined);
-      const goalRequest = on
-        ? moduleEnabled('timeline')
-            .then(timeline =>
-              timeline ? api<{ goals: Goal[]; revisions: Record<string, string> }>('/api/goals') : undefined,
-            )
-            .catch(error => {
-              console.warn('Goals could not be loaded.', error);
-              return undefined;
-            })
-        : Promise.resolve(undefined);
-      const [people, companyPage, queue, goalPage] = await Promise.all([
-        api<{ connections: Connection[]; revisions: Record<string, string> }>('/api/connections'),
-        companyList,
-        queueRequest,
-        goalRequest,
-      ]);
-      if (queue) setQueueInfo({ today: queue.today, week: queue.week });
-      setGoals(goalPage?.goals);
-      setGoalRevisions(goalPage?.revisions ?? {});
-      const options = companyPage.entries
-        .map(({ entry }) => ({ slug: entry.slug, title: entry.title }))
-        .sort((a, b) => a.title.localeCompare(b.title));
-      setConnections(people.connections);
-      setRevisions(people.revisions);
-      setCompanies(options);
-      return { ok: true, people: people.connections, options, on };
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load connections.');
-      return { ok: false, people: [], options: [], on };
-    }
-  }
+          : Promise.resolve({ entries: [] as { entry: CompanyOption }[] });
+        // The queue and goals are extras: when they fail the rest of the page still works.
+        const queueRequest = on
+          ? api<ConnectionQueue>('/api/connections/queue')
+              .then(queue => {
+                setQueueFailed(false);
+                return queue;
+              })
+              .catch((error: unknown) => {
+                console.warn('The catch-up queue could not be loaded.', error);
+                setQueueFailed(true);
+                return undefined;
+              })
+          : Promise.resolve(undefined);
+        const goalRequest = on
+          ? moduleEnabled('timeline')
+              .then(timeline =>
+                timeline ? api<{ goals: Goal[]; revisions: Record<string, string> }>('/api/goals') : undefined,
+              )
+              .catch((error: unknown) => {
+                console.warn('Goals could not be loaded.', error);
+                return undefined;
+              })
+          : Promise.resolve(undefined);
+        const [people, companyPage, queue, goalPage] = await Promise.all([
+          api<{ connections: Connection[]; revisions: Record<string, string> }>('/api/connections'),
+          companyList,
+          queueRequest,
+          goalRequest,
+        ]);
+        if (queue) setQueueInfo({ today: queue.today, week: queue.week });
+        setGoals(goalPage?.goals);
+        setGoalRevisions(goalPage?.revisions ?? {});
+        const options = companyPage.entries
+          .map(({ entry }) => ({ slug: entry.slug, title: entry.title }))
+          .sort((a, b) => a.title.localeCompare(b.title));
+        setConnections(people.connections);
+        setRevisions(people.revisions);
+        setCompanies(options);
+        return { ok: true, people: people.connections, options, on };
+      })
+      .catch((e: unknown) => {
+        setError(e instanceof Error ? e.message : 'Could not load connections.');
+        return { ok: false, people: [] as Connection[], options: [] as CompanyOption[], on };
+      });
+  }, []);
 
-  useEffect(() => {
+  // The first load and the deep links it opens; an effect event, so it runs once on mount.
+  const loadFirst = useEffectEvent(() => {
     void load().then(({ ok, people, options, on }) => {
       if (!ok) return;
       if (!on) setTab(current => (current === 'queue' ? 'people' : current));
@@ -242,6 +293,9 @@ export function ConnectionsBoard() {
         openImport();
       }
     });
+  });
+  useEffect(() => {
+    loadFirst();
   }, []);
 
   // Keep the open tab in the address so reloads and shared links return to it.
@@ -261,7 +315,9 @@ export function ConnectionsBoard() {
       if (lock.current || draft || noteDirty) event.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+    };
   }, [draft, noteDirty]);
 
   async function run(label: string, action: () => Promise<string>, failure = 'Change not saved.') {
@@ -292,7 +348,7 @@ export function ConnectionsBoard() {
     run(
       'Saving',
       async () => {
-        const { photo: _photo, ...entry } = connection;
+        const entry = withoutPhoto(connection);
         const result = await api<{ entry: Connection; revision: string }>('/api/entries/connection', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -321,7 +377,8 @@ export function ConnectionsBoard() {
     );
     const before = connections?.find(c => c.id === result.entry.id);
     stored({ ...(before?.photo ? { photo: before.photo } : {}), ...result.entry }, result.revision);
-    if (result.week) setQueueInfo(current => current && { ...current, week: result.week! });
+    const { week } = result;
+    if (week) setQueueInfo(current => current && { ...current, week });
     return result.entry;
   }
 
@@ -375,7 +432,7 @@ export function ConnectionsBoard() {
       });
       setQueueInfo(current => current && { ...current, week });
       ok = true;
-      return `Weekly target set to ${weeklyTarget}.`;
+      return `Weekly target set to ${String(weeklyTarget)}.`;
     });
     return ok;
   }
@@ -434,12 +491,8 @@ export function ConnectionsBoard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: connection.id }),
       });
-      const clear = (c: Connection) => {
-        const { photo: _photo, ...rest } = c;
-        return rest;
-      };
-      setConnections(current => (current ?? []).map(c => (c.id === connection.id ? clear(c) : c)));
-      setDraft(current => (current?.id === connection.id ? clear(current) : current));
+      setConnections(current => (current ?? []).map(c => (c.id === connection.id ? withoutPhoto(c) : c)));
+      setDraft(current => (current?.id === connection.id ? withoutPhoto(current) : current));
       return `Photo removed for ${connection.name}.`;
     });
 
@@ -451,7 +504,7 @@ export function ConnectionsBoard() {
       });
       form.reset();
       const { ok } = await load();
-      return `${ok ? '' : 'The list could not be refreshed; reload to see the changes. '}Imported ${summary.parsed} rows: ${summary.created} new, ${summary.updated} updated, ${summary.unchanged} unchanged, ${summary.skipped} skipped. ${summary.linked} linked to companies; ${summary.messagesMatched} with message history.`;
+      return `${ok ? '' : 'The list could not be refreshed; reload to see the changes. '}Imported ${String(summary.parsed)} rows: ${String(summary.created)} new, ${String(summary.updated)} updated, ${String(summary.unchanged)} unchanged, ${String(summary.skipped)} skipped. ${String(summary.linked)} linked to companies; ${String(summary.messagesMatched)} with message history.`;
     });
 
   // New companies pick up the unlinked people who work there (the server links them on save).
@@ -462,7 +515,7 @@ export function ConnectionsBoard() {
         const base = companySlug(name);
         if (!base) throw new Error(`"${name}" needs letters or digits to become a company.`);
         let slug = base;
-        for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`;
+        for (let n = 2; taken.has(slug); n++) slug = `${base}-${String(n)}`;
         taken.add(slug);
         return { name, slug };
       });
@@ -478,11 +531,13 @@ export function ConnectionsBoard() {
         }
       } catch (e) {
         const reason = e instanceof Error ? e.message : 'Request failed.';
-        throw new Error(added ? `Added ${added} of ${planned.length} companies, then: ${reason}` : reason);
+        throw new Error(
+          added ? `Added ${String(added)} of ${String(planned.length)} companies, then: ${reason}` : reason,
+        );
       } finally {
         if (added) await load();
       }
-      return `Added ${added} ${added === 1 ? 'company' : 'companies'} to your board. People who work there are now linked.`;
+      return `Added ${String(added)} ${added === 1 ? 'company' : 'companies'} to your board. People who work there are now linked.`;
     });
 
   function openImport() {
@@ -495,13 +550,13 @@ export function ConnectionsBoard() {
 
   function pick(id: string | undefined) {
     if (draft) return;
-    if (noteDirty && !window.confirm(`Discard your unsaved notes for ${selected?.name}?`)) return;
+    if (noteDirty && !window.confirm(`Discard your unsaved notes for ${selected.name}?`)) return;
     setSelectedId(id);
     setNote(undefined);
   }
 
   function edit(c: Connection) {
-    if (noteDirty && !window.confirm(`Discard your unsaved notes for ${selected?.name}?`)) return;
+    if (noteDirty && !window.confirm(`Discard your unsaved notes for ${selected.name}?`)) return;
     setNote(undefined);
     setTab('people');
     setSelectedId(c.id);
@@ -554,7 +609,7 @@ export function ConnectionsBoard() {
     c.companySlug && companiesOn ? (companyTitle.get(c.companySlug) ?? c.companyName) : c.companyName;
   const tracked = (c: Connection) => companiesOn && !!c.companySlug;
   const queueTab = companiesOn
-    ? [{ value: 'queue' as const, label: `${phone ? 'Catch-up' : 'Catch-up queue'} · ${queuedCount}` }]
+    ? [{ value: 'queue' as const, label: `${phone ? 'Catch-up' : 'Catch-up queue'} · ${String(queuedCount)}` }]
     : [];
   const tabs: SegmentedTab<Tab>[] = [
     { value: 'people', label: 'People' },
@@ -609,13 +664,18 @@ export function ConnectionsBoard() {
           <SearchField
             label={searchProps.label}
             value={searchProps.value}
-            onChange={event => searchProps.onChange(event.target.value)}
+            onChange={event => {
+              searchProps.onChange(event.target.value);
+            }}
             className="w-full md:w-60"
           />
           <Button
             className="hidden md:inline-flex"
             aria-expanded={importing}
-            onClick={() => (importing ? setImporting(false) : openImport())}
+            onClick={() => {
+              if (importing) setImporting(false);
+              else openImport();
+            }}
           >
             Import LinkedIn
           </Button>
@@ -650,8 +710,14 @@ export function ConnectionsBoard() {
         <div ref={importPanel} className="mt-4">
           <ImportPanel
             busy={busy}
-            onImport={importFiles}
-            onClose={connections.length ? () => setImporting(false) : undefined}
+            onImport={form => void importFiles(form)}
+            onClose={
+              connections.length
+                ? () => {
+                    setImporting(false);
+                  }
+                : undefined
+            }
           />
         </div>
       )}
@@ -684,7 +750,9 @@ export function ConnectionsBoard() {
                 <select
                   aria-label="Sort connections"
                   value={sort}
-                  onChange={event => setSort(event.target.value as Sort)}
+                  onChange={event => {
+                    setSort(event.target.value as Sort);
+                  }}
                   className={cn(select, 'w-full md:w-auto')}
                 >
                   {Object.entries(SORT_LABELS).map(([value, label]) => (
@@ -710,7 +778,9 @@ export function ConnectionsBoard() {
                   size="sm"
                   className="ml-auto max-md:hidden"
                   disabled={busy || !!draft}
-                  onClick={() => setDraft(newConnection())}
+                  onClick={() => {
+                    setDraft(newConnection());
+                  }}
                 >
                   Add person
                 </Button>
@@ -734,13 +804,15 @@ export function ConnectionsBoard() {
                         type="button"
                         aria-pressed={on}
                         disabled={!!draft}
-                        onClick={() => pick(on ? undefined : c.id)}
+                        onClick={() => {
+                          pick(on ? undefined : c.id);
+                        }}
                         className={cn(
                           'grid !min-h-[62px] w-full cursor-pointer grid-cols-[38px_minmax(0,1fr)_auto] items-center gap-3 border-0 border-b border-solid border-ink-14 bg-transparent p-0 text-left text-ink hover:bg-ink-05 disabled:cursor-default md:!min-h-[46px] md:grid-cols-[44px_minmax(0,1fr)_140px_110px] md:gap-4 lg:grid-cols-[44px_minmax(0,1fr)_minmax(0,1fr)_140px_110px]',
                           on && 'bg-ink-05',
                         )}
                       >
-                        <Avatar name={c.name} src={photoURL(c)} size={phone ? 34 : 30} muted={!on} />
+                        <Avatar name={c.name} {...photoProps(c)} size={phone ? 34 : 30} muted={!on} />
                         <span className="flex min-w-0 flex-col">
                           <span className="truncate text-base font-light md:text-[15px]">{c.name}</span>
                           <span className="truncate text-xs text-ink-60 lg:hidden">
@@ -777,7 +849,12 @@ export function ConnectionsBoard() {
                   Showing {Math.min(limit, visible.length)} of {visible.length} · {SORT_LABELS[sort]}
                 </Label>
                 {visible.length > limit && (
-                  <Button size="sm" onClick={() => setLimit(limit + PAGE)}>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setLimit(limit + PAGE);
+                    }}
+                  >
                     Show {Math.min(PAGE, visible.length - limit)} more
                   </Button>
                 )}
@@ -812,11 +889,13 @@ export function ConnectionsBoard() {
                     companiesOn={companiesOn}
                     today={today}
                     onChange={setDraft}
-                    onCancel={() => setDraft(undefined)}
-                    onSave={c => save(c, `${c.name} saved.`, true)}
+                    onCancel={() => {
+                      setDraft(undefined);
+                    }}
+                    onSave={c => void save(c, `${c.name} saved.`, true)}
                     onRemove={remove}
-                    onPhoto={uploadPhoto}
-                    onRemovePhoto={removePhoto}
+                    onPhoto={(c, file) => void uploadPhoto(c, file)}
+                    onRemovePhoto={c => void removePhoto(c)}
                   />
                 ) : selected ? (
                   <PersonDetail
@@ -832,7 +911,9 @@ export function ConnectionsBoard() {
                     }
                     note={noteText}
                     noteDirty={noteDirty}
-                    onNote={text => setNote({ id: selected.id, text })}
+                    onNote={text => {
+                      setNote({ id: selected.id, text });
+                    }}
                     onSaveNote={() => void save({ ...selected, notes: noteText }, `Notes saved for ${selected.name}.`)}
                     onLog={() =>
                       void save(
@@ -841,7 +922,9 @@ export function ConnectionsBoard() {
                       )
                     }
                     onQueue={() => void (selected.stage ? unqueue(selected) : moveTo(selected, 'to_contact'))}
-                    onEdit={() => edit(selected)}
+                    onEdit={() => {
+                      edit(selected);
+                    }}
                   />
                 ) : (
                   <p className="m-0 text-sm font-light text-ink-60">Pick someone to see their details and notes.</p>
@@ -886,7 +969,9 @@ export function ConnectionsBoard() {
             limit={employerLimit}
             busy={busy}
             companiesOn={companiesOn}
-            onMore={() => setEmployerLimit(employerLimit + EMPLOYER_PAGE)}
+            onMore={() => {
+              setEmployerLimit(employerLimit + EMPLOYER_PAGE);
+            }}
             onOpen={e => {
               setEmployer({ key: e.key, name: e.name });
               setCompanyFilter('all');
@@ -895,13 +980,19 @@ export function ConnectionsBoard() {
               setTab('people');
             }}
             canAdd={!companiesFailed}
-            onAdd={addCompanies}
+            onAdd={names => void addCompanies(names)}
           />
         )}
       </div>
 
       <div className="mt-5 grid grid-cols-2 gap-2.5 md:hidden">
-        <Button aria-expanded={importing} onClick={() => (importing ? setImporting(false) : openImport())}>
+        <Button
+          aria-expanded={importing}
+          onClick={() => {
+            if (importing) setImporting(false);
+            else openImport();
+          }}
+        >
           Import LinkedIn
         </Button>
         <Button
@@ -972,7 +1063,7 @@ function PersonDetail({
   const link = linkedIn(person);
   return (
     <>
-      <Avatar name={person.name} src={photoURL(person)} size={46} />
+      <Avatar name={person.name} {...photoProps(person)} size={46} />
       <h2 className="m-0 text-2xl leading-[1.1] font-light">{person.name}</h2>
       <p className="m-0 text-[13px] text-ink-60">
         {person.role}
@@ -1019,7 +1110,9 @@ function PersonDetail({
           maxLength={5000}
           value={note}
           disabled={busy}
-          onChange={event => onNote(event.target.value)}
+          onChange={event => {
+            onNote(event.target.value);
+          }}
           placeholder="What you talked about, what to follow up on…"
           className={textarea}
         />
@@ -1060,7 +1153,7 @@ function ImportPanel({
 }: {
   busy: boolean;
   onImport: (form: HTMLFormElement) => void;
-  onClose?: () => void;
+  onClose?: (() => void) | undefined;
 }) {
   const file =
     'mt-1.5 block w-full text-sm text-ink-60 file:mr-3 file:h-[34px] file:cursor-pointer file:border file:border-solid file:border-ink-50 file:bg-transparent file:px-3 file:font-mono file:text-[11px] file:tracking-[0.14em] file:text-ink file:uppercase';
@@ -1136,7 +1229,7 @@ function EmployersTab({
   const untracked = all.filter(e => !e.slug).slice(0, 5);
   // Names leave the list once added (or when they stop being untracked), so a failed add keeps them ticked.
   const chosen = picked.filter(name => untracked.some(e => e.name === name));
-  const width = (n: number) => `${(n / most) * 100}%`;
+  const width = (n: number) => `${String((n / most) * 100)}%`;
   return (
     <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_300px]">
       <section aria-labelledby="employers-heading" className="flex min-w-0 flex-col">
@@ -1151,8 +1244,10 @@ function EmployersTab({
             <li key={e.key}>
               <button
                 type="button"
-                onClick={() => onOpen(e)}
-                aria-label={`${e.name}: ${e.count} ${e.count === 1 ? 'person' : 'people'}${e.slug ? ', on your companies board' : ''}`}
+                onClick={() => {
+                  onOpen(e);
+                }}
+                aria-label={`${e.name}: ${String(e.count)} ${e.count === 1 ? 'person' : 'people'}${e.slug ? ', on your companies board' : ''}`}
                 className="flex w-full cursor-pointer flex-col gap-[7px] border-0 border-b border-solid border-ink-14 bg-transparent px-0 py-2.5 text-left text-ink hover:bg-ink-05 md:grid md:min-h-[38px] md:grid-cols-[180px_minmax(0,1fr)_36px] md:items-center md:gap-4 md:py-0"
               >
                 <span className="flex min-w-0 items-center justify-between gap-2 md:justify-start">
@@ -1209,11 +1304,11 @@ function EmployersTab({
                   <Checkbox
                     checked={chosen.includes(e.name)}
                     disabled={busy}
-                    onChange={event =>
+                    onChange={event => {
                       setPicked(current =>
                         event.target.checked ? [...current, e.name] : current.filter(name => name !== e.name),
-                      )
-                    }
+                      );
+                    }}
                   />
                   <span>
                     {e.name} · {e.count} {e.count === 1 ? 'person' : 'people'}
@@ -1222,7 +1317,13 @@ function EmployersTab({
               </li>
             ))}
           </ul>
-          <Button className="mt-2.5" disabled={busy || !canAdd || chosen.length === 0} onClick={() => onAdd(chosen)}>
+          <Button
+            className="mt-2.5"
+            disabled={busy || !canAdd || chosen.length === 0}
+            onClick={() => {
+              onAdd(chosen);
+            }}
+          >
             Add to companies
           </Button>
         </aside>
@@ -1269,9 +1370,12 @@ function ConnectionForm({
   onPhoto,
   onRemovePhoto,
 }: FormProps) {
-  const set = <K extends keyof Connection>(key: K, value: Connection[K]) => onChange({ ...draft, [key]: value });
+  const queuedId = useId();
+  const set = <K extends keyof Connection>(key: K, value: Connection[K]) => {
+    onChange({ ...draft, [key]: value });
+  };
   const optional = (key: 'url' | 'connectedOn' | 'lastContactedOn', value: string) => {
-    const { [key]: _old, ...rest } = draft;
+    const rest = withoutField(draft, key);
     onChange(value ? { ...rest, [key]: value } : rest);
   };
   const input = 'ui-field__input !h-10 !text-[15px]';
@@ -1288,7 +1392,7 @@ function ConnectionForm({
       <h2 className="m-0 text-2xl leading-[1.1] font-light">{isNew ? 'New connection' : `Edit ${draft.name}`}</h2>
       <fieldset disabled={busy} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
         <div className="flex items-center gap-4">
-          <Avatar name={draft.name || '?'} src={photoURL(draft)} size={46} />
+          <Avatar name={draft.name || '?'} {...photoProps(draft)} size={46} />
           {isNew ? (
             <p className="m-0 text-xs text-ink-60">Save first to add a photo.</p>
           ) : (
@@ -1307,7 +1411,13 @@ function ConnectionForm({
                 />
               </label>
               {draft.photo && (
-                <button type="button" className={cn(link, 'min-h-11 text-accent')} onClick={() => onRemovePhoto(draft)}>
+                <button
+                  type="button"
+                  className={cn(link, 'min-h-11 text-accent')}
+                  onClick={() => {
+                    onRemovePhoto(draft);
+                  }}
+                >
                   Remove photo
                 </button>
               )}
@@ -1319,18 +1429,29 @@ function ConnectionForm({
             required
             maxLength={200}
             value={draft.name}
-            onChange={e => set('name', e.target.value)}
+            onChange={e => {
+              set('name', e.target.value);
+            }}
             className={input}
           />
         </Field>
         <Field label="Role">
-          <input maxLength={200} value={draft.role} onChange={e => set('role', e.target.value)} className={input} />
+          <input
+            maxLength={200}
+            value={draft.role}
+            onChange={e => {
+              set('role', e.target.value);
+            }}
+            className={input}
+          />
         </Field>
         <Field label="Company (as on LinkedIn)">
           <input
             maxLength={200}
             value={draft.companyName}
-            onChange={e => set('companyName', e.target.value)}
+            onChange={e => {
+              set('companyName', e.target.value);
+            }}
             className={input}
           />
         </Field>
@@ -1341,7 +1462,8 @@ function ConnectionForm({
               className={cn(input, 'bg-paper')}
               onChange={e => {
                 const company = companies.find(c => c.slug === e.target.value);
-                const { companySlug: _old, ...rest } = draft;
+                const rest = { ...draft };
+                delete rest.companySlug;
                 onChange(
                   company
                     ? { ...rest, companySlug: company.slug, companyName: draft.companyName || company.title }
@@ -1363,7 +1485,9 @@ function ConnectionForm({
             type="email"
             maxLength={254}
             value={draft.email}
-            onChange={e => set('email', e.target.value)}
+            onChange={e => {
+              set('email', e.target.value);
+            }}
             className={input}
           />
         </Field>
@@ -1372,7 +1496,9 @@ function ConnectionForm({
             type="url"
             maxLength={2000}
             value={draft.url ?? ''}
-            onChange={e => optional('url', e.target.value)}
+            onChange={e => {
+              optional('url', e.target.value);
+            }}
             className={input}
           />
         </Field>
@@ -1380,7 +1506,9 @@ function ConnectionForm({
           <input
             type="date"
             value={draft.connectedOn ?? ''}
-            onChange={e => optional('connectedOn', e.target.value)}
+            onChange={e => {
+              optional('connectedOn', e.target.value);
+            }}
             className={input}
           />
         </Field>
@@ -1389,11 +1517,18 @@ function ConnectionForm({
             <input
               type="date"
               value={draft.lastContactedOn ?? ''}
-              onChange={e => optional('lastContactedOn', e.target.value)}
+              onChange={e => {
+                optional('lastContactedOn', e.target.value);
+              }}
               className={input}
             />
           </Field>
-          <Button size="sm" onClick={() => optional('lastContactedOn', today)}>
+          <Button
+            size="sm"
+            onClick={() => {
+              optional('lastContactedOn', today);
+            }}
+          >
             Today
           </Button>
         </div>
@@ -1402,14 +1537,15 @@ function ConnectionForm({
             value={draft.cadenceDays ?? ''}
             className={cn(input, 'bg-paper')}
             onChange={e => {
-              const { cadenceDays: _old, ...rest } = draft;
+              const rest = { ...draft };
+              delete rest.cadenceDays;
               onChange(e.target.value ? { ...rest, cadenceDays: Number(e.target.value) } : rest);
             }}
           >
             <option value="">No cadence</option>
             {CADENCES.map(days => (
               <option key={days} value={days}>
-                {days < 365 ? `${days} days` : 'Year'}
+                {days < 365 ? `${String(days)} days` : 'Year'}
               </option>
             ))}
           </select>
@@ -1417,7 +1553,7 @@ function ConnectionForm({
         <Field label="Tags (comma separated)">
           <input
             value={draft.tags.join(', ')}
-            onChange={e =>
+            onChange={e => {
               set(
                 'tags',
                 e.target.value
@@ -1425,14 +1561,20 @@ function ConnectionForm({
                   .map(t => t.trim())
                   .filter(Boolean)
                   .slice(0, 30),
-              )
-            }
+              );
+            }}
             className={input}
           />
         </Field>
         {companiesOn && (
-          <label className="flex min-h-11 cursor-pointer items-center gap-3">
-            <Checkbox checked={draft.queued} onChange={e => set('queued', e.target.checked)} />
+          <label htmlFor={queuedId} className="flex min-h-11 cursor-pointer items-center gap-3">
+            <Checkbox
+              id={queuedId}
+              checked={draft.queued}
+              onChange={e => {
+                set('queued', e.target.checked);
+              }}
+            />
             Flag for a catch-up
           </label>
         )}
@@ -1442,7 +1584,9 @@ function ConnectionForm({
             rows={4}
             maxLength={5000}
             value={draft.notes}
-            onChange={e => set('notes', e.target.value)}
+            onChange={e => {
+              set('notes', e.target.value);
+            }}
             className={textarea}
             placeholder="How you met, what they work on, what to follow up on…"
           />
@@ -1456,7 +1600,12 @@ function ConnectionForm({
           </Button>
         </div>
         {!isNew && (
-          <Button variant="danger" onClick={() => onRemove(draft)}>
+          <Button
+            variant="danger"
+            onClick={() => {
+              onRemove(draft);
+            }}
+          >
             Remove connection
           </Button>
         )}

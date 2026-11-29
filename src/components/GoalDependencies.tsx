@@ -15,7 +15,12 @@ export function GoalDependencies({
     <section aria-label="Goal dependencies">
       <label>
         Status
-        <select value={draft.status} onChange={e => onChange({ ...draft, status: e.target.value as Goal['status'] })}>
+        <select
+          value={draft.status}
+          onChange={e => {
+            onChange({ ...draft, status: e.target.value as Goal['status'] });
+          }}
+        >
           {['planned', 'active', 'done', 'dropped'].map(s => (
             <option key={s}>{s}</option>
           ))}
@@ -26,7 +31,9 @@ export function GoalDependencies({
         <select
           multiple
           value={draft.dependsOn}
-          onChange={e => onChange({ ...draft, dependsOn: Array.from(e.target.selectedOptions, o => o.value) })}
+          onChange={e => {
+            onChange({ ...draft, dependsOn: Array.from(e.target.selectedOptions, o => o.value) });
+          }}
         >
           {goals
             .filter(g => g.id !== draft.id)
@@ -58,7 +65,13 @@ export function GoalDependencies({
         </p>
       ))}
       {statusSuggestions(draft, localDate()).map(s => (
-        <button key={s.status} type="button" onClick={() => onChange({ ...draft, status: s.status })}>
+        <button
+          key={s.status}
+          type="button"
+          onClick={() => {
+            onChange({ ...draft, status: s.status });
+          }}
+        >
           {s.label}
         </button>
       ))}

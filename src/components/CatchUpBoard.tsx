@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Avatar, Box, Button, HatchFill, Label, MeasurementLine, SectionHeader, buttonClassName } from './ui';
 import {
   CONNECTION_STAGES,
@@ -34,6 +34,17 @@ const textarea =
   'w-full resize-y border border-ink-30 bg-transparent p-2.5 text-[13px] font-light text-ink placeholder:text-ink-60';
 const textLink =
   'cursor-pointer border-0 bg-transparent p-0 font-mono text-[11px] tracking-[0.14em] uppercase text-ink-60 hover:text-ink disabled:cursor-default disabled:opacity-50';
+
+/** Avatar's src prop, only when the person has a photo. */
+const photoProps = (c: Connection) => {
+  const src = photoURL(c);
+  return src === undefined ? {} : { src };
+};
+
+/** Moves focus to a control the user just revealed (the goal picker, the target form). */
+const focusOnMount = (element: HTMLElement | null) => {
+  element?.focus();
+};
 
 // Message drafts are a per-browser convenience; storage can be missing or blocked.
 function readDraft(id: string): string {
@@ -81,7 +92,7 @@ export function CatchUpBoard({
 }: {
   connections: Connection[];
   today: string;
-  week?: CatchUpWeek;
+  week?: CatchUpWeek | undefined;
   query: string;
   busy: boolean;
   drafting: boolean;
@@ -89,8 +100,8 @@ export function CatchUpBoard({
   wide: boolean;
   companyName: (c: Connection) => string;
   /** The linked goal, and the goals that can be linked (undefined when the Timeline module is off). */
-  goal?: Goal;
-  goals?: Goal[];
+  goal?: Goal | undefined;
+  goals?: Goal[] | undefined;
   /** People due by cadence or flagged for a catch-up (the older, cadence-based list). */
   due: QueueItem[];
   actions: CatchUpActions;
@@ -106,7 +117,10 @@ export function CatchUpBoard({
     people: lane.people.filter(c => matchesQuery(c, query)),
   }));
   const visible = lanes.flatMap(lane => lane.people);
-  const snoozed = snoozedPeople(connections, today).filter(c => matchesQuery(c, query));
+  // snoozedPeople only returns staged people with a snooze date; the flatMap lets the types say so.
+  const snoozed = snoozedPeople(connections, today)
+    .filter(c => matchesQuery(c, query))
+    .flatMap(c => (c.stage && c.snoozedUntil ? [{ person: c, stage: c.stage, until: c.snoozedUntil }] : []));
   const candidates = queueCandidates(connections).filter(c => matchesQuery(c, query));
   // Someone already on the board is handled there; the cadence list keeps everyone else.
   const dueShown = due.filter(item => !item.connection.stage && matchesQuery(item.connection, query));
@@ -143,7 +157,9 @@ export function CatchUpBoard({
     <button
       type="button"
       aria-expanded={adding}
-      onClick={() => setAdding(!adding)}
+      onClick={() => {
+        setAdding(!adding);
+      }}
       className="flex min-h-11 w-full cursor-pointer items-center justify-center border border-dashed border-ink-30 bg-transparent font-mono text-[10px] tracking-[0.14em] text-ink-60 uppercase hover:border-ink-50 hover:text-ink"
     >
       {adding ? 'Close' : '+ Add people'}
@@ -155,7 +171,7 @@ export function CatchUpBoard({
       <SectionHeader
         id="candidates-heading"
         title="Add people at board companies"
-        meta={`${candidates.length} ${candidates.length === 1 ? 'person' : 'people'}`}
+        meta={`${String(candidates.length)} ${candidates.length === 1 ? 'person' : 'people'}`}
         level={3}
       />
       {candidates.length === 0 ? (
@@ -168,7 +184,7 @@ export function CatchUpBoard({
         <ul className="m-0 grid list-none gap-x-6 p-0 md:grid-cols-2 xl:grid-cols-3">
           {candidates.slice(0, candidateLimit).map(c => (
             <li key={c.id} className="flex min-h-[52px] min-w-0 items-center gap-3 border-b border-ink-14">
-              <Avatar name={c.name} src={photoURL(c)} size={28} muted />
+              <Avatar name={c.name} {...photoProps(c)} size={28} muted />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-[15px] font-light">{c.name}</span>
                 <span className="truncate text-[11px] text-ink-60">
@@ -179,7 +195,9 @@ export function CatchUpBoard({
                 size="sm"
                 disabled={busy}
                 aria-label={`Add ${c.name} to the queue`}
-                onClick={() => actions.onMove(c, 'to_contact')}
+                onClick={() => {
+                  actions.onMove(c, 'to_contact');
+                }}
               >
                 Add
               </Button>
@@ -192,7 +210,12 @@ export function CatchUpBoard({
           <Label>
             Showing {candidateLimit} of {candidates.length} · search to narrow
           </Label>
-          <Button size="sm" onClick={() => setCandidateLimit(candidateLimit + CANDIDATE_PAGE)}>
+          <Button
+            size="sm"
+            onClick={() => {
+              setCandidateLimit(candidateLimit + CANDIDATE_PAGE);
+            }}
+          >
             Show more
           </Button>
         </div>
@@ -208,10 +231,16 @@ export function CatchUpBoard({
       busy={busy}
       companyName={companyName(selected)}
       draft={draftFor(selected)}
-      onDraft={text => setDraft(selected, text)}
+      onDraft={text => {
+        setDraft(selected, text);
+      }}
       onSent={() => void sent(selected)}
-      onSnooze={() => actions.onSnooze(selected, addDays(today, 7))}
-      onMove={stage => actions.onMove(selected, stage)}
+      onSnooze={() => {
+        actions.onSnooze(selected, addDays(today, 7));
+      }}
+      onMove={stage => {
+        actions.onMove(selected, stage);
+      }}
       onRemove={() => void removeFromQueue(selected)}
     />
   );
@@ -232,7 +261,9 @@ export function CatchUpBoard({
         <div className="mt-6 flex flex-col">
           <button
             type="button"
-            onClick={() => back(selected)}
+            onClick={() => {
+              back(selected);
+            }}
             className="mb-4 flex min-h-11 cursor-pointer items-center self-start border-0 bg-transparent p-0 font-mono text-[11px] tracking-[0.14em] text-ink-60 hover:text-ink"
           >
             ← CATCH-UP QUEUE
@@ -258,10 +289,12 @@ export function CatchUpBoard({
                           <button
                             type="button"
                             data-queue-person={c.id}
-                            onClick={() => open(c)}
+                            onClick={() => {
+                              open(c);
+                            }}
                             className="grid min-h-[62px] w-full cursor-pointer grid-cols-[38px_minmax(0,1fr)_auto] items-center gap-3 border-0 border-b border-solid border-ink-14 bg-transparent p-0 text-left text-ink hover:bg-ink-05"
                           >
-                            <Avatar name={c.name} src={photoURL(c)} size={34} muted />
+                            <Avatar name={c.name} {...photoProps(c)} size={34} muted />
                             <span className="flex min-w-0 flex-col">
                               <span className="truncate text-base font-light">{c.name}</span>
                               <span className="truncate text-xs text-ink-60">
@@ -315,14 +348,16 @@ export function CatchUpBoard({
                                   type="button"
                                   data-queue-person={c.id}
                                   aria-pressed={on}
-                                  onClick={() => open(c)}
+                                  onClick={() => {
+                                    open(c);
+                                  }}
                                   className={cn(
                                     'ui-box flex w-full cursor-pointer flex-col gap-2 border-0 bg-transparent p-3 text-left text-ink hover:bg-ink-05',
                                     on && 'bg-ink-05 outline outline-1 outline-offset-[3px] outline-accent',
                                   )}
                                 >
                                   <span className="flex min-w-0 items-center gap-2.5">
-                                    <Avatar name={c.name} src={photoURL(c)} size={28} muted={!on} />
+                                    <Avatar name={c.name} {...photoProps(c)} size={28} muted={!on} />
                                     <span className="flex min-w-0 flex-col">
                                       <span className="truncate text-[15px] font-light">{c.name}</span>
                                       <span className="truncate text-[11px] text-ink-60">{companyName(c)}</span>
@@ -352,24 +387,26 @@ export function CatchUpBoard({
 
             {snoozed.length > 0 && (
               <section aria-labelledby="snoozed-heading" className="flex flex-col">
-                <SectionHeader id="snoozed-heading" title="Snoozed" meta={`${snoozed.length}`} rule level={3} />
+                <SectionHeader id="snoozed-heading" title="Snoozed" meta={String(snoozed.length)} rule level={3} />
                 <ul className="m-0 list-none p-0">
-                  {snoozed.map(c => (
+                  {snoozed.map(({ person: c, stage, until }) => (
                     <li
                       key={c.id}
                       className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 border-b border-ink-14 py-1.5"
                     >
                       <span className="min-w-0 flex-1 truncate text-sm font-light">
                         {c.name}
-                        <span className="text-ink-60"> · {STAGE_LABELS[c.stage!]}</span>
+                        <span className="text-ink-60"> · {STAGE_LABELS[stage]}</span>
                       </span>
-                      <Label>Back {formatDate(c.snoozedUntil!)}</Label>
+                      <Label>Back {formatDate(until)}</Label>
                       <button
                         type="button"
                         className={cn(textLink, 'min-h-11')}
                         disabled={busy}
                         aria-label={`Unsnooze ${c.name}`}
-                        onClick={() => actions.onMove(c, c.stage!)}
+                        onClick={() => {
+                          actions.onMove(c, stage);
+                        }}
                       >
                         Unsnooze
                       </button>
@@ -402,7 +439,11 @@ export function CatchUpBoard({
                             overdueDays > 0 ? 'text-accent' : 'text-ink-60',
                           )}
                         >
-                          {reason === 'manual' ? 'Flagged' : overdueDays > 0 ? `${overdueDays}d overdue` : 'Due today'}{' '}
+                          {reason === 'manual'
+                            ? 'Flagged'
+                            : overdueDays > 0
+                              ? `${String(overdueDays)}d overdue`
+                              : 'Due today'}{' '}
                           · last talked {relativeDays(c.lastContactedOn, today).toLowerCase()}
                         </span>
                       </span>
@@ -411,7 +452,9 @@ export function CatchUpBoard({
                           type="button"
                           className={cn(textLink, 'min-h-11 text-ink')}
                           disabled={busy}
-                          onClick={() => actions.onCaughtUp(c)}
+                          onClick={() => {
+                            actions.onCaughtUp(c);
+                          }}
                         >
                           Caught up today
                         </button>
@@ -420,7 +463,9 @@ export function CatchUpBoard({
                           className={cn(textLink, 'min-h-11')}
                           disabled={busy}
                           aria-label={`Add ${c.name} to the queue`}
-                          onClick={() => actions.onMove(c, 'to_contact')}
+                          onClick={() => {
+                            actions.onMove(c, 'to_contact');
+                          }}
                         >
                           Queue
                         </button>
@@ -430,7 +475,9 @@ export function CatchUpBoard({
                             className={cn(textLink, 'min-h-11')}
                             disabled={busy}
                             aria-label={`Clear the flag for ${c.name}`}
-                            onClick={() => actions.onUnflag(c)}
+                            onClick={() => {
+                              actions.onUnflag(c);
+                            }}
                           >
                             Clear flag
                           </button>
@@ -440,7 +487,9 @@ export function CatchUpBoard({
                           className={cn(textLink, 'min-h-11')}
                           disabled={busy || drafting}
                           aria-label={`Edit ${c.name}`}
-                          onClick={() => actions.onEdit(c)}
+                          onClick={() => {
+                            actions.onEdit(c);
+                          }}
                         >
                           Edit
                         </button>
@@ -479,9 +528,9 @@ function GoalStrip({
   onTarget,
   onLink,
 }: {
-  goal?: Goal;
-  goals?: Goal[];
-  week?: CatchUpWeek;
+  goal?: Goal | undefined;
+  goals?: Goal[] | undefined;
+  week?: CatchUpWeek | undefined;
   busy: boolean;
   phone: boolean;
   onTarget: (target: number) => Promise<boolean>;
@@ -492,20 +541,26 @@ function GoalStrip({
   const steps = goal?.steps ?? [];
   const step = goal ? currentStep(goal) : 0;
   const stepText =
-    goal && steps.length ? (step > steps.length ? 'all steps done' : `step ${step} of ${steps.length}`) : '';
+    goal && steps.length
+      ? step > steps.length
+        ? 'all steps done'
+        : `step ${String(step)} of ${String(steps.length)}`
+      : '';
   const canLink = !!goals && (goals.length > 0 || !!goal);
 
   const picker = linking && goals && (
     <select
       aria-label="Linked goal"
-      autoFocus
+      ref={focusOnMount}
       value={goal?.id ?? ''}
       disabled={busy}
       onChange={event => {
         setLinking(false);
         if (event.target.value !== (goal?.id ?? '')) onLink(event.target.value);
       }}
-      onBlur={() => setLinking(false)}
+      onBlur={() => {
+        setLinking(false);
+      }}
       className="h-[34px] w-full min-w-0 border border-ink-30 bg-paper px-2 font-mono text-[11px] tracking-[0.06em] text-ink"
     >
       <option value="">No linked goal</option>
@@ -522,7 +577,9 @@ function GoalStrip({
       type="button"
       className={cn(textLink, 'min-h-11 self-start md:min-h-0')}
       disabled={busy}
-      onClick={() => setLinking(true)}
+      onClick={() => {
+        setLinking(true);
+      }}
     >
       {goal ? 'Change' : 'Link a goal'}
     </button>
@@ -538,7 +595,9 @@ function GoalStrip({
         <TargetForm
           target={week.target}
           busy={busy}
-          onCancel={() => setEditing(false)}
+          onCancel={() => {
+            setEditing(false);
+          }}
           onSave={async target => {
             if (await onTarget(target)) setEditing(false);
           }}
@@ -552,8 +611,10 @@ function GoalStrip({
             type="button"
             className={cn(textLink, '!text-[9px]')}
             disabled={busy}
-            aria-label={`Change the weekly target (${week.target})`}
-            onClick={() => setEditing(true)}
+            aria-label={`Change the weekly target (${String(week.target)})`}
+            onClick={() => {
+              setEditing(true);
+            }}
           >
             Target
           </button>
@@ -579,7 +640,7 @@ function GoalStrip({
           <div
             aria-hidden="true"
             className="grid gap-1"
-            style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
+            style={{ gridTemplateColumns: `repeat(${String(steps.length)}, minmax(0, 1fr))` }}
           >
             {steps.map((s, i) =>
               s.done ? (
@@ -597,8 +658,10 @@ function GoalStrip({
               type="button"
               className={cn(textLink, 'min-h-11')}
               disabled={busy}
-              aria-label={`Change the weekly target (${week.target})`}
-              onClick={() => setEditing(true)}
+              aria-label={`Change the weekly target (${String(week.target)})`}
+              onClick={() => {
+                setEditing(true);
+              }}
             >
               Weekly target
             </button>
@@ -609,7 +672,9 @@ function GoalStrip({
           <TargetForm
             target={week.target}
             busy={busy}
-            onCancel={() => setEditing(false)}
+            onCancel={() => {
+              setEditing(false);
+            }}
             onSave={async target => {
               if (await onTarget(target)) setEditing(false);
             }}
@@ -650,7 +715,7 @@ function GoalStrip({
                 aria-hidden="true"
                 title={s.title}
                 className="absolute top-0 h-full w-0"
-                style={{ left: `${x}%` }}
+                style={{ left: `${String(x)}%` }}
               >
                 <span
                   className={cn(
@@ -697,14 +762,14 @@ function TargetForm({
 }: {
   target: number;
   busy: boolean;
-  onSave: (target: number) => void;
+  onSave: (target: number) => Promise<void>;
   onCancel: () => void;
 }) {
   const [value, setValue] = useState(String(target));
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const n = Number(value);
-    if (Number.isInteger(n) && n >= 1 && n <= 50) onSave(n);
+    if (Number.isInteger(n) && n >= 1 && n <= 50) void onSave(n);
   };
   return (
     <form onSubmit={submit} className="flex items-center gap-2">
@@ -716,10 +781,12 @@ function TargetForm({
           max={50}
           step={1}
           required
-          autoFocus
+          ref={focusOnMount}
           value={value}
           disabled={busy}
-          onChange={event => setValue(event.target.value)}
+          onChange={event => {
+            setValue(event.target.value);
+          }}
           className="h-[34px] w-16 border border-ink-30 bg-transparent px-2 font-mono text-[13px] text-ink"
         />
       </label>
@@ -762,7 +829,7 @@ function QueueDetail({
   return (
     <Box as="aside" aria-label={`Catch up with ${person.name}`} className="flex flex-col gap-2.5 px-5 py-[18px]">
       <div className="flex min-w-0 items-center gap-3">
-        <Avatar name={person.name} src={photoURL(person)} size={46} />
+        <Avatar name={person.name} {...photoProps(person)} size={46} />
         <span className="flex min-w-0 flex-col">
           <h2 id={`queue-detail-${person.id}`} tabIndex={-1} className="m-0 truncate text-xl font-light">
             {person.name}
@@ -781,7 +848,9 @@ function QueueDetail({
           rows={4}
           maxLength={5000}
           value={draft}
-          onChange={event => onDraft(event.target.value)}
+          onChange={event => {
+            onDraft(event.target.value);
+          }}
           placeholder={`Hi ${first}, …`}
           className={textarea}
         />
@@ -804,7 +873,9 @@ function QueueDetail({
             type="button"
             aria-pressed={s === stage}
             disabled={busy || s === stage}
-            onClick={() => onMove(s)}
+            onClick={() => {
+              onMove(s);
+            }}
             aria-label={STAGE_LABELS[s]}
             className={cn(
               'h-[34px] min-w-0 cursor-pointer border p-0 font-mono text-[8.5px] font-medium tracking-[0.06em] uppercase max-lg:h-11 disabled:cursor-default',

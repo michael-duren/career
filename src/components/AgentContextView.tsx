@@ -16,13 +16,23 @@ import { localDate } from '../lib/workspace';
 // GET /api/agent-context in Markdown or JSON, a short preview of it, and a copy button
 // that copies all of it.
 
-type Output = { markdown: string; json: string; goals: Goal[] };
+interface Output {
+  markdown: string;
+  json: string;
+  goals: Goal[];
+}
 
 const PANEL_ID = 'agent-context-preview';
 const FAILED = 'Could not load agent context.';
 
 /** Thrown when the session expired and the page is already on its way to /login. */
 class SignedOut extends Error {}
+
+/** The API's error message, when the body has a non-empty one. */
+function errorText(body: unknown): string | undefined {
+  if (typeof body !== 'object' || body === null || !('error' in body)) return undefined;
+  return typeof body.error === 'string' && body.error !== '' ? body.error : undefined;
+}
 
 async function fetchText(url: string, signal: AbortSignal): Promise<string> {
   const response = await fetch(url, { cache: 'no-store', signal });
@@ -34,8 +44,8 @@ async function fetchText(url: string, signal: AbortSignal): Promise<string> {
   if (!response.ok) {
     let message = FAILED;
     try {
-      const body = JSON.parse(text);
-      if (typeof body?.error === 'string' && body.error) message = body.error;
+      const body: unknown = JSON.parse(text);
+      message = errorText(body) ?? message;
     } catch {
       /* not JSON */
     }
@@ -49,14 +59,17 @@ async function loadOutput(signal: AbortSignal): Promise<Output> {
     fetchText(agentEndpoint('markdown'), signal),
     fetchText(agentEndpoint('json'), signal),
   ]);
-  let value: { goals?: unknown };
+  let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch (e) {
     console.warn('Agent context JSON did not parse', e);
     throw new Error(FAILED);
   }
-  const goals = Array.isArray(value?.goals) ? (value.goals as Goal[]) : [];
+  const goals =
+    typeof value === 'object' && value !== null && 'goals' in value && Array.isArray(value.goals)
+      ? (value.goals as Goal[])
+      : [];
   // Shown and copied pretty-printed; the data is the API's.
   return { markdown, json: JSON.stringify(value, null, 2), goals };
 }
@@ -98,37 +111,45 @@ export function AgentContextView() {
   const controller = useRef<AbortController | undefined>(undefined);
   const resetTimer = useRef(0);
 
+  // Fetches without touching state until the response arrives; callers that can follow an
+  // error clear it first (retry, refresh), so the mount effect sets no state synchronously.
   const load = useCallback(() => {
     const request = ++latest.current;
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
-    setError('');
     loadOutput(current.signal)
       .then(value => {
         if (request !== latest.current) return;
         setOutput(value);
         setCopied(false);
       })
-      .catch(e => {
+      .catch((e: unknown) => {
         if (request !== latest.current || current.signal.aborted || e instanceof SignedOut) return;
         setError(e instanceof Error && e.message ? e.message : FAILED);
       });
   }, []);
 
+  const reload = useCallback(() => {
+    setError('');
+    load();
+  }, [load]);
+
   useEffect(() => {
     load();
-    window.addEventListener('workspace-saved', load);
+    window.addEventListener('workspace-saved', reload);
     return () => {
       controller.current?.abort();
-      window.removeEventListener('workspace-saved', load);
+      window.removeEventListener('workspace-saved', reload);
       window.clearTimeout(resetTimer.current);
     };
-  }, [load]);
+  }, [load, reload]);
 
   const text = output ? output[format] : '';
   const textRef = useRef(text);
-  textRef.current = text;
+  useEffect(() => {
+    textRef.current = text;
+  }, [text]);
   const preview = previewText(text);
   const stats = output ? agentStats(output.goals, localDate()) : undefined;
 
@@ -148,7 +169,9 @@ export function AgentContextView() {
       if (copying !== textRef.current) return;
       setCopied(true);
       window.clearTimeout(resetTimer.current);
-      resetTimer.current = window.setTimeout(() => setCopied(false), 2500);
+      resetTimer.current = window.setTimeout(() => {
+        setCopied(false);
+      }, 2500);
     } catch (e) {
       console.warn('Copy failed', e);
       setCopied(false);
@@ -174,7 +197,7 @@ export function AgentContextView() {
         <div className="flex flex-col gap-1.5 md:gap-2">
           <Label className="md:hidden">
             {stats
-              ? `${stats.goals} ${stats.goals === 1 ? 'goal' : 'goals'} · ${stats.steps} ${stats.steps === 1 ? 'step' : 'steps'}`
+              ? `${String(stats.goals)} ${stats.goals === 1 ? 'goal' : 'goals'} · ${String(stats.steps)} ${stats.steps === 1 ? 'step' : 'steps'}`
               : 'Agent context'}
           </Label>
           <Label className="max-md:hidden">Your goals, ready to hand to an AI assistant</Label>
@@ -182,7 +205,13 @@ export function AgentContextView() {
         </div>
         <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-2.5 md:flex md:items-center">
           {tabs}
-          <Button variant="primary" disabled={!output} onClick={copy}>
+          <Button
+            variant="primary"
+            disabled={!output}
+            onClick={() => {
+              void copy();
+            }}
+          >
             {copied ? 'Copied ✓' : 'Copy'}
           </Button>
         </div>
@@ -199,7 +228,7 @@ export function AgentContextView() {
       {error && (
         <div role="alert" className="mt-6 flex flex-wrap items-center gap-3 text-[14px] font-light">
           <span className="text-accent">{error}</span>
-          <Button size="sm" onClick={load}>
+          <Button size="sm" onClick={reload}>
             Retry
           </Button>
         </div>

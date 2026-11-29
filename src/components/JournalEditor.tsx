@@ -1,18 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import MarkdownPreview from './MarkdownPreview';
 import { Button, Label } from './ui';
 import { weekRange } from '../lib/journal';
 import type { JournalWeek, PersonalJournalEntry } from '../lib/workspace';
 
 export type JournalKind = 'week' | 'personal';
-export type JournalItem<T> = { entry: T; revision: string | null };
+export interface JournalItem<T> {
+  entry: T;
+  revision: string | null;
+}
 export type JournalEntry = JournalWeek | PersonalJournalEntry;
 
 /** Same storage key the shared workspace editor used, so drafts saved before this page changed still recover. */
 export function draftKey(kind: JournalKind) {
   let user = 'user';
   try {
-    user = localStorage.getItem('auth_username') || 'user';
+    user = (localStorage.getItem('auth_username') ?? '') || 'user';
   } catch {
     /* Storage is optional. */
   }
@@ -23,9 +26,20 @@ export function readDraft<T extends JournalEntry>(kind: JournalKind): JournalIte
   try {
     const raw = localStorage.getItem(draftKey(kind));
     if (!raw) return null;
-    const draft = JSON.parse(raw);
-    if (draft?.entry && typeof draft.entry.body === 'string' && Array.isArray(draft.entry.tags))
-      return { entry: draft.entry, revision: draft.revision ?? null };
+    const draft: unknown = JSON.parse(raw);
+    if (typeof draft !== 'object' || draft === null || !('entry' in draft)) return null;
+    const { entry } = draft;
+    const revision = 'revision' in draft ? draft.revision : null;
+    if (
+      typeof entry === 'object' &&
+      entry !== null &&
+      'body' in entry &&
+      typeof entry.body === 'string' &&
+      'tags' in entry &&
+      Array.isArray(entry.tags)
+    )
+      // The rest of the entry is what this page wrote; it is trusted as before.
+      return { entry: entry as T, revision: typeof revision === 'string' ? revision : null };
   } catch {
     /* Unreadable drafts are ignored. */
   }
@@ -37,6 +51,12 @@ export function clearDraft(kind: JournalKind) {
   } catch {
     /* Storage is optional. */
   }
+}
+
+/** The API's error message, when the body has a non-empty one. */
+function errorText(body: unknown): string | undefined {
+  if (typeof body !== 'object' || body === null || !('error' in body)) return undefined;
+  return typeof body.error === 'string' && body.error !== '' ? body.error : undefined;
 }
 
 export function signInAgain(): never {
@@ -59,8 +79,9 @@ export async function journalRequest<T>(kind: JournalKind, method: 'POST' | 'DEL
     body: JSON.stringify(input),
   });
   if (response.status === 401) signInAgain();
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new RequestError(result.error || 'Request failed. Please retry.', response.status);
+  const result: unknown = await response.json().catch(() => ({}));
+  if (!response.ok) throw new RequestError(errorText(result) ?? 'Request failed. Please retry.', response.status);
+  // The response is the server's own type, trusted as before.
   return result as T;
 }
 /** One saved entry with its current revision, or null when it no longer exists. */
@@ -71,9 +92,17 @@ export async function fetchEntry<T extends JournalEntry>(
   const response = await fetch(`/api/entries/${kind}?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
   if (response.status === 401) signInAgain();
   if (response.status === 404) return null;
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new RequestError(result.error || 'This entry could not load.', response.status);
-  return result as JournalItem<T>;
+  const result: unknown = await response.json().catch(() => ({}));
+  if (!response.ok) throw new RequestError(errorText(result) ?? 'This entry could not load.', response.status);
+  // Only the { entry, revision } envelope is checked; the entry is the server's own type.
+  if (typeof result !== 'object' || result === null || !('entry' in result) || !('revision' in result)) {
+    throw new RequestError('This entry could not load.', response.status);
+  }
+  const { entry, revision } = result;
+  if (typeof entry !== 'object' || entry === null || (revision !== null && typeof revision !== 'string')) {
+    throw new RequestError('This entry could not load.', response.status);
+  }
+  return { entry: entry as T, revision };
 }
 
 export const entryId = (entry: JournalEntry) => ('slug' in entry ? entry.slug : entry.id);
@@ -92,7 +121,7 @@ export function JournalEditor({
   kind: JournalKind;
   item: JournalItem<JournalEntry>;
   isNew: boolean;
-  recovered?: boolean;
+  recovered?: boolean | undefined;
   onSaved: (saved: JournalItem<JournalEntry>) => void;
   onCancel: () => void;
   onDeleted: (id: string) => void;
@@ -112,28 +141,47 @@ export function JournalEditor({
   useEffect(() => {
     first.current?.focus();
   }, []);
+  // An effect event, so a new callback from the parent does not count as a change.
+  const reportDirty = useEffectEvent((value: boolean) => {
+    onDirtyChange?.(value);
+  });
   useEffect(() => {
-    onDirtyChange?.(dirty);
+    reportDirty(dirty);
   }, [dirty]);
-  useEffect(() => () => onDirtyChange?.(false), []);
+  useEffect(
+    () => () => {
+      reportDirty(false);
+    },
+    [],
+  );
   useEffect(() => {
     if (!dirty) return;
     const onLeave = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
     window.addEventListener('beforeunload', onLeave);
+    return () => {
+      window.removeEventListener('beforeunload', onLeave);
+    };
+  }, [dirty]);
+
+  /**
+   * Keeps the unsaved edit in local storage. Called from every handler that changes the entry, its tags
+   * or (while dirty) its revision; a recovered draft is already stored as it is.
+   */
+  function saveDraft(next: JournalEntry, nextTags: string, nextRevision: string | null) {
     try {
-      localStorage.setItem(draftKey(kind), JSON.stringify({ entry: withTags(entry, tags), revision }));
+      localStorage.setItem(draftKey(kind), JSON.stringify({ entry: withTags(next, nextTags), revision: nextRevision }));
     } catch {
       setStatus('Local draft could not be saved. Keep this tab open until you save.');
     }
-    return () => window.removeEventListener('beforeunload', onLeave);
-  }, [entry, tags, dirty, kind, revision]);
-
+  }
   function change(patch: Partial<PersonalJournalEntry> & Partial<JournalWeek>) {
-    setEntry(current => ({ ...current, ...patch }) as JournalEntry);
+    const next = { ...entry, ...patch };
+    setEntry(next);
     setDirty(true);
     setStatus('Unsaved changes');
+    saveDraft(next, tags, revision);
   }
   async function save() {
     setBusy(true);
@@ -162,7 +210,8 @@ export function JournalEditor({
     setBusy(true);
     try {
       const latest = isNew ? null : await fetchEntry(kind, entryId(entry));
-      setRevision(latest?.revision ?? null);
+      const nextRevision = latest?.revision ?? null;
+      setRevision(nextRevision);
       setConflict(false);
       setError('');
       setStatus(
@@ -170,6 +219,7 @@ export function JournalEditor({
           ? 'Loaded the latest saved revision. Save replaces it with your text.'
           : 'The saved entry is gone. Save creates it again with your text.',
       );
+      if (dirty) saveDraft(entry, tags, nextRevision);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -196,12 +246,12 @@ export function JournalEditor({
     onCancel();
   }
 
-  const heading = 'slug' in entry ? `Week ${entry.week}` : isNew ? 'New entry' : 'Edit entry';
-  const meta = 'slug' in entry ? `${weekRange(entry.dates)}, ${entry.year}` : 'Personal journal';
+  const heading = 'slug' in entry ? `Week ${String(entry.week)}` : isNew ? 'New entry' : 'Edit entry';
+  const meta = 'slug' in entry ? `${weekRange(entry.dates)}, ${String(entry.year)}` : 'Personal journal';
   return (
     <form
       className="flex min-w-0 flex-col gap-5"
-      aria-label={`Edit ${'slug' in entry ? `week ${entry.week}` : 'personal entry'}`}
+      aria-label={`Edit ${'slug' in entry ? `week ${String(entry.week)}` : 'personal entry'}`}
       onSubmit={event => {
         event.preventDefault();
         void save();
@@ -222,7 +272,9 @@ export function JournalEditor({
                 required
                 maxLength={200}
                 value={entry.title}
-                onChange={event => change({ title: event.target.value })}
+                onChange={event => {
+                  change({ title: event.target.value });
+                }}
               />
             </label>
             <div className="grid gap-5 sm:grid-cols-[180px_minmax(0,1fr)]">
@@ -232,7 +284,9 @@ export function JournalEditor({
                   className="ui-field__input"
                   type="date"
                   value={entry.date}
-                  onChange={event => change({ date: event.target.value })}
+                  onChange={event => {
+                    change({ date: event.target.value });
+                  }}
                 />
               </label>
               <label className="ui-field">
@@ -241,7 +295,9 @@ export function JournalEditor({
                   className="ui-field__input"
                   maxLength={1000}
                   value={entry.description}
-                  onChange={event => change({ description: event.target.value })}
+                  onChange={event => {
+                    change({ description: event.target.value });
+                  }}
                 />
               </label>
             </div>
@@ -257,6 +313,7 @@ export function JournalEditor({
               setTags(event.target.value);
               setDirty(true);
               setStatus('Unsaved changes');
+              saveDraft(entry, event.target.value, revision);
             }}
           />
         </label>
@@ -266,10 +323,22 @@ export function JournalEditor({
               Markdown
             </span>
             <div className="flex gap-2">
-              <Button size="sm" aria-pressed={!preview} onClick={() => setPreview(false)}>
+              <Button
+                size="sm"
+                aria-pressed={!preview}
+                onClick={() => {
+                  setPreview(false);
+                }}
+              >
                 Write
               </Button>
-              <Button size="sm" aria-pressed={preview} onClick={() => setPreview(true)}>
+              <Button
+                size="sm"
+                aria-pressed={preview}
+                onClick={() => {
+                  setPreview(true);
+                }}
+              >
                 Preview
               </Button>
             </div>
@@ -286,7 +355,9 @@ export function JournalEditor({
               maxLength={100000}
               value={entry.body}
               placeholder="Write your thoughts. Markdown, lists, links, and code blocks are welcome."
-              onChange={event => change({ body: event.target.value })}
+              onChange={event => {
+                change({ body: event.target.value });
+              }}
             />
           )}
         </div>
@@ -336,5 +407,5 @@ function withTags(entry: JournalEntry, tags: string): JournalEntry {
   };
 }
 function titleOf(entry: JournalEntry) {
-  return 'slug' in entry ? `Week ${entry.week}` : entry.title || 'this entry';
+  return 'slug' in entry ? `Week ${String(entry.week)}` : entry.title || 'this entry';
 }

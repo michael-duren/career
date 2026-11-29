@@ -29,7 +29,51 @@ import {
 // notes and connections live on each company's own page (/companies/<slug>).
 
 type Filter = 'all' | Priority;
-type EntryPage = { entries: { entry: RawCompany; revision: string }[]; nextOffset: number | null };
+interface EntryPage {
+  entries: { entry: RawCompany; revision: string }[];
+  nextOffset: number | null;
+}
+
+const LOAD_FAILED = 'Could not load companies.';
+
+/** The API's error message, when the body has a non-empty one. */
+function errorText(body: unknown): string | undefined {
+  if (typeof body !== 'object' || body === null || !('error' in body)) return undefined;
+  return typeof body.error === 'string' && body.error !== '' ? body.error : undefined;
+}
+
+function isAbort(error: unknown) {
+  return typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError';
+}
+
+/**
+ * A page of { entry, revision } envelopes. Only the envelopes are checked: each entry is the
+ * server's own type, which the grid trusts as it did before.
+ */
+function entryPage(value: unknown): EntryPage {
+  if (typeof value !== 'object' || value === null || !('entries' in value) || !('nextOffset' in value)) {
+    throw new Error(LOAD_FAILED);
+  }
+  const { entries, nextOffset } = value;
+  if (!Array.isArray(entries) || (nextOffset !== null && typeof nextOffset !== 'number')) throw new Error(LOAD_FAILED);
+  return {
+    entries: entries.map((item: unknown) => {
+      if (typeof item !== 'object' || item === null || !('entry' in item) || !('revision' in item)) {
+        throw new Error(LOAD_FAILED);
+      }
+      const { entry, revision } = item;
+      if (typeof entry !== 'object' || entry === null || typeof revision !== 'string') throw new Error(LOAD_FAILED);
+      return { entry: entry as RawCompany, revision };
+    }),
+    nextOffset,
+  };
+}
+
+/** LogoSpot's src prop, only when the company has a logo. */
+const logoProps = (url: string | undefined) => {
+  const src = companyLogoUrl(url);
+  return src === undefined ? {} : { src };
+};
 
 const PRIORITY_LABEL: Record<Priority, string> = { high: 'High', medium: 'Medium', low: 'Low' };
 
@@ -37,10 +81,14 @@ function useMedia(query: string): boolean {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
     const media = window.matchMedia(query);
-    const update = () => setMatches(media.matches);
+    const update = () => {
+      setMatches(media.matches);
+    };
     update();
     media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
+    return () => {
+      media.removeEventListener('change', update);
+    };
   }, [query]);
   return matches;
 }
@@ -71,7 +119,7 @@ export function CompanyGrid() {
       void (async () => {
         const entries: EntryPage['entries'] = [];
         for (let offset: number | null = 0; offset !== null;) {
-          const response = await fetch(`/api/entries/company?limit=100&view=detail&offset=${offset}`, {
+          const response = await fetch(`/api/entries/company?limit=100&view=detail&offset=${String(offset)}`, {
             cache: 'no-store',
             signal: controller.signal,
           });
@@ -79,9 +127,9 @@ export function CompanyGrid() {
             location.assign(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`);
             return;
           }
-          const value = await response.json();
-          if (!response.ok) throw new Error(value.error || 'Could not load companies.');
-          const page = value as EntryPage;
+          const value: unknown = await response.json();
+          if (!response.ok) throw new Error(errorText(value) ?? LOAD_FAILED);
+          const page = entryPage(value);
           entries.push(...page.entries);
           offset = page.nextOffset;
         }
@@ -89,9 +137,8 @@ export function CompanyGrid() {
         setCompanies(entries.map(item => item.entry));
         setRevisions(Object.fromEntries(entries.map(item => [item.entry.slug, item.revision])));
         setLoadError('');
-      })().catch(value => {
-        if (request === latest && value.name !== 'AbortError')
-          setLoadError(value instanceof Error ? value.message : 'Could not load companies.');
+      })().catch((value: unknown) => {
+        if (request === latest && !isAbort(value)) setLoadError(value instanceof Error ? value.message : LOAD_FAILED);
       });
     };
     load();
@@ -123,7 +170,7 @@ export function CompanyGrid() {
     company => (filter === 'all' || company.priority === filter) && matchesCompanySearch(company, query),
   );
   const tabs: SegmentedTab<Filter>[] = [
-    { value: 'all', label: phone ? 'All' : `All ${all.length}` },
+    { value: 'all', label: phone ? 'All' : `All ${String(all.length)}` },
     ...PRIORITIES.map(value => ({ value, label: phone && value === 'medium' ? 'Med' : PRIORITY_LABEL[value] })),
   ];
 
@@ -141,8 +188,8 @@ export function CompanyGrid() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: company.slug, revision }),
       });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'Could not delete. Please retry.');
+      const result: unknown = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(errorText(result) ?? 'Could not delete. Please retry.');
       setCompanies(current => current?.filter(item => item.slug !== company.slug));
       setStatus(`${company.title} deleted.`);
       // Other views (header counts, the editor) refresh on this; the list above is already current.
@@ -188,7 +235,9 @@ export function CompanyGrid() {
             label="Search companies"
             placeholder={tablet ? 'Search' : undefined}
             value={query}
-            onChange={event => setQuery(event.target.value)}
+            onChange={event => {
+              setQuery(event.target.value);
+            }}
             className="order-1 w-full md:order-none md:w-auto md:min-w-[160px] md:flex-1 xl:w-[220px] xl:flex-none"
           />
           <a href="/manage/companies" className={cn(buttonClassName(), 'max-md:hidden')}>
@@ -269,13 +318,17 @@ export function CompanyGrid() {
   );
 }
 
-type ItemProps = { company: Company; busy: boolean; onDelete: () => void };
+interface ItemProps {
+  company: Company;
+  busy: boolean;
+  onDelete: () => void;
+}
 
 function CompanyCard({ company, busy, onDelete }: ItemProps) {
   return (
     <Box as="li" className="flex min-h-[158px] min-w-0 flex-col gap-2 px-3.5 py-3 hover:bg-ink-05">
       <div className="flex min-w-0 items-center gap-3">
-        <LogoSpot name={company.title} src={companyLogoUrl(company.url)} lazy />
+        <LogoSpot name={company.title} {...logoProps(company.url)} lazy />
         <span className="flex min-w-0 flex-1 flex-col">
           <a
             href={companyPath(company.slug)}
@@ -301,7 +354,7 @@ function CompanyCard({ company, busy, onDelete }: ItemProps) {
 function CompanyRow({ company, busy, onDelete }: ItemProps) {
   return (
     <li className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-b border-ink-14 py-3.5">
-      <LogoSpot name={company.title} src={companyLogoUrl(company.url)} size={40} lazy />
+      <LogoSpot name={company.title} {...logoProps(company.url)} size={40} lazy />
       <a href={companyPath(company.slug)} className="flex min-w-0 flex-col gap-1 text-ink no-underline">
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate text-[17px] font-light">{company.title}</span>
@@ -350,7 +403,7 @@ export function PriorityDot({ priority, label = false }: { priority: Priority; l
 
 function Steps({ company, compact = false }: { company: Company; compact?: boolean }) {
   if (company.steps.length === 0) return null;
-  const label = `${company.completed} of ${company.steps.length} steps done`;
+  const label = `${String(company.completed)} of ${String(company.steps.length)} steps done`;
   return (
     <span className="flex flex-none items-center gap-2.5">
       <TickScale

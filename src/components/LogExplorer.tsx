@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Button, Label, SearchIcon } from './ui';
 import { shortDate, trackLabel, type LogDoc, type WeekSummary } from '../lib/logs';
 
@@ -74,7 +74,7 @@ function docMatchesQuery(doc: LogDoc, query: string): boolean {
     ' ' +
     doc.tags.join(' ') +
     ' w' +
-    doc.week +
+    String(doc.week) +
     ' ' +
     doc.section +
     ' ' +
@@ -88,7 +88,7 @@ function docFieldValues(doc: LogDoc, field: FieldKey): string[] {
     case 'year':
       return [String(doc.year)];
     case 'week':
-      return [`W${doc.week}`];
+      return [`W${String(doc.week)}`];
     case 'day':
       return doc.day ? [doc.day] : [];
     case 'tag':
@@ -130,15 +130,16 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
   // Map "W10" → "Jun 22" so week facets/filters read as dates.
   const weekDate = useMemo(() => {
     const m = new Map<string, string>();
-    for (const w of weeks) m.set(`W${w.week}`, shortDate(w.dates));
+    for (const w of weeks) m.set(`W${String(w.week)}`, shortDate(w.dates));
     return m;
   }, [weeks]);
 
   const filterGroups = useMemo(() => {
     const m = new Map<FieldKey, Set<string>>();
     for (const f of filters) {
-      if (!m.has(f.field)) m.set(f.field, new Set());
-      m.get(f.field)!.add(f.value);
+      const values = m.get(f.field) ?? new Set<string>();
+      values.add(f.value);
+      m.set(f.field, values);
     }
     return m;
   }, [filters]);
@@ -170,10 +171,12 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
     return out;
   }, [docs, query, filterGroups, sortNewest]);
 
-  // Reset to the first page whenever the result set changes.
-  useEffect(() => {
+  // Reset to the first page whenever the result set changes (while rendering, so the old page is never drawn).
+  const [pageFor, setPageFor] = useState({ query, filterGroups, sortNewest });
+  if (pageFor.query !== query || pageFor.filterGroups !== filterGroups || pageFor.sortNewest !== sortNewest) {
+    setPageFor({ query, filterGroups, sortNewest });
     setPage(1);
-  }, [query, filterGroups, sortNewest]);
+  }
 
   const totalPages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -193,7 +196,7 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
         if (!docMatchesQuery(d, query)) continue;
         if (!docMatchesFilters(d, filterGroups, field)) continue;
         for (const v of docFieldValues(d, field)) {
-          counts.set(v, (counts.get(v) || 0) + 1);
+          counts.set(v, (counts.get(v) ?? 0) + 1);
         }
       }
       data[field] = Array.from(counts.entries())
@@ -205,12 +208,14 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
     return data;
   }, [docs, query, filterGroups]);
 
-  const toggleExpand = (id: string) =>
+  const toggleExpand = (id: string) => {
     setExpanded(prev => {
       const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
+  };
 
   const facets = FACETS.map(({ field, label }) => {
     const values = facetData[field];
@@ -221,7 +226,9 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
         label={label}
         values={values}
         isActive={v => isFilterActive(field, v)}
-        onToggle={v => toggleFilter(field, v)}
+        onToggle={v => {
+          toggleFilter(field, v);
+        }}
         renderValue={v => valueLabel(field, v)}
       />
     );
@@ -244,7 +251,9 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
             type="search"
             placeholder="Search logs (every word must match)"
             value={query}
-            onChange={e => onQuery(e.target.value)}
+            onChange={e => {
+              onQuery(e.target.value);
+            }}
             className="min-w-0 flex-1 border-0 bg-transparent text-[18px] font-light text-ink outline-none placeholder:text-ink-60 focus-visible:!outline-none"
           />
         </label>
@@ -252,7 +261,9 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
         {!desktop && (
           <details className="mt-2 border-b border-ink-14 [&[open]>summary>span:last-child]:rotate-90">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between [&::-webkit-details-marker]:hidden">
-              <span className="ui-section-header__title">Filters{filters.length ? ` · ${filters.length}` : ''}</span>
+              <span className="ui-section-header__title">
+                Filters{filters.length ? ` · ${String(filters.length)}` : ''}
+              </span>
               <span aria-hidden="true" className="opacity-50 transition-transform">
                 ›
               </span>
@@ -266,7 +277,12 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
             {results.length} match{results.length === 1 ? '' : 'es'}
             {filters.length > 0 || query ? ' (filtered)' : ''}
           </Label>
-          <Button size="sm" onClick={() => setSortNewest(s => !s)}>
+          <Button
+            size="sm"
+            onClick={() => {
+              setSortNewest(s => !s);
+            }}
+          >
             {sortNewest ? '↓ Newest first' : '↑ Oldest first'}
           </Button>
         </div>
@@ -278,7 +294,9 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
               <Button
                 key={`${f.field}:${f.value}`}
                 size="sm"
-                onClick={() => toggleFilter(f.field, f.value)}
+                onClick={() => {
+                  toggleFilter(f.field, f.value);
+                }}
                 aria-label={`Remove filter ${FACET_LABEL[f.field]}: ${valueLabel(f.field, f.value)}`}
                 className="normal-case tracking-normal"
               >
@@ -288,7 +306,9 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
             ))}
             <button
               type="button"
-              onClick={() => setFilters([])}
+              onClick={() => {
+                setFilters([]);
+              }}
               className="ui-label cursor-pointer border-0 bg-transparent px-1 py-2 underline hover:text-ink"
             >
               Clear all
@@ -310,7 +330,9 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
                   doc={doc}
                   query={query}
                   open={expanded.has(doc.id)}
-                  onToggle={() => toggleExpand(doc.id)}
+                  onToggle={() => {
+                    toggleExpand(doc.id);
+                  }}
                   onFilter={toggleFilter}
                 />
               ))}
@@ -323,13 +345,25 @@ export function LogExplorer({ docs, weeks, query, onQuery, desktop }: Props) {
               </Label>
               {totalPages > 1 && (
                 <div className="flex items-center gap-2">
-                  <Button size="sm" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>
+                  <Button
+                    size="sm"
+                    disabled={safePage <= 1}
+                    onClick={() => {
+                      setPage(safePage - 1);
+                    }}
+                  >
                     ‹ Prev
                   </Button>
                   <span className="px-2 font-mono text-xs">
                     {safePage} / {totalPages}
                   </span>
-                  <Button size="sm" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}>
+                  <Button
+                    size="sm"
+                    disabled={safePage >= totalPages}
+                    onClick={() => {
+                      setPage(safePage + 1);
+                    }}
+                  >
                     Next ›
                   </Button>
                 </div>
@@ -364,7 +398,9 @@ function Facet({
     <div className="flex flex-col">
       <button
         type="button"
-        onClick={() => setOpen(o => !o)}
+        onClick={() => {
+          setOpen(o => !o);
+        }}
         aria-expanded={open}
         className="ui-label flex min-h-8 cursor-pointer items-center justify-between border-0 bg-transparent p-0 text-left hover:text-ink"
       >
@@ -381,7 +417,9 @@ function Facet({
               <button
                 type="button"
                 key={value}
-                onClick={() => onToggle(value)}
+                onClick={() => {
+                  onToggle(value);
+                }}
                 aria-pressed={active}
                 className={`flex min-h-9 w-full cursor-pointer items-center gap-2 border-0 bg-transparent py-1 pl-2 text-left text-sm font-light text-ink hover:bg-ink-05 ${active ? 'bg-ink-05 shadow-[inset_2px_0_0_var(--ink)]' : ''}`}
               >
@@ -393,10 +431,12 @@ function Facet({
           {values.length > 8 && (
             <button
               type="button"
-              onClick={() => setShowAll(s => !s)}
+              onClick={() => {
+                setShowAll(s => !s);
+              }}
               className="ui-label cursor-pointer border-0 bg-transparent py-2 pl-2 text-left hover:text-ink"
             >
-              {showAll ? 'Show less' : `+ ${values.length - 8} more`}
+              {showAll ? 'Show less' : `+ ${String(values.length - 8)} more`}
             </button>
           )}
         </div>
@@ -460,21 +500,40 @@ function DocRow({
           <dl className="m-0 border-t border-ink-14 font-mono text-xs">
             <FieldRow
               name="week"
-              value={`W${doc.week} · ${shortDate(doc.weekDates)}`}
-              onClick={() => onFilter('week', `W${doc.week}`)}
+              value={`W${String(doc.week)} · ${shortDate(doc.weekDates)}`}
+              onClick={() => {
+                onFilter('week', `W${String(doc.week)}`);
+              }}
             />
             <FieldRow name="dates" value={doc.weekDates} />
-            {doc.day && <FieldRow name="day" value={doc.day} onClick={() => onFilter('day', doc.day)} />}
+            {doc.day && (
+              <FieldRow
+                name="day"
+                value={doc.day}
+                onClick={() => {
+                  onFilter('day', doc.day);
+                }}
+              />
+            )}
             <FieldRow
               name="section"
               value={SECTION_LABEL[doc.section] ?? doc.section}
-              onClick={() => onFilter('type', doc.section)}
+              onClick={() => {
+                onFilter('type', doc.section);
+              }}
             />
             {doc.tags.length > 0 && <FieldRow name="tags" value={doc.tags.join(', ')} />}
             {Object.entries(doc.hours)
               .filter(([, v]) => (v || 0) > 0)
               .map(([k, v]) => (
-                <FieldRow key={k} name={`hours.${k}`} value={`${v}h`} onClick={() => onFilter('track', k)} />
+                <FieldRow
+                  key={k}
+                  name={`hours.${k}`}
+                  value={`${String(v)}h`}
+                  onClick={() => {
+                    onFilter('track', k);
+                  }}
+                />
               ))}
           </dl>
           <a

@@ -52,10 +52,14 @@ function useMedia(query: string): boolean {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
     const media = window.matchMedia(query);
-    const update = () => setMatches(media.matches);
+    const update = () => {
+      setMatches(media.matches);
+    };
     update();
     media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
+    return () => {
+      media.removeEventListener('change', update);
+    };
   }, [query]);
   return matches;
 }
@@ -86,7 +90,7 @@ function manageHref(book: Book) {
 }
 
 function progressText(book: Book): string {
-  return `${book.completed} of ${book.total} ${unitLabel(book.unit, book.total)}`;
+  return `${String(book.completed)} of ${String(book.total)} ${unitLabel(book.unit, book.total)}`;
 }
 
 // The ?id= deep link, kept in sync with the open details dialog.
@@ -124,10 +128,9 @@ export function BookShelf({ data }: { data: ShelfData }) {
   );
   const open = openSlug ? (all.find(book => book.slug === openSlug) ?? null) : null;
 
-  // A shelf that no longer exists (its last item was deleted elsewhere) stops filtering.
-  useEffect(() => {
-    if (shelf && !shelfList.some(s => s.category === shelf)) setShelf(null);
-  }, [shelf, shelfList]);
+  // A shelf that no longer exists (its last item was deleted elsewhere) stops filtering. Reset while
+  // rendering, so the empty filtered list is never drawn.
+  if (shelf && !shelfList.some(s => s.category === shelf)) setShelf(null);
 
   function openBook(book: Book) {
     setOpenSlug(book.slug);
@@ -138,7 +141,7 @@ export function BookShelf({ data }: { data: ShelfData }) {
     setIdParam(null);
   }
 
-  const filtered = Boolean(shelf || type || query.trim());
+  const filtered = !!shelf || !!type || query.trim() !== '';
   const empty =
     all.length === 0 ? (
       <p className="mt-6 text-ink-60">
@@ -190,7 +193,7 @@ export function BookShelf({ data }: { data: ShelfData }) {
   );
 }
 
-type ViewProps = {
+interface ViewProps {
   all: Book[];
   rows: Book[];
   current: Book | null;
@@ -204,7 +207,7 @@ type ViewProps = {
   setQuery: (value: string) => void;
   openBook: (book: Book) => void;
   empty: ReactNode;
-};
+}
 
 function DesktopShelf({
   all,
@@ -234,7 +237,9 @@ function DesktopShelf({
           <SearchField
             label="Search title or author"
             value={query}
-            onChange={event => setQuery(event.target.value)}
+            onChange={event => {
+              setQuery(event.target.value);
+            }}
             className="min-w-[180px] flex-1 lg:w-[240px] lg:flex-none"
           />
           <a href="/manage/books" className={buttonClassName()}>
@@ -249,14 +254,23 @@ function DesktopShelf({
       <div className="mt-[30px] grid grid-cols-[170px_minmax(0,1fr)] gap-x-10 gap-y-8 xl:grid-cols-[190px_minmax(0,1fr)_290px] xl:gap-x-11">
         <nav aria-label="Shelves and types" className="row-span-2 flex flex-col xl:row-span-1">
           <h2 className="ui-section-header__title mb-2.5">Shelves</h2>
-          <ShelfButton label="All" count={all.length} active={!shelf} onClick={() => setShelf(null)} />
+          <ShelfButton
+            label="All"
+            count={all.length}
+            active={!shelf}
+            onClick={() => {
+              setShelf(null);
+            }}
+          />
           {shelfList.map(s => (
             <ShelfButton
               key={s.category}
               label={s.category}
               count={s.count}
               active={shelf === s.category}
-              onClick={() => setShelf(shelf === s.category ? null : s.category)}
+              onClick={() => {
+                setShelf(shelf === s.category ? null : s.category);
+              }}
             />
           ))}
           <h2 className="ui-section-header__title mb-2.5 mt-6">Type</h2>
@@ -265,7 +279,9 @@ function DesktopShelf({
               key={t}
               type="button"
               aria-pressed={type === t}
-              onClick={() => setType(type === t ? null : t)}
+              onClick={() => {
+                setType(type === t ? null : t);
+              }}
               className={cn(
                 'flex min-h-8 items-center gap-2.5 border-0 bg-transparent p-0 text-left text-sm text-ink hover:text-ink-hover',
                 type === t ? 'font-normal underline underline-offset-4' : 'font-light',
@@ -310,7 +326,9 @@ function DesktopShelf({
                 <li key={book.slug}>
                   <button
                     type="button"
-                    onClick={() => openBook(book)}
+                    onClick={() => {
+                      openBook(book);
+                    }}
                     className={cn(
                       'grid min-h-10 w-full grid-cols-[26px_minmax(0,1fr)_70px_110px] items-center gap-3.5 border-0 border-b border-solid border-ink-14 bg-transparent px-0 py-1.5 text-left text-ink hover:bg-ink-05 xl:grid-cols-[26px_minmax(0,1fr)_150px_70px_110px]',
                       book.slug === current?.slug && 'bg-ink-05',
@@ -385,7 +403,9 @@ function PhoneShelf({
       <SearchField
         label="Search title or author"
         value={query}
-        onChange={event => setQuery(event.target.value)}
+        onChange={event => {
+          setQuery(event.target.value);
+        }}
         className="mt-4"
       />
 
@@ -399,13 +419,21 @@ function PhoneShelf({
         aria-label="Shelves and types"
         className="-mx-[22px] mt-[22px] flex gap-2 overflow-x-auto px-[22px] pb-1"
       >
-        <Chip label="All" active={!shelf} onClick={() => setShelf(null)} />
+        <Chip
+          label="All"
+          active={!shelf}
+          onClick={() => {
+            setShelf(null);
+          }}
+        />
         {shelfList.map(s => (
           <Chip
             key={s.category}
             label={s.category}
             active={shelf === s.category}
-            onClick={() => setShelf(shelf === s.category ? null : s.category)}
+            onClick={() => {
+              setShelf(shelf === s.category ? null : s.category);
+            }}
           />
         ))}
         <span aria-hidden="true" className="mx-1 w-px flex-none self-stretch bg-ink-30" />
@@ -415,7 +443,9 @@ function PhoneShelf({
             label={TYPE_LABEL[t]}
             icon={<ItemTypeIcon type={t} size={14} />}
             active={type === t}
-            onClick={() => setType(type === t ? null : t)}
+            onClick={() => {
+              setType(type === t ? null : t);
+            }}
           />
         ))}
       </div>
@@ -426,7 +456,9 @@ function PhoneShelf({
             <li key={book.slug}>
               <button
                 type="button"
-                onClick={() => openBook(book)}
+                onClick={() => {
+                  openBook(book);
+                }}
                 className="grid min-h-[58px] w-full grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-3 border-0 border-b border-solid border-ink-14 bg-transparent px-0 py-2 text-left text-ink"
               >
                 <span className="flex">
@@ -540,7 +572,7 @@ function Cells({ book, compact = false }: { book: Book; compact?: boolean }) {
       role="img"
       aria-label={progressText(book)}
       className={cn('grid', compact ? 'gap-[3px]' : 'gap-1')}
-      style={{ gridTemplateColumns: `repeat(${marks.count}, minmax(0, 1fr))` }}
+      style={{ gridTemplateColumns: `repeat(${String(marks.count)}, minmax(0, 1fr))` }}
     >
       {Array.from({ length: marks.count }, (_, i) => (
         <span
@@ -593,7 +625,9 @@ function InProgressCard({
       <Box className="p-0">
         <button
           type="button"
-          onClick={() => onOpen(book)}
+          onClick={() => {
+            onOpen(book);
+          }}
           className="grid w-full grid-cols-[44px_minmax(0,1fr)] gap-3.5 border-0 bg-transparent px-4 py-3.5 text-left text-ink"
         >
           <LineBook width={44} height={58} />
@@ -617,7 +651,9 @@ function InProgressCard({
         <LineBook width={64} height={84} />
         <button
           type="button"
-          onClick={() => onOpen(book)}
+          onClick={() => {
+            onOpen(book);
+          }}
           className="border-0 bg-transparent p-0 text-left text-[22px] font-light leading-[1.15] text-ink hover:underline"
         >
           {book.title}
@@ -645,7 +681,13 @@ function InProgressCard({
               Open ↗<span className="sr-only"> (opens in a new tab)</span>
             </a>
           ) : (
-            <button type="button" onClick={() => onOpen(book)} className={cn(buttonClassName(), 'flex-1 px-2')}>
+            <button
+              type="button"
+              onClick={() => {
+                onOpen(book);
+              }}
+              className={cn(buttonClassName(), 'flex-1 px-2')}
+            >
               Details
             </button>
           )}
@@ -732,7 +774,7 @@ function BookDetails({ book, onClose }: { book: Book; onClose: () => void }) {
           <Meta label="Finished" value={book.finished ? formatSafe(book.finished) : '—'} />
           <Meta label="Priority" value={PRIORITY_LABEL[book.priority]} />
           {book.rating ? (
-            <Meta label="Rating" value={`${book.rating} / 5`} />
+            <Meta label="Rating" value={`${String(book.rating)} / 5`} />
           ) : (
             <Meta label="Updated" value={updated || '—'} />
           )}
@@ -778,7 +820,7 @@ function BookDetails({ book, onClose }: { book: Book; onClose: () => void }) {
             <h3 className="ui-section-header__title mb-2">Log</h3>
             <ul className="m-0 flex list-none flex-col gap-3 p-0">
               {book.log.map((note, i) => (
-                <li key={`${note.date}-${i}`} className="flex flex-col gap-1 border-b border-ink-14 pb-3">
+                <li key={`${note.date}-${String(i)}`} className="flex flex-col gap-1 border-b border-ink-14 pb-3">
                   <Label>{formatSafe(note.date)}</Label>
                   <p className="m-0 text-sm font-light">{note.text}</p>
                 </li>

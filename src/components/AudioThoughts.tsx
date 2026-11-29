@@ -7,9 +7,23 @@ import { Button, DeleteIcon, IconButton, Label, SearchField, SectionHeader } fro
 /** Rows shown before "+ N OLDER" (all matches show while searching). */
 export const RECENT_RECORDINGS = 8;
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const plural = (count: number, word: string) => `${String(count)} ${word}${count === 1 ? '' : 's'}`;
 const clipAudio = (noteId: string, clipId: string) =>
   `/api/running/clips/${encodeURIComponent(noteId)}/${clipId}/audio`;
+
+/** The takes in a running status response; a response without a clips list has none. */
+function statusClips(body: unknown): { clipId: string }[] {
+  if (typeof body !== 'object' || body === null) throw new Error('status');
+  if (!('clips' in body) || body.clips === null || body.clips === undefined) return [];
+  const { clips } = body;
+  if (!Array.isArray(clips)) throw new Error('status');
+  return clips.map((clip: unknown) => {
+    if (typeof clip !== 'object' || clip === null || !('clipId' in clip) || typeof clip.clipId !== 'string') {
+      throw new Error('status');
+    }
+    return { clipId: clip.clipId };
+  });
+}
 
 /** The row playing now, so starting another row stops it. */
 let nowPlaying: (() => void) | null = null;
@@ -40,6 +54,8 @@ function PlayButton({ noteId, name }: { noteId: string; name: string }) {
     let clips: { clipId: string }[] = [],
       index = 0,
       stopped = false;
+    // Read through a function: stop() runs from callbacks while the fetch below is awaited.
+    const isStopped = () => stopped;
     const stop = (next: PlayState = 'idle') => {
       if (stopped) return;
       stopped = true;
@@ -51,24 +67,30 @@ function PlayButton({ noteId, name }: { noteId: string; name: string }) {
     };
     const playNext = () => {
       if (stopped) return;
-      if (index >= clips.length) {
+      const clip = clips.at(index);
+      index++;
+      if (!clip) {
         stop();
         return;
       }
-      audio.src = clipAudio(noteId, clips[index++].clipId);
-      audio.play().catch(() => stop('error'));
+      audio.src = clipAudio(noteId, clip.clipId);
+      audio.play().catch(() => {
+        stop('error');
+      });
     };
     audio.onended = playNext;
-    audio.onerror = () => stop('error');
+    audio.onerror = () => {
+      stop('error');
+    };
     nowPlaying = stop;
     stopRef.current = stop;
     setState('loading');
     try {
       const response = await fetch(`/api/running/${encodeURIComponent(noteId)}/status`, { cache: 'no-store' });
-      if (stopped) return;
+      if (isStopped()) return;
       if (!response.ok) throw new Error('status');
-      clips = (await response.json()).clips ?? [];
-      if (stopped) return;
+      clips = statusClips(await response.json());
+      if (isStopped()) return;
       // Thoughts typed in the editor (or not uploaded yet) have no takes.
       if (!clips.length) {
         stop('none');
@@ -188,7 +210,7 @@ function RecordingRow({
   );
 }
 
-type Props = {
+interface Props {
   /** null while the list is loading. */
   thoughts: RunningNote[] | null;
   /** Thoughts matching the search, newest first. */
@@ -208,7 +230,7 @@ type Props = {
   emptyRef: Ref<HTMLDivElement>;
   /** The recorder. It stays mounted while a thought is open so a take in progress keeps recording. */
   recorder: ReactNode;
-};
+}
 
 /**
  * The Audio thoughts page (docs/redesign/pages/audio-thoughts.md): header with transcript search,
@@ -244,7 +266,9 @@ export function AudioThoughts({
     <SearchField
       label="Search transcripts"
       value={query}
-      onChange={event => onQuery(event.target.value)}
+      onChange={event => {
+        onQuery(event.target.value);
+      }}
       className={className}
     />
   );
@@ -299,15 +323,21 @@ export function AudioThoughts({
                 key={thought.id}
                 thought={thought}
                 busy={busy}
-                onOpen={() => onOpen(thought)}
-                onDelete={() => onDelete(thought)}
+                onOpen={() => {
+                  onOpen(thought);
+                }}
+                onDelete={() => {
+                  onDelete(thought);
+                }}
               />
             ))}
           </ul>
           {older > 0 && (
             <button
               type="button"
-              onClick={() => setExpanded(true)}
+              onClick={() => {
+                setExpanded(true);
+              }}
               className="mt-3.5 min-h-11 self-start border-0 bg-transparent p-0 font-mono text-[11px] tracking-[0.14em] text-ink-60 hover:text-ink"
             >
               + {older} OLDER

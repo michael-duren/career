@@ -18,7 +18,9 @@ const weekdays = [
   { value: 7, label: 'Sunday', short: 'Sun' },
 ];
 const weekdayLabel = (selected: number[]) =>
-  selected.length === 7 ? 'Every day' : selected.map(value => weekdays[value - 1].short).join(', ') || 'No days';
+  selected.length === 7
+    ? 'Every day'
+    : selected.map(value => weekdays[value - 1]?.short ?? String(value)).join(', ') || 'No days';
 function Calendar({
   label,
   value,
@@ -46,7 +48,9 @@ function Calendar({
           type="button"
           aria-label={`Previous month for ${label}`}
           disabled={month <= '1900-01-01'}
-          onClick={() => setMonth(monthOffset(month, -1))}
+          onClick={() => {
+            setMonth(monthOffset(month, -1));
+          }}
         >
           ←
         </button>
@@ -54,7 +58,9 @@ function Calendar({
           <span className="sr-only">Month for {label}</span>
           <select
             value={Number(month.slice(5, 7)) - 1}
-            onChange={e => setMonth(`${month.slice(0, 4)}-${String(Number(e.target.value) + 1).padStart(2, '0')}-01`)}
+            onChange={e => {
+              setMonth(`${month.slice(0, 4)}-${String(Number(e.target.value) + 1).padStart(2, '0')}-01`);
+            }}
           >
             {Array.from({ length: 12 }, (_, i) => (
               <option key={i} value={i}>
@@ -65,7 +71,12 @@ function Calendar({
         </label>
         <label>
           <span className="sr-only">Year for {label}</span>
-          <select value={month.slice(0, 4)} onChange={e => setMonth(`${e.target.value}${month.slice(4)}`)}>
+          <select
+            value={month.slice(0, 4)}
+            onChange={e => {
+              setMonth(`${e.target.value}${month.slice(4)}`);
+            }}
+          >
             {Array.from({ length: 301 }, (_, i) => (
               <option key={i} value={1900 + i}>
                 {1900 + i}
@@ -77,7 +88,9 @@ function Calendar({
           type="button"
           aria-label={`Next month for ${label}`}
           disabled={month >= '2200-12-01'}
-          onClick={() => setMonth(monthOffset(month, 1))}
+          onClick={() => {
+            setMonth(monthOffset(month, 1));
+          }}
         >
           →
         </button>
@@ -87,7 +100,7 @@ function Calendar({
           <span key={day}>{day}</span>
         ))}
         {Array.from({ length: offset }, (_, i) => (
-          <span key={`blank-${i}`} />
+          <span key={`blank-${String(i)}`} />
         ))}
         {Array.from({ length }, (_, i) => {
           const date = dayString(first + i);
@@ -98,7 +111,9 @@ function Calendar({
               aria-label={`${label}: ${labelDate(date)}`}
               aria-pressed={date === value}
               className={date >= startDate && date <= endDate ? 'in-range' : ''}
-              onClick={() => onChange(date)}
+              onClick={() => {
+                onChange(date);
+              }}
             >
               {i + 1}
             </button>
@@ -126,8 +141,8 @@ export function GoalSchedule({
   const nearby = goals
     .filter(g => g.id !== draft.id && dayNumber(g.startDate) < viewEnd && dayNumber(g.endDate) >= viewStart)
     .sort((a, b) => a.startDate.localeCompare(b.startDate));
-  const position = (day: number) => `${((day - viewStart) / (viewEnd - viewStart)) * 100}%`;
-  const width = (from: number, to: number) => `${((to - from) / (viewEnd - viewStart)) * 100}%`;
+  const position = (day: number) => `${String(((day - viewStart) / (viewEnd - viewStart)) * 100)}%`;
+  const width = (from: number, to: number) => `${String(((to - from) / (viewEnd - viewStart)) * 100)}%`;
   return (
     <section className="goal-schedule">
       <div className="goal-calendars">
@@ -137,7 +152,9 @@ export function GoalSchedule({
           value={draft.startDate}
           startDate={draft.startDate}
           endDate={draft.endDate}
-          onChange={date => onChange(shiftGoal(draft, dayNumber(date) - start, 'move'))}
+          onChange={date => {
+            onChange(shiftGoal(draft, dayNumber(date) - start, 'move'));
+          }}
         />
         <Calendar
           key={`end-${draft.endDate.slice(0, 7)}`}
@@ -145,9 +162,9 @@ export function GoalSchedule({
           value={draft.endDate}
           startDate={draft.startDate}
           endDate={draft.endDate}
-          onChange={date =>
-            onChange({ ...draft, endDate: date, startDate: date < draft.startDate ? date : draft.startDate })
-          }
+          onChange={date => {
+            onChange({ ...draft, endDate: date, startDate: date < draft.startDate ? date : draft.startDate });
+          }}
         />
       </div>
       <div className="timeline-ranges">
@@ -155,15 +172,15 @@ export function GoalSchedule({
           <button
             key={months}
             type="button"
-            onClick={() =>
+            onClick={() => {
               onChange({
                 ...draft,
                 endDate:
                   monthOffset(draft.startDate, months) > '2200-12-31'
                     ? '2200-12-31'
                     : monthOffset(draft.startDate, months),
-              })
-            }
+              });
+            }}
           >
             {months} {months === 1 ? 'month' : 'months'}
           </button>
@@ -181,9 +198,12 @@ export function GoalSchedule({
             step="any"
             value={draft.dailyHours ?? ''}
             placeholder="Set an estimate"
-            onChange={e =>
-              onChange({ ...draft, dailyHours: e.target.value === '' ? undefined : Number(e.target.value) })
-            }
+            onChange={e => {
+              const next = { ...draft };
+              if (e.target.value === '') delete next.dailyHours;
+              else next.dailyHours = Number(e.target.value);
+              onChange(next);
+            }}
           />
         </label>
       </div>
@@ -243,7 +263,7 @@ export function GoalSchedule({
               <div className="schedule-row-label">
                 <strong>{goal.id === draft.id ? 'This goal' : goal.title}</strong>
                 <span>
-                  {goal.dailyHours === undefined ? 'Hours not set' : `${goal.dailyHours} h/selected day`} ·{' '}
+                  {goal.dailyHours === undefined ? 'Hours not set' : `${String(goal.dailyHours)} h/selected day`} ·{' '}
                   {labelDate(goal.startDate)} – {labelDate(goal.endDate)}
                 </span>
               </div>
@@ -262,7 +282,9 @@ export function GoalSchedule({
                   disabled={
                     goal.endDate >= '2200-12-31' || dayNumber(goal.endDate) + 1 + end - start > dayNumber('2200-12-31')
                   }
-                  onClick={() => onChange(shiftGoal(draft, dayNumber(goal.endDate) + 1 - start, 'move'))}
+                  onClick={() => {
+                    onChange(shiftGoal(draft, dayNumber(goal.endDate) + 1 - start, 'move'));
+                  }}
                 >
                   Start after this goal
                 </button>
@@ -284,7 +306,7 @@ export function GoalSchedule({
             </thead>
             <tbody>
               {segments.map(segment => (
-                <tr key={`${segment.start}-${segment.weekdays.join('-')}`}>
+                <tr key={`${String(segment.start)}-${segment.weekdays.join('-')}`}>
                   <td>
                     {labelDate(dayString(segment.start))} – {labelDate(dayString(segment.end - 1))} ·{' '}
                     {weekdayLabel(segment.weekdays)}

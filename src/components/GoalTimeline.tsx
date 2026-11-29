@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+  type PointerEvent,
+} from 'react';
 import {
   DEFAULT_GOAL_COLOR,
   dayNumber,
@@ -40,7 +48,7 @@ const longDate = (date: string) => `${formatDate(date)}, ${date.slice(0, 4)}`;
 // "Nov 24, 2026 · 5:20 PM" for an instant, in the browser's zone.
 function stamp(instant: string) {
   try {
-    return `${formatDate(instant)}, ${new Date(instant).getFullYear()} · ${formatTime(instant)}`;
+    return `${formatDate(instant)}, ${String(new Date(instant).getFullYear())} · ${formatTime(instant)}`;
   } catch {
     return instant;
   }
@@ -52,7 +60,9 @@ const lineState = (goal: Goal, today: string) =>
       ? 'plan'
       : 'default';
 const stepsText = (goal: Goal, today: string) =>
-  goal.steps.length ? `${goal.steps.filter(s => s.done).length} / ${goal.steps.length} steps` : goalState(goal, today);
+  goal.steps.length
+    ? `${String(goal.steps.filter(s => s.done).length)} / ${String(goal.steps.length)} steps`
+    : goalState(goal, today);
 
 function Steps({ goal, className }: { goal: Goal; className?: string }) {
   return (
@@ -75,12 +85,51 @@ function Steps({ goal, className }: { goal: Goal; className?: string }) {
   );
 }
 
+/** First letters of the month names, for the phone axis. */
+const MONTH_LETTERS = 'JFMAMJJASOND';
+
+/** The API's error message, when the body has a non-empty one. */
+function errorText(body: unknown): string | undefined {
+  if (typeof body !== 'object' || body === null || !('error' in body)) return undefined;
+  return typeof body.error === 'string' && body.error !== '' ? body.error : undefined;
+}
+
+const MALFORMED = 'Unexpected response. Please retry.';
+
+/** GET /api/goals: the goals and their revisions. The goals themselves are the server's type. */
+function goalList(value: unknown): { goals: Goal[]; revisions: Record<string, string> } {
+  if (typeof value !== 'object' || value === null || !('goals' in value) || !('revisions' in value)) {
+    throw new Error(MALFORMED);
+  }
+  const { goals, revisions } = value;
+  if (!Array.isArray(goals) || typeof revisions !== 'object' || revisions === null) throw new Error(MALFORMED);
+  return { goals: goals as Goal[], revisions: revisions as Record<string, string> };
+}
+
+/** POST /api/goals: the saved goal and its new revision. */
+function savedGoal(value: unknown): { goal: Goal; revision: string } {
+  if (typeof value !== 'object' || value === null || !('goal' in value) || !('revision' in value)) {
+    throw new Error(MALFORMED);
+  }
+  const { goal, revision } = value;
+  if (typeof goal !== 'object' || goal === null || typeof revision !== 'string') throw new Error(MALFORMED);
+  return { goal: goal as Goal, revision };
+}
+
+/** Logged hours per goal id; a body without them means none. */
+function loggedHours(value: unknown): Record<string, GoalHours> {
+  if (typeof value !== 'object' || value === null || !('goals' in value)) return {};
+  const { goals } = value;
+  return typeof goals === 'object' && goals !== null ? (goals as Record<string, GoalHours>) : {};
+}
+
 export function GoalTimeline() {
   const [goals, setGoals] = useState<Goal[]>([]);
   const [revisions, setRevisions] = useState<Record<string, string>>({});
   const [logged, setLogged] = useState<Record<string, GoalHours>>({});
   const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState(false);
+  // Starts busy: the mount effect loads the goals right away.
+  const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('Loading goals…');
   // null = fit the axis to the goals' date range.
@@ -115,54 +164,67 @@ export function GoalTimeline() {
   const today = dayNumber(todayDate);
   const pace = (goal: Goal) => goalPace(goal, logged[goal.id], todayDate, mondayOf(todayDate));
   const frac = (day: number) => (day - start) / days;
-  const pct = (day: number) => `${frac(day) * 100}%`;
+  const pct = (day: number) => `${String(frac(day) * 100)}%`;
+  // Sets no state until the responses arrive (a promise chain), so the mount effect can call it.
+  function fetchGoals() {
+    return Promise.all([
+      fetch('/api/goals', { cache: 'no-store' }),
+      fetch('/api/scheduler/goal-hours', { cache: 'no-store' }),
+    ])
+      .then(async ([response, hoursResponse]) => {
+        const body: unknown = await response.json();
+        if (!response.ok) throw new Error(errorText(body) ?? `Request failed (${String(response.status)})`);
+        const result = goalList(body);
+        // Logged hours are supplementary; the timeline stays editable without them.
+        if (hoursResponse.ok) setLogged(loggedHours(await hoursResponse.json()));
+        setGoals(result.goals);
+        setRevisions(result.revisions);
+        setLoaded(true);
+        setStatus('All changes saved');
+        const selected = new URLSearchParams(location.search).get('goal');
+        if (selected && !draft) {
+          const goal = result.goals.find(g => g.id === selected);
+          if (goal) {
+            setSelectedId(goal.id);
+            setExpandedId(goal.id);
+            open(goal);
+          }
+          history.replaceState(null, '', location.pathname);
+        }
+      })
+      .catch((e: unknown) => {
+        setError(e instanceof Error ? e.message : 'Could not load goals.');
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  }
   async function load() {
     setBusy(true);
     setError('');
-    try {
-      const [response, hoursResponse] = await Promise.all([
-        fetch('/api/goals', { cache: 'no-store' }),
-        fetch('/api/scheduler/goal-hours', { cache: 'no-store' }),
-      ]);
-      const result = await response.json();
-      if (!response.ok) throw new Error(result?.error || `Request failed (${response.status})`);
-      // Logged hours are supplementary; the timeline stays editable without them.
-      if (hoursResponse.ok) setLogged((await hoursResponse.json()).goals ?? {});
-      setGoals(result.goals);
-      setRevisions(result.revisions);
-      setLoaded(true);
-      setStatus('All changes saved');
-      const selected = new URLSearchParams(location.search).get('goal');
-      if (selected && !draft) {
-        const goal = result.goals.find((g: Goal) => g.id === selected);
-        if (goal) {
-          setSelectedId(goal.id);
-          setExpandedId(goal.id);
-          open(goal);
-        }
-        history.replaceState(null, '', location.pathname);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load goals.');
-    } finally {
-      setBusy(false);
-    }
+    await fetchGoals();
   }
   // Every goal comes back in one response, so changing the visible range never needs a reload.
+  const loadFirst = useEffectEvent(() => {
+    void fetchGoals();
+  });
   useEffect(() => {
-    void load();
+    loadFirst();
   }, []);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (draft || saving.current) event.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+    };
   }, [draft]);
+  const drafting = draft !== null;
   useEffect(() => {
-    if (draft) dialog.current?.showModal();
+    if (drafting) dialog.current?.showModal();
     else dialog.current?.close();
-  }, [!!draft]);
+  }, [drafting]);
   function open(goal: Goal, isNew = false) {
     setDraft(structuredClone(goal));
     setCreating(isNew);
@@ -177,7 +239,7 @@ export function GoalTimeline() {
     open(
       {
         id: crypto.randomUUID(),
-        title: `Goal ${goals.length + 1}`,
+        title: `Goal ${String(goals.length + 1)}`,
         startDate: date,
         endDate: monthOffset(date, 3),
         dailyHours: 1,
@@ -209,8 +271,9 @@ export function GoalTimeline() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ goal, revision: revisions[goal.id] ?? null }),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result?.error || `Request failed (${response.status})`);
+      const body: unknown = await response.json();
+      if (!response.ok) throw new Error(errorText(body) ?? `Request failed (${String(response.status)})`);
+      const result = savedGoal(body);
       setGoals(current => [...current.filter(item => item.id !== result.goal.id), result.goal]);
       setRevisions(current => ({ ...current, [result.goal.id]: result.revision }));
       setDraft(null);
@@ -256,14 +319,10 @@ export function GoalTimeline() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: goal.id, revision: revisions[goal.id] }),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result?.error || `Request failed (${response.status})`);
+      const body: unknown = await response.json();
+      if (!response.ok) throw new Error(errorText(body) ?? `Request failed (${String(response.status)})`);
       setGoals(current => current.filter(item => item.id !== goal.id));
-      setRevisions(current => {
-        const next = { ...current };
-        delete next[goal.id];
-        return next;
-      });
+      setRevisions(current => Object.fromEntries(Object.entries(current).filter(([id]) => id !== goal.id)));
       setDraft(null);
       setStatus('Goal deleted');
       await load();
@@ -276,6 +335,8 @@ export function GoalTimeline() {
   }
   function pointerDown(event: PointerEvent<HTMLElement>, goal: Goal, mode: 'move' | 'start' | 'end') {
     if (busy || event.button !== 0) return;
+    const track = event.currentTarget.closest('[data-track]');
+    if (!track) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     suppressClick.current = false;
@@ -283,7 +344,7 @@ export function GoalTimeline() {
       goal,
       mode,
       x: event.clientX,
-      width: event.currentTarget.closest('[data-track]')!.getBoundingClientRect().width,
+      width: track.getBoundingClientRect().width,
       next: goal,
       moved: false,
     };
@@ -343,10 +404,11 @@ export function GoalTimeline() {
   const tickEvery = months <= 12 ? 1 : months <= 24 ? 2 : months <= 60 ? 6 : 12;
   const ticks = Array.from({ length: Math.ceil(months / tickEvery) }, (_, i) => monthOffset(anchor, i * tickEvery));
   const tickLabel = (tick: string) => (tickEvery >= 6 ? `${monthName(tick)} ’${tick.slice(2, 4)}` : monthName(tick));
-  const tickLetter = (tick: string) => (tickEvery >= 6 ? `’${tick.slice(2, 4)}` : monthName(tick)[0]);
+  const tickLetter = (tick: string) =>
+    tickEvery >= 6 ? `’${tick.slice(2, 4)}` : MONTH_LETTERS.charAt(Number(tick.slice(5, 7)) - 1);
   const todayInView = today >= start && today < end;
   const selected =
-    visible.find(g => g.id === selectedId) ?? visible.find(g => goalState(g, todayDate) === 'active') ?? visible[0];
+    visible.find(g => g.id === selectedId) ?? visible.find(g => goalState(g, todayDate) === 'active') ?? visible.at(0);
   const empty = loaded
     ? 'Space for your next goal. Choose New goal to plan a 3-month block.'
     : 'Loading your timeline…';
@@ -359,9 +421,9 @@ export function GoalTimeline() {
   // The tag sits after the span, or before it when the span ends near the right edge.
   // A span that fills the axis has room on neither side, so its tag goes inside, at its right end.
   function tagPlace(left: number, width: number): { style: CSSProperties; inside: boolean } {
-    if (left + width <= 86) return { style: { left: `calc(${left + width}% + 10px)` }, inside: false };
-    if (left >= 14) return { style: { right: `calc(${100 - left}% + 10px)` }, inside: false };
-    return { style: { right: `calc(${100 - left - width}% + 4px)` }, inside: true };
+    if (left + width <= 86) return { style: { left: `calc(${String(left + width)}% + 10px)` }, inside: false };
+    if (left >= 14) return { style: { right: `calc(${String(100 - left)}% + 10px)` }, inside: false };
+    return { style: { right: `calc(${String(100 - left - width)}% + 4px)` }, inside: true };
   }
 
   return (
@@ -398,25 +460,36 @@ export function GoalTimeline() {
           label="Timeline span"
           tabs={RANGE_TABS}
           value={view ? String(view.months) : 'fit'}
-          onChange={value => setView(value === 'fit' ? null : { anchor, months: Number(value) })}
+          onChange={value => {
+            setView(value === 'fit' ? null : { anchor, months: Number(value) });
+          }}
         />
         <div className="tl-toolbar__actions">
           <Button
             size="sm"
             aria-label="Previous period"
             disabled={anchor <= '1900-01-01'}
-            onClick={() => setView({ anchor: monthOffset(anchor, -months), months })}
+            onClick={() => {
+              setView({ anchor: monthOffset(anchor, -months), months });
+            }}
           >
             ←
           </Button>
-          <Button size="sm" onClick={() => setView({ anchor: thisMonth, months })}>
+          <Button
+            size="sm"
+            onClick={() => {
+              setView({ anchor: thisMonth, months });
+            }}
+          >
             Today
           </Button>
           <Button
             size="sm"
             aria-label="Next period"
             disabled={monthOffset(anchor, months * 2) > '2201-01-01'}
-            onClick={() => setView({ anchor: monthOffset(anchor, months), months })}
+            onClick={() => {
+              setView({ anchor: monthOffset(anchor, months), months });
+            }}
           >
             →
           </Button>
@@ -425,7 +498,9 @@ export function GoalTimeline() {
             variant="primary"
             className="tl-new"
             disabled={!loaded || busy}
-            onClick={() => create(todayInView ? thisMonth : anchor)}
+            onClick={() => {
+              create(todayInView ? thisMonth : anchor);
+            }}
           >
             + New goal
           </Button>
@@ -467,7 +542,7 @@ export function GoalTimeline() {
             ))}
           </div>
         </div>
-        <div className="tl-body" onDoubleClick={createAt}>
+        <div className="tl-body" role="presentation" onDoubleClick={createAt}>
           <div className="tl-guides" aria-hidden="true">
             {ticks.map(tick => (
               <span key={tick} style={{ left: pct(dayNumber(tick)) }} />
@@ -476,14 +551,14 @@ export function GoalTimeline() {
           {todayInView && visible.length > 0 && (
             <TodayMarker
               className="tl-today"
-              style={{ left: `calc(var(--tl-name) + (100% - var(--tl-name)) * ${frac(today)})` }}
+              style={{ left: `calc(var(--tl-name) + (100% - var(--tl-name)) * ${String(frac(today))})` }}
             />
           )}
           {preview && (
             <div
               className="tl-guide"
               style={{
-                left: `calc(var(--tl-name) + (100% - var(--tl-name)) * ${frac(Math.max(start, Math.min(end - 1, dayNumber(preview.startDate))))})`,
+                left: `calc(var(--tl-name) + (100% - var(--tl-name)) * ${String(frac(Math.max(start, Math.min(end - 1, dayNumber(preview.startDate)))))})`,
               }}
             >
               <span className={frac(dayNumber(preview.startDate)) > 0.75 ? 'tl-guide--left' : undefined}>
@@ -510,14 +585,18 @@ export function GoalTimeline() {
                   type="button"
                   className="tl-name"
                   aria-pressed={isSelected}
-                  onClick={() => setSelectedId(goal.id)}
-                  onDoubleClick={() => open(goal)}
+                  onClick={() => {
+                    setSelectedId(goal.id);
+                  }}
+                  onDoubleClick={() => {
+                    open(goal);
+                  }}
                 >
                   {goal.title}
                 </button>
                 <div className="tl-track" data-track>
-                  <div data-goal className="tl-span" style={{ left: `${left}%`, width: `${width}%` }}>
-                    <HatchFill className="tl-fill" style={{ width: `${goalProgress(goal) * 100}%` }} />
+                  <div data-goal className="tl-span" style={{ left: `${String(left)}%`, width: `${String(width)}%` }}>
+                    <HatchFill className="tl-fill" style={{ width: `${String(goalProgress(goal) * 100)}%` }} />
                     <MeasurementLine className="tl-line" state={lineState(goal, todayDate)} />
                     <button
                       type="button"
@@ -525,25 +604,39 @@ export function GoalTimeline() {
                       aria-label={`${goal.title}: ${longDate(goal.startDate)} – ${longDate(goal.endDate)}${tag ? `, ${tag}` : ''}`}
                       title={`${goal.title}: ${longDate(goal.startDate)} – ${longDate(goal.endDate)} · double-click to edit`}
                       {...handlers}
-                      onPointerDown={e => pointerDown(e, goal, 'move')}
-                      onClick={() => pick(goal)}
-                      onDoubleClick={() => open(goal)}
+                      onPointerDown={e => {
+                        pointerDown(e, goal, 'move');
+                      }}
+                      onClick={() => {
+                        pick(goal);
+                      }}
+                      onDoubleClick={() => {
+                        open(goal);
+                      }}
                     />
                     <button
                       type="button"
                       className="tl-handle tl-handle--start"
                       aria-label={`Resize start of ${goal.title}`}
                       {...handlers}
-                      onPointerDown={e => pointerDown(e, goal, 'start')}
-                      onClick={() => pick(goal)}
+                      onPointerDown={e => {
+                        pointerDown(e, goal, 'start');
+                      }}
+                      onClick={() => {
+                        pick(goal);
+                      }}
                     />
                     <button
                       type="button"
                       className="tl-handle tl-handle--end"
                       aria-label={`Resize end of ${goal.title}`}
                       {...handlers}
-                      onPointerDown={e => pointerDown(e, goal, 'end')}
-                      onClick={() => pick(goal)}
+                      onPointerDown={e => {
+                        pointerDown(e, goal, 'end');
+                      }}
+                      onClick={() => {
+                        pick(goal);
+                      }}
                     />
                   </div>
                   {tag &&
@@ -575,7 +668,14 @@ export function GoalTimeline() {
               <Label>
                 {longDate(selected.startDate)} – {longDate(selected.endDate)} · {stepsText(selected, todayDate)}
               </Label>
-              <Button size="sm" className="tl-panel__edit" disabled={busy} onClick={() => open(selected)}>
+              <Button
+                size="sm"
+                className="tl-panel__edit"
+                disabled={busy}
+                onClick={() => {
+                  open(selected);
+                }}
+              >
                 Edit goal
               </Button>
             </div>
@@ -607,7 +707,9 @@ export function GoalTimeline() {
                   type="button"
                   className="tl-mbtn"
                   aria-expanded={isOpen}
-                  onClick={() => setExpandedId(isOpen ? null : goal.id)}
+                  onClick={() => {
+                    setExpandedId(isOpen ? null : goal.id);
+                  }}
                 >
                   <span className="tl-mtop">
                     <span className="tl-name">{goal.title}</span>
@@ -616,8 +718,11 @@ export function GoalTimeline() {
                     </span>
                   </span>
                   <span className="tl-mspan" aria-hidden="true">
-                    <span className="tl-span" style={{ left: `${left}%`, width: `max(${width}%, 4px)` }}>
-                      <HatchFill className="tl-fill" style={{ width: `${goalProgress(goal) * 100}%` }} />
+                    <span
+                      className="tl-span"
+                      style={{ left: `${String(left)}%`, width: `max(${String(width)}%, 4px)` }}
+                    >
+                      <HatchFill className="tl-fill" style={{ width: `${String(goalProgress(goal) * 100)}%` }} />
                       <MeasurementLine className="tl-line" state={lineState(goal, todayDate)} />
                     </span>
                   </span>
@@ -628,7 +733,13 @@ export function GoalTimeline() {
                       {longDate(goal.startDate)} – {longDate(goal.endDate)} · {stepsText(goal, todayDate)}
                     </Label>
                     <Steps goal={goal} />
-                    <Button size="sm" disabled={busy} onClick={() => open(goal)}>
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => {
+                        open(goal);
+                      }}
+                    >
                       Edit goal
                     </Button>
                   </div>
@@ -646,7 +757,13 @@ export function GoalTimeline() {
             .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.id.localeCompare(b.id))
             .map(goal => (
               <li key={goal.id}>
-                <button type="button" disabled={busy} onClick={() => open(goal)}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    open(goal);
+                  }}
+                >
                   <span>{goal.title}</span>
                   <Label>
                     {longDate(goal.startDate)} – {longDate(goal.endDate)} · {goalState(goal, todayDate)} ·{' '}
@@ -705,7 +822,9 @@ export function GoalTimeline() {
                   required
                   maxLength={200}
                   value={draft.title}
-                  onChange={e => setDraft({ ...draft, title: e.target.value })}
+                  onChange={e => {
+                    setDraft({ ...draft, title: e.target.value });
+                  }}
                 />
               </label>
               <GoalDependencies draft={draft} goals={goals} onChange={setDraft} />
@@ -731,7 +850,9 @@ export function GoalTimeline() {
                     <textarea
                       maxLength={20000}
                       value={note}
-                      onChange={e => setNote(e.target.value)}
+                      onChange={e => {
+                        setNote(e.target.value);
+                      }}
                       placeholder="What changed? What did you learn?"
                     />
                   </label>
@@ -750,20 +871,22 @@ export function GoalTimeline() {
                       <input
                         type="checkbox"
                         checked={s.done}
-                        onChange={e =>
+                        onChange={e => {
                           setDraft({
                             ...draft,
                             steps: draft.steps.map(item =>
                               item.id === s.id ? { ...item, done: e.target.checked } : item,
                             ),
-                          })
-                        }
+                          });
+                        }}
                       />
                       <span>{s.title}</span>
                       <button
                         type="button"
                         aria-label={`Remove ${s.title}`}
-                        onClick={() => setDraft({ ...draft, steps: draft.steps.filter(item => item.id !== s.id) })}
+                        onClick={() => {
+                          setDraft({ ...draft, steps: draft.steps.filter(item => item.id !== s.id) });
+                        }}
                       >
                         ×
                       </button>
@@ -771,7 +894,13 @@ export function GoalTimeline() {
                   ))}
                   <label>
                     New mini goal
-                    <input maxLength={500} value={step} onChange={e => setStep(e.target.value)} />
+                    <input
+                      maxLength={500}
+                      value={step}
+                      onChange={e => {
+                        setStep(e.target.value);
+                      }}
+                    />
                   </label>
                   <button
                     type="button"
@@ -793,7 +922,9 @@ export function GoalTimeline() {
                       <input
                         maxLength={2000}
                         value={value}
-                        onChange={e => setDraft({ ...draft, metadata: { ...draft.metadata, [key]: e.target.value } })}
+                        onChange={e => {
+                          setDraft({ ...draft, metadata: { ...draft.metadata, [key]: e.target.value } });
+                        }}
                       />
                     </label>
                   ))}
@@ -804,12 +935,20 @@ export function GoalTimeline() {
                         maxLength={80}
                         placeholder="e.g. Focus area"
                         value={metaKey}
-                        onChange={e => setMetaKey(e.target.value)}
+                        onChange={e => {
+                          setMetaKey(e.target.value);
+                        }}
                       />
                     </label>
                     <label>
                       Value
-                      <input maxLength={2000} value={metaValue} onChange={e => setMetaValue(e.target.value)} />
+                      <input
+                        maxLength={2000}
+                        value={metaValue}
+                        onChange={e => {
+                          setMetaValue(e.target.value);
+                        }}
+                      />
                     </label>
                   </div>
                   <button
@@ -833,7 +972,12 @@ export function GoalTimeline() {
                   Delete goal
                 </Button>
               )}
-              <Button disabled={busy} onClick={() => setDraft(null)}>
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  setDraft(null);
+                }}
+              >
                 Cancel
               </Button>
               <Button type="submit" variant="primary" disabled={busy}>

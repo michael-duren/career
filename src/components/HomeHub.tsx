@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { z } from 'zod';
 import {
   mondayOf,
@@ -29,7 +29,10 @@ import type { Goal } from '../lib/timeline';
 import { Box, Checkbox, Label, MeasurementLine, Progress, SkippedIcon, TickScale } from './ui';
 
 type Modules = Record<'schedule' | 'timeline' | 'leetgrinder', boolean>;
-type Today = { week: SchedulerWeek; today: string };
+interface Today {
+  week: SchedulerWeek;
+  today: string;
+}
 
 const leetSchema = z.object({
   met: z.boolean(),
@@ -91,7 +94,7 @@ async function loadLeet(): Promise<Leet> {
 }
 /** Which Home sections are on. If settings cannot load, every section tries and reports its own failure. */
 async function loadModules(): Promise<Modules> {
-  const settings = await loadSettings().catch(error => {
+  const settings = await loadSettings().catch((error: unknown) => {
     console.warn('Module settings could not be loaded; showing every Home section.', error);
     return undefined;
   });
@@ -102,7 +105,7 @@ const message = (e: unknown, fallback: string) => (e instanceof Error ? e.messag
 const settle = <T,>(promise: Promise<T>, fallback: string): Promise<NonNullable<Part<T>>> =>
   promise.then(
     value => ({ value }),
-    e => ({ error: message(e, fallback) }),
+    (e: unknown) => ({ error: message(e, fallback) }),
   );
 
 // Old home tabs moved to the journal page.
@@ -118,7 +121,10 @@ function redirectLegacyTab() {
 }
 
 const WEEKDAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-const weekdayOf = (date: string) => WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()];
+const weekdayOf = (date: string) => WEEKDAYS.at(new Date(`${date}T12:00:00Z`).getUTCDay()) ?? '';
+/** A session with planned times: every todo and missed row has one. */
+type PlannedSession = SchedulerSession & { plan: NonNullable<SchedulerSession['plan']> };
+const hasPlan = (session: SchedulerSession): session is PlannedSession => session.plan !== null;
 const heading = 'm-0 text-[11px] font-medium tracking-[0.24em] md:text-xs';
 const link = 'text-ink underline decoration-ink-30 underline-offset-4 hover:text-ink-hover';
 
@@ -180,7 +186,9 @@ export function HomeHub() {
     const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(SETTINGS_CHANNEL) : undefined;
     channel?.addEventListener('message', reload);
     // The next-session ring and note move as time passes.
-    const tick = window.setInterval(() => setNow(Date.now()), 30_000);
+    const tick = window.setInterval(() => {
+      setNow(Date.now());
+    }, 30_000);
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener(SETTINGS_EVENT, reload);
@@ -190,7 +198,7 @@ export function HomeHub() {
   }, [reload]);
 
   const data = schedule && 'value' in schedule ? schedule.value : undefined;
-  async function toggle(session: SchedulerSession) {
+  async function toggle(session: PlannedSession) {
     if (!data) return;
     setPending(session.id);
     setError('');
@@ -204,7 +212,7 @@ export function HomeHub() {
             week: week.week,
             action: 'actual',
             id: session.id,
-            actual: { ...session.plan!, date: session.date, status: 'assumed' },
+            actual: { ...session.plan, date: session.date, status: 'assumed' },
           };
     // Cancel any in-flight schedule load so it cannot overwrite the saved result.
     const request = ++latestSchedule.current;
@@ -242,8 +250,9 @@ export function HomeHub() {
 
   const zone = data?.week.settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const today = data?.today ?? localDate();
-  const todos = data ? todaysTodos(data.week, data.today) : [];
-  const earlier = data ? earlierUnchecked(data.week, data.today, touched) : [];
+  // Both lists only hold planned sessions; the filter lets the types say so.
+  const todos = data ? todaysTodos(data.week, data.today).filter(hasPlan) : [];
+  const earlier = data ? earlierUnchecked(data.week, data.today, touched).filter(hasPlan) : [];
   const next = nextSession(todos, now);
   const day = data?.week.days.find(d => d.date === data.today);
   const none = modules && !modules.schedule && !modules.timeline && !modules.leetgrinder;
@@ -391,10 +400,10 @@ function SessionRow({
   pending,
   onToggle,
 }: {
-  session: SchedulerSession;
+  session: PlannedSession;
   zone: string;
   next: boolean;
-  pending?: string;
+  pending?: string | undefined;
   onToggle: () => void;
 }) {
   const done = isDone(session);
@@ -428,7 +437,7 @@ function SessionRow({
         <span className="flex min-w-0 flex-col gap-[5px] md:contents">
           <span className="flex items-center gap-2.5 md:contents">
             <span className="font-mono text-xs md:text-[13px]">
-              {formatTime(session.plan!.start, { timeZone: zone })}
+              {formatTime(session.plan.start, { timeZone: zone })}
             </span>
             <span className="flex items-center gap-2.5 md:flex-col md:items-start md:gap-1.5">
               <Label className="order-last text-[9px] md:order-none">{durationLabel(minutes)}</Label>
@@ -463,11 +472,12 @@ function MissedRow({
   pending,
   onToggle,
 }: {
-  session: SchedulerSession;
+  session: PlannedSession;
   zone: string;
-  pending?: string;
+  pending?: string | undefined;
   onToggle: () => void;
 }) {
+  const checkboxId = useId();
   const done = isDone(session);
   const { title, goalTitle } = session.assignment;
   const weekday = new Date(`${session.date}T12:00:00Z`).toLocaleDateString('en-US', {
@@ -478,15 +488,16 @@ function MissedRow({
   return (
     <li>
       <label
+        htmlFor={checkboxId}
         className={`grid min-h-11 grid-cols-[34px_minmax(0,1fr)] items-center gap-3.5 py-2.5 text-sm md:min-h-10 md:grid-cols-[30px_76px_110px_minmax(0,1fr)] md:gap-[18px] md:py-1 ${done ? 'opacity-45' : 'text-accent'} ${pending !== undefined ? '' : 'cursor-pointer'}`}
       >
         <span className="flex justify-center md:justify-start">
-          <Checkbox checked={done} disabled={pending !== undefined} onChange={onToggle} />
+          <Checkbox id={checkboxId} checked={done} disabled={pending !== undefined} onChange={onToggle} />
         </span>
         <span className="flex min-w-0 flex-col md:contents">
           <span className="font-mono text-[11px] uppercase md:text-xs md:normal-case">
             <span className="md:hidden">{weekday} </span>
-            {formatTime(session.plan!.start, { timeZone: zone })}
+            {formatTime(session.plan.start, { timeZone: zone })}
             <span className="md:hidden"> · {state}</span>
           </span>
           <span className="ui-label hidden items-center gap-1.5 !text-current md:flex">
@@ -531,11 +542,11 @@ function GoalsSection({ goals, today }: { goals: Part<Goal[]>; today: string }) 
       ) : (
         <ul className="m-0 list-none p-0" aria-label="Active goals">
           {goals.value.map(goal => {
-            const steps = goal.steps ?? [];
+            const steps = goal.steps;
             const done = steps.filter(step => step.done).length;
             // Past its end date with steps still open; a goal whose steps are all done is not late.
             const late = goal.endDate < today && (steps.length === 0 || done < steps.length);
-            const label = late ? 'LATE' : steps.length ? `${done} / ${steps.length}` : 'NO STEPS';
+            const label = late ? 'LATE' : steps.length ? `${String(done)} / ${String(steps.length)}` : 'NO STEPS';
             return (
               <li
                 key={goal.id}
@@ -557,7 +568,7 @@ function GoalsSection({ goals, today }: { goals: Part<Goal[]>; today: string }) 
                   value={done}
                   max={steps.length}
                   late={late}
-                  label={`${goal.title}: ${steps.length ? `${done} of ${steps.length} steps` : 'no steps'}${late ? ', late' : ''}`}
+                  label={`${goal.title}: ${steps.length ? `${String(done)} of ${String(steps.length)} steps` : 'no steps'}${late ? ', late' : ''}`}
                 />
               </li>
             );
@@ -615,7 +626,7 @@ function LeetSection({ leet }: { leet: Part<Leet> }) {
   return (
     <aside aria-labelledby="leet-heading" className="flex min-w-0 flex-col gap-5">
       <div className="flex flex-col gap-2.5">
-        {header(value.met ? 'Goal met ✓' : `${value.remaining} to go`)}
+        {header(value.met ? 'Goal met ✓' : `${String(value.remaining)} to go`)}
         <div className="flex items-end gap-3.5 md:gap-4">
           <span className="text-[64px] leading-[0.78] font-extralight tracking-[-0.03em] md:text-[84px]">
             {String(value.streak).padStart(2, '0')}
@@ -629,7 +640,7 @@ function LeetSection({ leet }: { leet: Part<Leet> }) {
           className="mt-1"
           count={scale.count}
           filled={scale.filled}
-          label={`Streak ${value.streak} days, record ${Math.max(value.record, value.streak)}`}
+          label={`Streak ${String(value.streak)} days, record ${String(Math.max(value.record, value.streak))}`}
         />
         <div className="flex justify-between">
           <Label>0</Label>
@@ -637,8 +648,8 @@ function LeetSection({ leet }: { leet: Part<Leet> }) {
           <Label>{scale.max}</Label>
         </div>
         <div className="mt-0.5 grid grid-cols-3 border-t border-ink-30 pt-2.5">
-          {count(`${value.done.new}/${value.goal.new}`, 'New')}
-          {count(`${value.done.review}/${value.goal.review}`, 'Review')}
+          {count(`${String(value.done.new)}/${String(value.goal.new)}`, 'New')}
+          {count(`${String(value.done.review)}/${String(value.goal.review)}`, 'Review')}
           {count(String(value.dueCount), 'Due', '/leetgrinder/reviews')}
         </div>
       </div>
@@ -649,7 +660,7 @@ function LeetSection({ leet }: { leet: Part<Leet> }) {
           className="mx-[3px] flex flex-col gap-1.5 px-4 py-3.5 md:mx-2.5 md:px-[18px] md:py-4"
         >
           <Label className="text-[9px] md:text-[10px]">
-            Review{pick.number ? ` · #${pick.number}` : ''}
+            Review{pick.number ? ` · #${String(pick.number)}` : ''}
             {pick.difficulty ? ` · ${pick.difficulty}` : ''}
           </Label>
           <span className="text-lg leading-tight font-light md:text-xl">{pick.title}</span>
