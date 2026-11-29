@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -31,13 +32,23 @@ func TestLeetgrinderTokens(t *testing.T) {
 	}
 
 	now := time.Date(2026, 9, 26, 12, 0, 0, 0, time.UTC)
+	later := checkTokenAuthentication(t, s, token, plain, now)
+	checkTokenRevocation(t, s, token, plain, now, later)
+	checkTokenLimits(t, s)
+}
+
+// checkTokenAuthentication checks token authenticates, refreshing
+// last_used_at at most once a minute, and returns the refresh time.
+func checkTokenAuthentication(t *testing.T, s *Store, token leetgrinder.APIToken, plain string, now time.Time) time.Time {
+	t.Helper()
+	ctx := context.Background()
 	got, err := s.AuthenticateLeetgrinderToken(ctx, plain, now)
 	if err != nil || got.ID != token.ID || got.LastUsedAt == nil || !got.LastUsedAt.Equal(now) {
 		t.Fatalf("authenticate: %+v %v", got, err)
 	}
 	lastUsed := func() time.Time {
 		var used time.Time
-		if err := s.DB.QueryRowContext(ctx, "SELECT last_used_at FROM leetgrinder_api_tokens WHERE id=$1", token.ID).Scan(&used); err != nil {
+		if err = s.DB.QueryRowContext(ctx, "SELECT last_used_at FROM leetgrinder_api_tokens WHERE id=$1", token.ID).Scan(&used); err != nil {
 			t.Fatal(err)
 		}
 		return used
@@ -58,11 +69,18 @@ func TestLeetgrinderTokens(t *testing.T) {
 	}
 
 	for _, bad := range []string{"", "lg_", "lg_short", strings.Repeat("x", 46), "lg_" + strings.Repeat("A", 43), plain + "x", strings.ToUpper(plain[:3]) + plain[3:]} {
-		if _, err := s.AuthenticateLeetgrinderToken(ctx, bad, now); !errors.Is(err, ErrUnauthorized) {
+		if _, err = s.AuthenticateLeetgrinderToken(ctx, bad, now); !errors.Is(err, ErrUnauthorized) {
 			t.Errorf("%q: %v", bad, err)
 		}
 	}
+	return later
+}
 
+// checkTokenRevocation revokes token and checks a second token still works
+// and the list shows both.
+func checkTokenRevocation(t *testing.T, s *Store, token leetgrinder.APIToken, plain string, now, later time.Time) {
+	t.Helper()
+	ctx := context.Background()
 	other, otherPlain, err := s.CreateLeetgrinderToken(ctx, "Chrome")
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +108,12 @@ func TestLeetgrinderTokens(t *testing.T) {
 	if err != nil || len(tokens) != 2 || tokens[0].ID != other.ID || tokens[1].ID != token.ID || !tokens[1].Revoked() || tokens[0].Revoked() {
 		t.Fatalf("list: %+v %v", tokens, err)
 	}
+}
+
+// checkTokenLimits checks name validation and the active token limit.
+func checkTokenLimits(t *testing.T, s *Store) {
+	t.Helper()
+	ctx := context.Background()
 
 	for _, name := range []string{"", "   ", strings.Repeat("n", 65), "tab\tname"} {
 		if _, _, err := s.CreateLeetgrinderToken(ctx, name); !errors.Is(err, ErrInvalid) {

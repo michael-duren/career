@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/scheduler"
 )
 
@@ -26,23 +27,22 @@ func TestSchedulerConcurrentReservationsAndStaleDraft(t *testing.T) {
 	session := scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{Title: "Work"}, Plan: &scheduler.Plan{Start: now.Add(9 * time.Hour), End: now.Add(10 * time.Hour)}}
 	var wg sync.WaitGroup
 	results := make(chan error, 2)
-	for i := 0; i < 2; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 2 {
+		wg.Go(func() {
 			_, e := s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "session", Session: &session}, now, nil)
 			results <- e
-		}()
+		})
 	}
 	wg.Wait()
 	close(results)
 	success, conflicts := 0, 0
 	for e := range results {
-		if e == nil {
+		switch {
+		case e == nil:
 			success++
-		} else if errors.Is(e, ErrConflict) {
+		case errors.Is(e, ErrConflict):
 			conflicts++
-		} else {
+		default:
 			t.Fatal(e)
 		}
 	}
@@ -57,8 +57,7 @@ func TestSchedulerConcurrentReservationsAndStaleDraft(t *testing.T) {
 		t.Fatalf("sessions=%d", len(fresh.Sessions))
 	}
 	_, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: fresh.Revision, Week: w.Week, Action: "session", Session: &session}, now, nil)
-	var reservation *scheduler.ConflictError
-	if !errors.As(err, &reservation) {
+	if _, ok := errors.AsType[*scheduler.ConflictError](err); !ok {
 		t.Fatalf("overlapping fresh save: %v", err)
 	}
 }
@@ -166,8 +165,7 @@ func TestRuleChecksOvernightReservationOnSchedulingDate(t *testing.T) {
 	}
 	settings := scheduler.New().Settings
 	settings.DefaultDay = scheduler.DayInterval{Start: "09:00", End: "02:00", NextDay: true}
-	w, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: week, Action: "settings", Settings: &settings}, now, nil)
-	if err != nil {
+	if _, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: week, Action: "settings", Settings: &settings}, now, nil); err != nil {
 		t.Fatal(err)
 	}
 	w, err = s.SchedulerWeek(ctx, reservationDate, now, nil)
@@ -175,8 +173,7 @@ func TestRuleChecksOvernightReservationOnSchedulingDate(t *testing.T) {
 		t.Fatal(err)
 	}
 	reservation := scheduler.Session{Date: reservationDate, Assignment: scheduler.Assignment{Title: "Overnight one-off"}, Plan: &scheduler.Plan{Start: time.Date(2026, 7, 7, 0, 30, 0, 0, time.UTC), End: time.Date(2026, 7, 7, 1, 30, 0, 0, time.UTC)}}
-	w, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: reservationDate, Action: "session", Session: &reservation}, now, nil)
-	if err != nil {
+	if _, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: reservationDate, Action: "session", Session: &reservation}, now, nil); err != nil {
 		t.Fatal(err)
 	}
 	w, err = s.SchedulerWeek(ctx, week, now, nil)
@@ -410,7 +407,14 @@ func TestSchedulerAcceptedActualsSurviveExportImport(t *testing.T) {
 	if _, err = dest.Import(ctx, bytes.NewReader(archive.Bytes()), Source{}, false); err != nil {
 		t.Fatalf("accepted actuals rejected on import: %v", err)
 	}
-	restored, err := dest.SchedulerDocument(ctx)
+	checkRestoredActuals(t, dest, week, plannedID)
+}
+
+// checkRestoredActuals checks the imported schedule kept the skipped actual
+// of plannedID and the explicit actual without its forged identity.
+func checkRestoredActuals(t *testing.T, dest *Store, week, plannedID string) {
+	t.Helper()
+	restored, err := dest.SchedulerDocument(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,6 +467,14 @@ func TestFutureRuleValidationPreservesRecordedActualException(t *testing.T) {
 	if err != nil {
 		t.Fatalf("future template edit rejected preserved actual exception: %v", err)
 	}
+	checkPreservedException(t, s, w, original, actual, now)
+}
+
+// checkPreservedException checks a template edit kept the recorded actual of
+// original as an exception and generates future plans from the new template.
+func checkPreservedException(t *testing.T, s *Store, w scheduler.Week, original scheduler.Session, actual scheduler.Actual, now time.Time) {
+	t.Helper()
+	ctx := context.Background()
 	doc, err := s.SchedulerDocument(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -492,51 +504,111 @@ func TestSchedulerNewStepIsCreatedOnlyWithTheSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	goalID := saved.Entry["id"].(string)
-	stepTitles := func() []string {
-		r, e := s.Detail(ctx, "goal", goalID)
-		if e != nil {
-			t.Fatal(e)
-		}
-		titles := []string{}
-		for _, v := range r.Entry["steps"].([]any) {
-			titles = append(titles, v.(map[string]any)["title"].(string))
-		}
-		return titles
-	}
 	now := time.Date(2030, 1, 7, 0, 0, 0, 0, time.UTC)
+	f := &newStepFixture{t: t, s: s, goalID: as[string](t, saved.Entry["id"]), now: now, later: now.Add(20 * time.Hour)}
 	w, err := s.SchedulerWeek(ctx, "2030-01-07", now, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	session := func(hour int) *scheduler.Session {
-		return &scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{GoalID: goalID}, Plan: &scheduler.Plan{Start: now.Add(time.Duration(hour) * time.Hour), End: now.Add(time.Duration(hour+1) * time.Hour)}}
-	}
+	f.checkRejectedSaves(w)
+	w = f.checkSessionStep(w)
+	f.checkReservationConflict(w)
+	w = f.checkActualSteps()
+	w = f.checkRuleStep(w)
+	w = f.checkOccurrenceStep(w)
+	f.checkRuleClashAndEdit(w)
+	f.checkClosedGoals()
+	f.checkStepLimit()
+	f.checkStaleGoalEdit()
+}
 
-	// Rejected saves leave the goal's steps unchanged. "invalid plan" writes the step and then rolls it back.
+// newStepFixture is the goal and clock TestSchedulerNewStepIsCreatedOnlyWithTheSave
+// builds on: sessions are planned from now and actuals recorded at later.
+type newStepFixture struct {
+	t          *testing.T
+	s          *Store
+	goalID     string
+	now, later time.Time
+}
+
+// stepTitles returns the titles of the goal's steps.
+func (f *newStepFixture) stepTitles() []string {
+	f.t.Helper()
+	r, e := f.s.Detail(context.Background(), "goal", f.goalID)
+	if e != nil {
+		f.t.Fatal(e)
+	}
+	steps := as[[]any](f.t, r.Entry["steps"])
+	titles := make([]string, 0, len(steps))
+	for _, v := range steps {
+		titles = append(titles, as[string](f.t, as[map[string]any](f.t, v)["title"]))
+	}
+	return titles
+}
+
+// session plans an hour on the goal starting hour hours after now.
+func (f *newStepFixture) session(hour int) *scheduler.Session {
+	return &scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{GoalID: f.goalID}, Plan: &scheduler.Plan{Start: f.now.Add(time.Duration(hour) * time.Hour), End: f.now.Add(time.Duration(hour+1) * time.Hour)}}
+}
+
+// week returns the week as seen at later.
+func (f *newStepFixture) week() scheduler.Week {
+	f.t.Helper()
+	w, err := f.s.SchedulerWeek(context.Background(), "2030-01-07", f.later, nil)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return w
+}
+
+// mutate applies m at the given time.
+func (f *newStepFixture) mutate(m scheduler.Mutation, at time.Time) (scheduler.Week, error) {
+	return f.s.SchedulerMutate(context.Background(), m, at, nil)
+}
+
+// unplannedOn records an unplanned hour on goal with a new step title.
+func (f *newStepFixture) unplannedOn(goal string, hour int, title string) error {
+	f.t.Helper()
+	w := f.week()
+	session := scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{GoalID: goal}}
+	_, e := f.mutate(scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "actual", Session: &session, Actual: &scheduler.Actual{Status: "explicit", Date: "2030-01-07", Start: f.now.Add(time.Duration(hour) * time.Hour), End: f.now.Add(time.Duration(hour+1) * time.Hour)}, NewStep: &scheduler.NewStep{Title: title}}, f.later)
+	return e
+}
+
+// checkRejectedSaves checks rejected saves leave the goal's steps unchanged.
+// "invalid plan" writes the step and then rolls it back.
+func (f *newStepFixture) checkRejectedSaves(w scheduler.Week) {
+	t := f.t
+	t.Helper()
 	for name, c := range map[string]struct {
 		m    scheduler.Mutation
 		want string
 	}{
-		"stale revision": {scheduler.Mutation{Revision: "stale", Week: w.Week, Action: "session", Session: session(15), NewStep: &scheduler.NewStep{Title: "Stale"}}, "content changed"},
-		"blank title":    {scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "session", Session: session(15), NewStep: &scheduler.NewStep{Title: "  "}}, "enter a subgoal title"},
-		"no goal":        {scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "session", Session: &scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{Title: "Lunch"}, Plan: session(15).Plan}, NewStep: &scheduler.NewStep{Title: "Orphan"}}, "needs a goal assignment"},
-		"invalid plan":   {scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "session", Session: &scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{GoalID: goalID}}, NewStep: &scheduler.NewStep{Title: "Orphan"}}, "plans must start in the future"},
+		"stale revision": {scheduler.Mutation{Revision: "stale", Week: w.Week, Action: "session", Session: f.session(15), NewStep: &scheduler.NewStep{Title: "Stale"}}, "content changed"},
+		"blank title":    {scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "session", Session: f.session(15), NewStep: &scheduler.NewStep{Title: "  "}}, "enter a subgoal title"},
+		"no goal":        {scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "session", Session: &scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{Title: "Lunch"}, Plan: f.session(15).Plan}, NewStep: &scheduler.NewStep{Title: "Orphan"}}, "needs a goal assignment"},
+		"invalid plan":   {scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "session", Session: &scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{GoalID: f.goalID}}, NewStep: &scheduler.NewStep{Title: "Orphan"}}, "plans must start in the future"},
 	} {
-		if _, err = s.SchedulerMutate(ctx, c.m, now, nil); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := f.mutate(c.m, f.now); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if got := stepTitles(); len(got) != 0 {
+		if got := f.stepTitles(); len(got) != 0 {
 			t.Fatalf("%s: steps %v", name, got)
 		}
 	}
+}
 
+// checkSessionStep saves a session with a new step and checks the step and
+// its assignment, and that an editor holding the older revision conflicts.
+func (f *newStepFixture) checkSessionStep(w scheduler.Week) scheduler.Week {
+	t := f.t
+	t.Helper()
 	beforeSave := w.Revision
-	w, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "session", Session: session(15), NewStep: &scheduler.NewStep{Title: " Write cover letter "}}, now, nil)
+	w, err := f.mutate(scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "session", Session: f.session(15), NewStep: &scheduler.NewStep{Title: " Write cover letter "}}, f.now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := stepTitles(); len(got) != 1 || got[0] != "Write cover letter" {
+	if got := f.stepTitles(); len(got) != 1 || got[0] != "Write cover letter" {
 		t.Fatalf("steps %v", got)
 	}
 	if len(w.Sessions) != 1 || w.Sessions[0].Assignment.StepID == "" || w.Sessions[0].Assignment.Title != "Write cover letter" || w.Sessions[0].Assignment.GoalTitle != "Job search" {
@@ -547,47 +619,55 @@ func TestSchedulerNewStepIsCreatedOnlyWithTheSave(t *testing.T) {
 	}
 
 	// An editor still holding the revision from before that save gets a retryable conflict and creates no step.
-	if _, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: beforeSave, Week: w.Week, Action: "session", Session: session(17), NewStep: &scheduler.NewStep{Title: "Stale editor"}}, now, nil); !errors.Is(err, ErrConflict) {
+	if _, err = f.mutate(scheduler.Mutation{Revision: beforeSave, Week: w.Week, Action: "session", Session: f.session(17), NewStep: &scheduler.NewStep{Title: "Stale editor"}}, f.now); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale editor: %v", err)
 	}
-	if got := stepTitles(); len(got) != 1 {
+	if got := f.stepTitles(); len(got) != 1 {
 		t.Fatalf("steps after stale editor %v", got)
 	}
+	return w
+}
 
-	// A reservation conflict rejects the save after writing the step, and the step rolls back.
-	rejected, err := s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "session", Session: session(15), NewStep: &scheduler.NewStep{Title: "Overlap"}}, now, nil)
-	var reservation *scheduler.ConflictError
-	if !errors.As(err, &reservation) {
+// checkReservationConflict checks a reservation conflict rejects the save
+// after writing the step, and the step rolls back.
+func (f *newStepFixture) checkReservationConflict(w scheduler.Week) {
+	t := f.t
+	t.Helper()
+	rejected, err := f.mutate(scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "session", Session: f.session(15), NewStep: &scheduler.NewStep{Title: "Overlap"}}, f.now)
+	if _, ok := errors.AsType[*scheduler.ConflictError](err); !ok {
 		t.Fatalf("overlap: %v", err)
 	}
 	if len(rejected.Goals) != 1 || len(rejected.Goals[0].Goal.Steps) != 1 {
 		t.Fatalf("rejected week shows rolled-back step: %+v", rejected.Goals)
 	}
-	if got := stepTitles(); len(got) != 1 {
+	if got := f.stepTitles(); len(got) != 1 {
 		t.Fatalf("steps after conflict %v", got)
 	}
+}
 
+// checkActualSteps checks recording work on a planned session can't add a
+// step, while unplanned actual work can.
+func (f *newStepFixture) checkActualSteps() scheduler.Week {
+	t := f.t
+	t.Helper()
 	// Recording work on that planned session can't add a step: it keeps its assignment.
-	later := now.Add(20 * time.Hour)
-	if w, err = s.SchedulerWeek(ctx, w.Week, later, nil); err != nil {
-		t.Fatal(err)
-	}
+	w := f.week()
 	planned := w.Sessions[0]
-	_, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "actual", ID: planned.ID, Session: &planned, Actual: &scheduler.Actual{Status: "explicit", Date: "2030-01-07", Start: planned.Plan.Start, End: planned.Plan.End}, NewStep: &scheduler.NewStep{Title: "Orphan"}}, later, nil)
+	_, err := f.mutate(scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "actual", ID: planned.ID, Session: &planned, Actual: &scheduler.Actual{Status: "explicit", Date: "2030-01-07", Start: planned.Plan.Start, End: planned.Plan.End}, NewStep: &scheduler.NewStep{Title: "Orphan"}}, f.later)
 	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "existing session") {
 		t.Fatalf("planned actual: %v", err)
 	}
-	if got := stepTitles(); len(got) != 1 {
+	if got := f.stepTitles(); len(got) != 1 {
 		t.Fatalf("steps after planned actual %v", got)
 	}
 
 	// Unplanned actual work can take a new step.
-	unplanned := scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{GoalID: goalID}}
-	w, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "actual", Session: &unplanned, Actual: &scheduler.Actual{Status: "explicit", Date: "2030-01-07", Start: now.Add(17 * time.Hour), End: now.Add(18 * time.Hour)}, NewStep: &scheduler.NewStep{Title: "Log unplanned"}}, later, nil)
+	unplanned := scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{GoalID: f.goalID}}
+	w, err = f.mutate(scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "actual", Session: &unplanned, Actual: &scheduler.Actual{Status: "explicit", Date: "2030-01-07", Start: f.now.Add(17 * time.Hour), End: f.now.Add(18 * time.Hour)}, NewStep: &scheduler.NewStep{Title: "Log unplanned"}}, f.later)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := stepTitles(); len(got) != 2 || got[1] != "Log unplanned" {
+	if got := f.stepTitles(); len(got) != 2 || got[1] != "Log unplanned" {
 		t.Fatalf("steps %v", got)
 	}
 	logged := false
@@ -597,21 +677,32 @@ func TestSchedulerNewStepIsCreatedOnlyWithTheSave(t *testing.T) {
 	if !logged {
 		t.Fatalf("unplanned actual not linked: %+v", w.Sessions)
 	}
+	return w
+}
 
-	// Recurring rules get the new step too.
-	rule := &scheduler.Rule{Weekday: 2, LocalStart: "11:00", DurationMinutes: 60, EffectiveFrom: "2030-01-08", Assignment: scheduler.Assignment{GoalID: goalID}}
-	w, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "rule", EffectiveFrom: "2030-01-08", Rule: rule, NewStep: &scheduler.NewStep{Title: "Practice interviews"}}, later, nil)
+// checkRuleStep checks recurring rules get the new step too.
+func (f *newStepFixture) checkRuleStep(w scheduler.Week) scheduler.Week {
+	t := f.t
+	t.Helper()
+	rule := &scheduler.Rule{Weekday: 2, LocalStart: "11:00", DurationMinutes: 60, EffectiveFrom: "2030-01-08", Assignment: scheduler.Assignment{GoalID: f.goalID}}
+	w, err := f.mutate(scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "rule", EffectiveFrom: "2030-01-08", Rule: rule, NewStep: &scheduler.NewStep{Title: "Practice interviews"}}, f.later)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := stepTitles(); len(got) != 3 || got[2] != "Practice interviews" {
+	if got := f.stepTitles(); len(got) != 3 || got[2] != "Practice interviews" {
 		t.Fatalf("steps %v", got)
 	}
 	if len(w.Rules) != 1 || w.Rules[0].Assignment.Title != "Practice interviews" || w.Rules[0].Assignment.StepID != w.Goals[0].Goal.Steps[2].ID {
 		t.Fatalf("rules %+v", w.Rules)
 	}
+	return w
+}
 
-	// A "This date" edit of a rule occurrence saves as an exception and can take a new step.
+// checkOccurrenceStep checks a "This date" edit of a rule occurrence saves
+// as an exception and can take a new step.
+func (f *newStepFixture) checkOccurrenceStep(w scheduler.Week) scheduler.Week {
+	t := f.t
+	t.Helper()
 	var occurrence scheduler.Session
 	for _, ses := range w.Sessions {
 		if ses.RuleID != "" && ses.Date == "2030-01-08" {
@@ -623,11 +714,11 @@ func TestSchedulerNewStepIsCreatedOnlyWithTheSave(t *testing.T) {
 	}
 	occurrence.Exception = true // as the editor's draftMutation sends a "This date" edit
 	ruleStep := w.Rules[0].Assignment.StepID
-	w, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "session", ID: occurrence.ID, Session: &occurrence, NewStep: &scheduler.NewStep{Title: "Mock interview"}}, later, nil)
+	w, err := f.mutate(scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "session", ID: occurrence.ID, Session: &occurrence, NewStep: &scheduler.NewStep{Title: "Mock interview"}}, f.later)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := stepTitles(); len(got) != 4 || got[3] != "Mock interview" {
+	if got := f.stepTitles(); len(got) != 4 || got[3] != "Mock interview" {
 		t.Fatalf("steps %v", got)
 	}
 	found := false
@@ -642,27 +733,32 @@ func TestSchedulerNewStepIsCreatedOnlyWithTheSave(t *testing.T) {
 	if !found || w.Rules[0].Assignment.StepID != ruleStep {
 		t.Fatalf("occurrence found=%v rules %+v", found, w.Rules)
 	}
+	return w
+}
 
+// checkRuleClashAndEdit checks a clashing recurring plan adds no step, and a
+// "This and future" edit of an existing rule can take one.
+func (f *newStepFixture) checkRuleClashAndEdit(w scheduler.Week) {
+	t := f.t
+	t.Helper()
 	// A recurring plan that collides with the first rule's occurrence is rejected and adds no step.
-	clash := &scheduler.Rule{Weekday: 2, LocalStart: "11:30", DurationMinutes: 60, EffectiveFrom: "2030-01-08", Assignment: scheduler.Assignment{GoalID: goalID}}
-	if _, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "rule", EffectiveFrom: "2030-01-08", Rule: clash, NewStep: &scheduler.NewStep{Title: "Clash"}}, later, nil); err == nil || !strings.Contains(err.Error(), "Recurring plan needs placement") {
+	clash := &scheduler.Rule{Weekday: 2, LocalStart: "11:30", DurationMinutes: 60, EffectiveFrom: "2030-01-08", Assignment: scheduler.Assignment{GoalID: f.goalID}}
+	if _, err := f.mutate(scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "rule", EffectiveFrom: "2030-01-08", Rule: clash, NewStep: &scheduler.NewStep{Title: "Clash"}}, f.later); err == nil || !strings.Contains(err.Error(), "Recurring plan needs placement") {
 		t.Fatalf("clashing rule: %v", err)
 	}
-	if got := stepTitles(); len(got) != 4 {
+	if got := f.stepTitles(); len(got) != 4 {
 		t.Fatalf("steps after rule clash %v", got)
 	}
 
 	// "This and future" edits an existing rule and can take a new step.
-	if w, err = s.SchedulerWeek(ctx, w.Week, later, nil); err != nil {
-		t.Fatal(err)
-	}
+	w = f.week()
 	existing := w.Rules[0]
 	existing.LocalStart = "13:00"
-	w, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "rule", ID: existing.ID, EffectiveFrom: "2030-01-08", Rule: &existing, NewStep: &scheduler.NewStep{Title: "Weekly retro"}}, later, nil)
+	w, err := f.mutate(scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "rule", ID: existing.ID, EffectiveFrom: "2030-01-08", Rule: &existing, NewStep: &scheduler.NewStep{Title: "Weekly retro"}}, f.later)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := stepTitles(); len(got) != 5 || got[4] != "Weekly retro" {
+	if got := f.stepTitles(); len(got) != 5 || got[4] != "Weekly retro" {
 		t.Fatalf("steps %v", got)
 	}
 	retro := false
@@ -672,82 +768,88 @@ func TestSchedulerNewStepIsCreatedOnlyWithTheSave(t *testing.T) {
 	if !retro {
 		t.Fatalf("rules %+v", w.Rules)
 	}
+}
 
-	// A done or dropped goal takes no new step, even through unplanned actual work.
-	unplannedOn := func(goal string, hour int, title string) error {
-		if w, err = s.SchedulerWeek(ctx, w.Week, later, nil); err != nil {
-			t.Fatal(err)
-		}
-		session := scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{GoalID: goal}}
-		_, e := s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "actual", Session: &session, Actual: &scheduler.Actual{Status: "explicit", Date: "2030-01-07", Start: now.Add(time.Duration(hour) * time.Hour), End: now.Add(time.Duration(hour+1) * time.Hour)}, NewStep: &scheduler.NewStep{Title: title}}, later, nil)
-		return e
-	}
+// checkClosedGoals checks a done or dropped goal takes no new step, even
+// through unplanned actual work.
+func (f *newStepFixture) checkClosedGoals() {
+	t := f.t
+	t.Helper()
+	ctx := context.Background()
 	for _, status := range []string{"done", "dropped"} {
 		finished := dependencyGoal(uuid.NewString())
 		finished["startDate"], finished["endDate"], finished["status"] = "2030-01-01", "2030-12-31", status
-		if _, err = s.Save(ctx, "goal", finished, nil); err != nil {
+		if _, err := f.s.Save(ctx, "goal", finished, nil); err != nil {
 			t.Fatal(err)
 		}
-		if e := unplannedOn(finished["id"].(string), 18, "Too late"); !errors.Is(e, ErrInvalid) || !strings.Contains(e.Error(), status+" goal") {
+		if e := f.unplannedOn(as[string](t, finished["id"]), 18, "Too late"); !errors.Is(e, ErrInvalid) || !strings.Contains(e.Error(), status+" goal") {
 			t.Fatalf("%s goal: %v", status, e)
 		}
-		if r, e := s.Detail(ctx, "goal", finished["id"].(string)); e != nil || len(r.Entry["steps"].([]any)) != 0 {
+		if r, e := f.s.Detail(ctx, "goal", as[string](t, finished["id"])); e != nil || len(as[[]any](t, r.Entry["steps"])) != 0 {
 			t.Fatalf("%s goal steps: %v %v", status, r.Entry["steps"], e)
 		}
 	}
+}
 
-	// The 200-step limit allows the 200th subgoal and refuses the 201st.
+// checkStepLimit checks the 200-step limit allows the 200th subgoal and
+// refuses the 201st, and a deleted goal explains itself.
+func (f *newStepFixture) checkStepLimit() {
+	t := f.t
+	t.Helper()
 	full := dependencyGoal(uuid.NewString())
 	full["startDate"], full["endDate"] = "2030-01-01", "2030-12-31"
-	steps := []any{}
-	for i := 0; i < 199; i++ {
+	steps := make([]any, 0, 199)
+	for range 199 {
 		steps = append(steps, map[string]any{"id": uuid.NewString(), "title": "Step", "done": false})
 	}
 	full["steps"] = steps
-	if _, err = s.Save(ctx, "goal", full, nil); err != nil {
+	if _, err := f.s.Save(context.Background(), "goal", full, nil); err != nil {
 		t.Fatal(err)
 	}
-	if e := unplannedOn(full["id"].(string), 12, "200th"); e != nil {
+	if e := f.unplannedOn(as[string](t, full["id"]), 12, "200th"); e != nil {
 		t.Fatalf("200th: %v", e)
 	}
-	if e := unplannedOn(full["id"].(string), 13, "201st"); !errors.Is(e, ErrInvalid) || !strings.Contains(e.Error(), "200 subgoals") {
+	if e := f.unplannedOn(as[string](t, full["id"]), 13, "201st"); !errors.Is(e, ErrInvalid) || !strings.Contains(e.Error(), "200 subgoals") {
 		t.Fatalf("limit: %v", e)
 	}
-	if r, e := s.Detail(ctx, "goal", full["id"].(string)); e != nil || len(r.Entry["steps"].([]any)) != 200 {
-		t.Fatalf("limit steps: %d %v", len(r.Entry["steps"].([]any)), e)
+	if r, e := f.s.Detail(context.Background(), "goal", as[string](t, full["id"])); e != nil || len(as[[]any](t, r.Entry["steps"])) != 200 {
+		t.Fatalf("limit steps: %d %v", len(as[[]any](t, r.Entry["steps"])), e)
 	}
 
 	// A goal deleted after the editor opened explains itself instead of a bare not-found.
-	if e := unplannedOn(uuid.NewString(), 14, "Ghost"); !errors.Is(e, ErrInvalid) || !strings.Contains(e.Error(), "no longer exists") {
+	if e := f.unplannedOn(uuid.NewString(), 14, "Ghost"); !errors.Is(e, ErrInvalid) || !strings.Contains(e.Error(), "no longer exists") {
 		t.Fatalf("missing goal: %v", e)
 	}
+}
 
-	// A goal edited elsewhere (here: a step added on the timeline) makes an open editor stale; the save is refused and the edit survives.
-	if w, err = s.SchedulerWeek(ctx, w.Week, later, nil); err != nil {
-		t.Fatal(err)
-	}
+// checkStaleGoalEdit checks a goal edited elsewhere (here: a step added on
+// the timeline) makes an open editor stale, the save is refused and the edit
+// survives, and that actions without an assignment refuse a new subgoal.
+func (f *newStepFixture) checkStaleGoalEdit() {
+	t := f.t
+	t.Helper()
+	ctx := context.Background()
+	w := f.week()
 	staleWeek := w.Revision
-	current, err := s.Detail(ctx, "goal", goalID)
+	current, err := f.s.Detail(ctx, "goal", f.goalID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	current.Entry["steps"] = append(current.Entry["steps"].([]any), map[string]any{"id": uuid.NewString(), "title": "From timeline", "done": false})
-	if _, err = s.Save(ctx, "goal", current.Entry, &current.Revision); err != nil {
+	current.Entry["steps"] = append(as[[]any](t, current.Entry["steps"]), map[string]any{"id": uuid.NewString(), "title": "From timeline", "done": false})
+	if _, err = f.s.Save(ctx, "goal", current.Entry, &current.Revision); err != nil {
 		t.Fatal(err)
 	}
-	unplanned2 := scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{GoalID: goalID}}
-	if _, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: staleWeek, Week: w.Week, Action: "actual", Session: &unplanned2, Actual: &scheduler.Actual{Status: "explicit", Date: "2030-01-07", Start: now.Add(10 * time.Hour), End: now.Add(11 * time.Hour)}, NewStep: &scheduler.NewStep{Title: "Stale"}}, later, nil); !errors.Is(err, ErrConflict) {
+	unplanned2 := scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{GoalID: f.goalID}}
+	if _, err = f.mutate(scheduler.Mutation{Revision: staleWeek, Week: w.Week, Action: "actual", Session: &unplanned2, Actual: &scheduler.Actual{Status: "explicit", Date: "2030-01-07", Start: f.now.Add(10 * time.Hour), End: f.now.Add(11 * time.Hour)}, NewStep: &scheduler.NewStep{Title: "Stale"}}, f.later); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale after goal edit: %v", err)
 	}
-	if got := stepTitles(); got[len(got)-1] != "From timeline" || slices.Contains(got, "Stale") {
+	if got := f.stepTitles(); got[len(got)-1] != "From timeline" || slices.Contains(got, "Stale") {
 		t.Fatalf("steps after goal edit %v", got)
 	}
 
 	// Actions that carry no assignment refuse a new subgoal with their own message.
-	if w, err = s.SchedulerWeek(ctx, w.Week, later, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.SchedulerMutate(ctx, scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "cancel", ID: "x", NewStep: &scheduler.NewStep{Title: "Nope"}}, later, nil); err == nil || !strings.Contains(err.Error(), "only be added when saving") {
+	w = f.week()
+	if _, err = f.mutate(scheduler.Mutation{Revision: w.Revision, Week: w.Week, Action: "cancel", ID: "x", NewStep: &scheduler.NewStep{Title: "Nope"}}, f.later); err == nil || !strings.Contains(err.Error(), "only be added when saving") {
 		t.Fatalf("cancel: %v", err)
 	}
 }

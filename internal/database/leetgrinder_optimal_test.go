@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -47,9 +48,15 @@ func TestLeetgrinderManualOptimal(t *testing.T) {
 	if q, _ := s.LeetgrinderProblem(ctx, "some-new-problem"); q.OptimalSource != p.OptimalSource || q.OptimalTime != p.OptimalTime || q.OptimalNote != p.OptimalNote {
 		t.Fatalf("model estimate overwrote a manual value: %+v", q)
 	}
+	two := checkCuratedOptimal(t, s, estimate)
+	checkManualOptimalValidation(t, s, two.OptimalRevision())
+}
 
-	// Curated values are never overwritten by estimates, and the seed keeps
-	// a manual value across restarts.
+// checkCuratedOptimal checks estimates never overwrite a curated value and
+// the seed keeps a manual one across restarts. It returns two-sum as stored.
+func checkCuratedOptimal(t *testing.T, s *Store, estimate leetgrinder.AnalysisResult) leetgrinder.Problem {
+	t.Helper()
+	ctx := context.Background()
 	if err := saveLeetgrinderModelOptimal(ctx, s.DB, "two-sum", estimate); err != nil {
 		t.Fatal(err)
 	}
@@ -73,9 +80,14 @@ func TestLeetgrinderManualOptimal(t *testing.T) {
 	if two, _ = s.LeetgrinderProblem(ctx, "two-sum"); two.OptimalSource != "manual" || two.OptimalTime != "O(n log n)" {
 		t.Fatalf("seed replaced a manual value: %+v", two)
 	}
+	return two
+}
 
-	// Validation and stale revisions.
-	rev := two.OptimalRevision()
+// checkManualOptimalValidation checks invalid manual values and stale
+// revisions are refused and change nothing.
+func checkManualOptimalValidation(t *testing.T, s *Store, rev string) {
+	t.Helper()
+	ctx := context.Background()
 	for name, args := range map[string][3]string{
 		"empty time":   {"", "O(1)", ""},
 		"empty space":  {"O(1)", "", ""},
@@ -93,7 +105,7 @@ func TestLeetgrinderManualOptimal(t *testing.T) {
 	if err := s.SaveLeetgrinderManualOptimal(ctx, "two-sum", "O(1)", "O(1)", "", "stale"); !errors.Is(err, ErrConflict) {
 		t.Errorf("stale revision: %v", err)
 	}
-	if two, _ = s.LeetgrinderProblem(ctx, "two-sum"); two.OptimalTime != "O(n log n)" {
+	if two, _ := s.LeetgrinderProblem(ctx, "two-sum"); two.OptimalTime != "O(n log n)" {
 		t.Fatalf("rejected save changed the value: %+v", two)
 	}
 }

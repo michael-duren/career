@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -67,7 +68,14 @@ func TestLeetgrinderCatalogMigrationSeeds(t *testing.T) {
 	if total != 301 || curated != 300 {
 		t.Fatalf("catalog has %d rows, %d curated", total, curated)
 	}
-	state, err := s.LeetgrinderState(ctx)
+	checkSeededCatalog(t, s)
+}
+
+// checkSeededCatalog checks the seeded catalog kept the attempts, seeded
+// two-sum, left design-twitter bare and enforces its constraints.
+func checkSeededCatalog(t *testing.T, s *Store) {
+	t.Helper()
+	state, err := s.LeetgrinderState(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,13 +133,22 @@ func TestLeetgrinderMetadataPrecedence(t *testing.T) {
 	if err := s.SaveLeetgrinderMetadata(ctx, "Bad Slug", meta, now); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("bad slug: %v", err)
 	}
+	checkAttemptMetadata(t, s, now)
+	checkAttemptWithoutMetadata(t, s, now)
+}
+
+// checkAttemptMetadata checks an attempt adds its problem with its metadata,
+// and topic-less metadata leaves the row for the fetcher.
+func checkAttemptMetadata(t *testing.T, s *Store, now time.Time) {
+	t.Helper()
+	ctx := context.Background()
 	// An attempt adds its problem, with metadata in the same transaction.
 	a := leetgrinder.Attempt{ID: uuid.NewString(), ProblemSlug: "lru-cache", Outcome: "unfinished", Minutes: 30, Source: "extension"}
 	lru := &leetgrinder.ProblemMetadata{Number: 146, Title: "LRU Cache", Difficulty: "Medium", Topics: []leetgrinder.TopicTag{{Slug: "design", Name: "Design"}}}
 	if _, err := s.SaveLeetgrinderAttemptWithProblem(ctx, a, "", lru, now); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ = s.LeetgrinderProblem(ctx, "lru-cache"); p.Title != "LRU Cache" || p.Number != 146 || p.MetadataSource != "extension" || p.Fetching() {
+	if p, _ := s.LeetgrinderProblem(ctx, "lru-cache"); p.Title != "LRU Cache" || p.Number != 146 || p.MetadataSource != "extension" || p.Fetching() {
 		t.Fatalf("attempt metadata: %+v", p)
 	}
 	// Metadata without topics (from NeetCode) keeps the title but leaves the
@@ -141,7 +158,7 @@ func TestLeetgrinderMetadataPrecedence(t *testing.T) {
 	if _, err := s.SaveLeetgrinderAttemptWithProblem(ctx, d, "", concat, now); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ = s.LeetgrinderProblem(ctx, "concatenation-of-array"); p.Title != "Concatenation of Array" || p.Number != 1929 {
+	if p, _ := s.LeetgrinderProblem(ctx, "concatenation-of-array"); p.Title != "Concatenation of Array" || p.Number != 1929 {
 		t.Fatalf("topic-less metadata: %+v", p)
 	}
 	if slug, ok, err := s.NextLeetgrinderFetch(ctx, now); err != nil || !ok || slug != "concatenation-of-array" {
@@ -155,6 +172,13 @@ func TestLeetgrinderMetadataPrecedence(t *testing.T) {
 	if slug, ok, err := s.NextLeetgrinderFetch(ctx, now.Add(time.Hour)); err != nil || !ok || slug != "concatenation-of-array" {
 		t.Fatalf("NeetCode-only row fetched: %q %v %v", slug, ok, err)
 	}
+}
+
+// checkAttemptWithoutMetadata checks invalid metadata rejects the attempt and
+// web attempts add a bare row.
+func checkAttemptWithoutMetadata(t *testing.T, s *Store, now time.Time) {
+	t.Helper()
+	ctx := context.Background()
 	// Invalid metadata rejects the whole attempt.
 	b := leetgrinder.Attempt{ID: uuid.NewString(), ProblemSlug: "lfu-cache", Outcome: "unfinished", Minutes: 30, Source: "extension"}
 	if _, err := s.SaveLeetgrinderAttemptWithProblem(ctx, b, "", &leetgrinder.ProblemMetadata{Number: -1}, now); !errors.Is(err, ErrInvalid) {
@@ -168,7 +192,7 @@ func TestLeetgrinderMetadataPrecedence(t *testing.T) {
 	if _, err := s.SaveLeetgrinderAttempt(ctx, c, ""); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ = s.LeetgrinderProblem(ctx, "design-hit-counter"); p.Slug != "design-hit-counter" || p.Known() || !p.Fetching() {
+	if p, _ := s.LeetgrinderProblem(ctx, "design-hit-counter"); p.Slug != "design-hit-counter" || p.Known() || !p.Fetching() {
 		t.Fatalf("bare row: %+v", p)
 	}
 	if p, err := s.LeetgrinderProblem(ctx, "never-seen"); err != nil || p.Slug != "never-seen" || p.Known() || p.InCatalog || p.Fetching() {
@@ -194,23 +218,25 @@ INSERT INTO leetgrinder_attempts(id,problem_slug,outcome,minutes,assisted,notes,
 	if err := s.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	var reviews []bool
-	rows, err := s.DB.Query("SELECT is_review FROM leetgrinder_attempts ORDER BY created_at")
-	if err != nil {
-		t.Fatal(err)
+	if reviews := strings.Join(queryStrings(t, s, "SELECT is_review::text FROM leetgrinder_attempts ORDER BY created_at"), ","); reviews != "false,true,true" {
+		t.Fatalf("is_review recomputed as [%v]", reviews)
 	}
-	for rows.Next() {
-		var r bool
-		if err := rows.Scan(&r); err != nil {
-			t.Fatal(err)
-		}
-		reviews = append(reviews, r)
+	checkMigratedGoalSettings(t, s)
+	entries, err := s.RecentLeetgrinderNotifications(ctx, 5)
+	if err != nil || len(entries) != 1 || entries[0].Kind != "missing_work" || leetgrinder.NotificationKindLabel(entries[0].Kind) != "Missing work" {
+		t.Fatalf("old log rows: %+v %v", entries, err)
 	}
-	rows.Close()
-	if fmt.Sprint(reviews) != "[false true true]" {
-		t.Fatalf("is_review recomputed as %v", reviews)
+	state, err := s.LeetgrinderState(ctx)
+	if err != nil || len(state.Attempts) != 3 {
+		t.Fatalf("attempts: %v", err)
 	}
-	settings, err := s.LeetgrinderSettings(ctx)
+}
+
+// checkMigratedGoalSettings checks the migrated settings and notifications,
+// and that the replaced day tracking is gone.
+func checkMigratedGoalSettings(t *testing.T, s *Store) {
+	t.Helper()
+	settings, err := s.LeetgrinderSettings(context.Background())
 	if err != nil || settings.Goal != leetgrinder.DefaultGoal || settings.Timezone != "America/Chicago" {
 		t.Fatalf("settings: %+v %v", settings, err)
 	}
@@ -223,7 +249,7 @@ INSERT INTO leetgrinder_attempts(id,problem_slug,outcome,minutes,assisted,notes,
 	if fmt.Sprint(settings.Notifications) != fmt.Sprint(want) {
 		t.Fatalf("notifications %v", settings.Notifications)
 	}
-	if err := settings.Validate(); err != nil {
+	if err = settings.Validate(); err != nil {
 		t.Fatalf("migrated settings invalid: %v", err)
 	}
 	var exists bool
@@ -234,14 +260,6 @@ INSERT INTO leetgrinder_attempts(id,problem_slug,outcome,minutes,assisted,notes,
 		if err = s.DB.QueryRow("SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='leetgrinder_settings' AND column_name=$1)", column).Scan(&exists); err != nil || exists {
 			t.Fatalf("%s kept: %v %v", column, exists, err)
 		}
-	}
-	entries, err := s.RecentLeetgrinderNotifications(ctx, 5)
-	if err != nil || len(entries) != 1 || entries[0].Kind != "missing_work" || leetgrinder.NotificationKindLabel(entries[0].Kind) != "Missing work" {
-		t.Fatalf("old log rows: %+v %v", entries, err)
-	}
-	state, err := s.LeetgrinderState(ctx)
-	if err != nil || len(state.Attempts) != 3 {
-		t.Fatalf("attempts: %v", err)
 	}
 }
 
@@ -292,15 +310,22 @@ func TestLeetgrinderTopicNames(t *testing.T) {
 	if p, _ = s.LeetgrinderProblem(ctx, "word-ladder"); p.TopicLabel("xx-attempt-tag") != "XX Attempt" || p.TopicLabel("breadth-first-search") != "Breadth-First Search" {
 		t.Fatalf("attempt names: %+v", p.TopicNames)
 	}
+	checkTopicNameReuse(t, s, now)
+}
 
+// checkTopicNameReuse checks an unchanged name is not rewritten and slug-only
+// todo topics reuse stored names without storing their own.
+func checkTopicNameReuse(t *testing.T, s *Store, now time.Time) {
+	t.Helper()
+	ctx := context.Background()
 	// Saving an unchanged name does not rewrite its row, and a batch with the
 	// same slug twice is not an error.
 	var before, after string
-	s.DB.QueryRow("SELECT xmin::text FROM leetgrinder_topics WHERE slug='xx-attempt-tag'").Scan(&before)
+	mustScan(t, s.DB.QueryRow("SELECT xmin::text FROM leetgrinder_topics WHERE slug='xx-attempt-tag'"), &before)
 	if _, err := s.SaveLeetgrinderAttemptWithProblem(ctx, leetgrinder.Attempt{ID: uuid.NewString(), ProblemSlug: "word-ladder", Outcome: "unfinished", Minutes: 5}, "", &leetgrinder.ProblemMetadata{Title: "Word Ladder", Topics: []leetgrinder.TopicTag{{Slug: "xx-attempt-tag", Name: "XX Attempt"}, {Slug: "xx-attempt-tag", Name: "XX Attempt"}}}, now); err != nil {
 		t.Fatal(err)
 	}
-	s.DB.QueryRow("SELECT xmin::text FROM leetgrinder_topics WHERE slug='xx-attempt-tag'").Scan(&after)
+	mustScan(t, s.DB.QueryRow("SELECT xmin::text FROM leetgrinder_topics WHERE slug='xx-attempt-tag'"), &after)
 	if before == "" || before != after {
 		t.Fatalf("unchanged name rewritten: %q -> %q", before, after)
 	}

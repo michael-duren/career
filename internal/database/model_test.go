@@ -9,8 +9,8 @@ import (
 
 func TestSaveNormalization(t *testing.T) {
 	var w Entity
-	json.Unmarshal(fixture(t), &w)
-	e := w["books"].([]any)[0].(map[string]any)
+	mustUnmarshal(t, fixture(t), &w)
+	e := as[map[string]any](t, as[[]any](t, w["books"])[0])
 	e["title"] = "  Title  "
 	e["authors"] = []any{" A ", ""}
 	e["url"] = ""
@@ -19,7 +19,7 @@ func TestSaveNormalization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if normalized["title"] != "Title" || len(normalized["authors"].([]any)) != 1 {
+	if normalized["title"] != "Title" || len(as[[]any](t, normalized["authors"])) != 1 {
 		t.Fatal("normalization failed")
 	}
 	if _, ok := normalized["url"]; ok {
@@ -39,7 +39,7 @@ func TestPaperCanBeSavedAsBookshelfItem(t *testing.T) {
 	if err := json.Unmarshal(fixture(t), &w); err != nil {
 		t.Fatal(err)
 	}
-	paper := w["books"].([]any)[0].(map[string]any)
+	paper := as[map[string]any](t, as[[]any](t, w["books"])[0])
 	paper["type"] = "paper"
 	paper["title"] = "Short article"
 	paper["body"] = "## Notes\n"

@@ -20,7 +20,11 @@ func TestRegisterMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reg.Unregister()
+	defer func() {
+		if uerr := reg.Unregister(); uerr != nil {
+			t.Error(uerr)
+		}
+	}()
 
 	var rm metricdata.ResourceMetrics
 	if err = reader.Collect(context.Background(), &rm); err != nil {

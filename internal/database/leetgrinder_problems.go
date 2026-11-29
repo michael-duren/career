@@ -15,7 +15,7 @@ import (
 
 const leetgrinderProblemColumns = "slug,COALESCE(number,0),title,difficulty,array_to_json(topics)::text,optimal_time,optimal_space,optimal_note,optimal_source,metadata_source,(fetched_at IS NOT NULL AND title=''),fetch_attempts,import_metadata::text"
 
-func scanLeetgrinderProblem(row interface{ Scan(...any) error }) (leetgrinder.Problem, error) {
+func scanLeetgrinderProblem(row interface{ Scan(dest ...any) error }) (leetgrinder.Problem, error) {
 	var p leetgrinder.Problem
 	var topics string
 	var imported string
@@ -40,16 +40,19 @@ func loadLeetgrinderProblems(ctx context.Context, q queryer) (map[string]leetgri
 	defer rows.Close()
 	problems := map[string]leetgrinder.Problem{}
 	for rows.Next() {
-		p, err := scanLeetgrinderProblem(rows)
-		if err != nil {
-			return nil, err
+		p, scanErr := scanLeetgrinderProblem(rows)
+		if scanErr != nil {
+			return nil, scanErr
 		}
 		problems[p.Slug] = p
 	}
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
-	rows.Close()
+	// Close before the topic query below, which may run on the same transaction.
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
 	names, err := loadLeetgrinderTopicNames(ctx, q, nil)
 	if err != nil {
 		return nil, err
@@ -136,7 +139,7 @@ WHERE char_length(problem_slug) <= 100 ON CONFLICT (slug) DO NOTHING`)
 
 // ensureLeetgrinderProblem adds a bare catalog row for slug if it has none.
 func ensureLeetgrinderProblem(ctx context.Context, tx interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }, slug string) error {
 	_, err := tx.ExecContext(ctx, "INSERT INTO leetgrinder_problems(slug) VALUES($1) ON CONFLICT (slug) DO NOTHING", slug)
 	return err
@@ -147,7 +150,7 @@ func ensureLeetgrinderProblem(ctx context.Context, tx interface {
 // extension save without topics (NeetCode pages have none) does not mark the
 // row fetched, so the fetcher still asks LeetCode for its topics.
 func upsertLeetgrinderMetadata(ctx context.Context, tx interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }, slug string, m leetgrinder.ProblemMetadata, source string, now time.Time) error {
 	var number any
 	if m.Number > 0 {
@@ -177,7 +180,7 @@ ON CONFLICT (slug) DO UPDATE SET
 // concurrent saves lock them in the same order. A row whose name is unchanged
 // is not rewritten.
 func upsertLeetgrinderTopicNames(ctx context.Context, tx interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }, topics []leetgrinder.TopicTag) error {
 	byslug := map[string]string{}
 	for _, t := range topics {
@@ -211,7 +214,7 @@ func (s *Store) SaveLeetgrinderMetadata(ctx context.Context, slug string, m leet
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if err = upsertLeetgrinderMetadata(ctx, tx, slug, m, "extension", now); err != nil {
 		return err
 	}
@@ -222,7 +225,7 @@ func (s *Store) SaveLeetgrinderMetadata(ctx context.Context, slug string, m leet
 // optimum, only when the problem has none yet: a curated or manual value
 // (optimal_source other than empty) is never replaced.
 func saveLeetgrinderModelOptimal(ctx context.Context, tx interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }, slug string, r leetgrinder.AnalysisResult) error {
 	if r.OptimalTime == "" || r.OptimalSpace == "" {
 		return nil
@@ -286,7 +289,7 @@ func (s *Store) SaveLeetgrinderManualOptimal(ctx context.Context, slug, optimalT
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if _, err = lockLeetgrinderOptimal(ctx, tx, slug, revision); err != nil {
 		return err
 	}
@@ -306,7 +309,7 @@ func (s *Store) ClearLeetgrinderModelOptimal(ctx context.Context, slug, revision
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	p, err := lockLeetgrinderOptimal(ctx, tx, slug, revision)
 	if err != nil {
 		return err
@@ -352,7 +355,7 @@ WHERE slug=$1`, slug, now)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if _, err = tx.ExecContext(ctx, "UPDATE leetgrinder_problems SET fetch_attempts=fetch_attempts+1, fetched_at=$2 WHERE slug=$1", slug, now); err != nil {
 		return err
 	}

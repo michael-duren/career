@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/scheduler"
 )
 
@@ -91,14 +92,14 @@ func (s *Store) ConnectionQueue(ctx context.Context, now time.Time) (ConnectionQ
 	if err != nil {
 		return out, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if out.Today, err = catchUpToday(ctx, tx, now); err != nil {
 		return out, err
 	}
 	if out.Week, err = catchUpWeek(ctx, tx, out.Today); err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT "+projection(models["connection"], true)+",revision FROM connections WHERE stage IS NOT NULL ORDER BY array_position($1::text[],stage),name,id", strings.Split(ConnectionStages, "|"))
+	rows, err := tx.QueryContext(ctx, connectionQueueSQL(), strings.Split(ConnectionStages, "|"))
 	if err != nil {
 		return out, err
 	}
@@ -109,12 +110,14 @@ func (s *Store) ConnectionQueue(ctx context.Context, now time.Time) (ConnectionQ
 		if err = rows.Scan(&raw, &rev); err != nil {
 			return out, err
 		}
-		r, err := scanResult(raw, rev)
-		if err != nil {
-			return out, err
+		r, scanErr := scanResult(raw, rev)
+		if scanErr != nil {
+			return out, scanErr
 		}
 		out.Connections = append(out.Connections, r.Entry)
-		out.Revisions[r.Entry["id"].(string)] = rev
+		// The projection always has the connection's id as a string.
+		id, _ := r.Entry["id"].(string)
+		out.Revisions[id] = rev
 	}
 	if err = rows.Err(); err != nil {
 		return out, err
@@ -122,14 +125,26 @@ func (s *Store) ConnectionQueue(ctx context.Context, now time.Time) (ConnectionQ
 	return out, tx.Commit()
 }
 
+// connectionQueueSQL selects queued connections in stage order. The
+// projection is built from the fixed connection model.
+func connectionQueueSQL() string {
+	return "SELECT " + projection(models[kindConnection], true) + ",revision FROM connections WHERE stage IS NOT NULL ORDER BY array_position($1::text[],stage),name,id"
+}
+
+// queuedUpdateSQL is updateQueued's statement; set is one of its callers'
+// fixed assignment lists.
+func queuedUpdateSQL(set string) string {
+	return "UPDATE connections SET " + set + ",revision=gen_random_uuid()::text,updated_at=now() WHERE id=$1 AND revision=$2"
+}
+
 // updateQueued applies set (SQL assignments using $3.. for args) to one
 // connection at revision, bumps its revision and returns the saved row.
 // A missing connection is ErrNotFound and a stale revision ErrConflict.
 func updateQueued(ctx context.Context, tx *sql.Tx, id, revision, set string, args ...any) (Result, error) {
-	if !ValidID("connection", id) {
+	if !ValidID(kindConnection, id) {
 		return Result{}, fmt.Errorf("%w: invalid connection id", ErrInvalid)
 	}
-	r, err := tx.ExecContext(ctx, "UPDATE connections SET "+set+",revision=gen_random_uuid()::text,updated_at=now() WHERE id=$1 AND revision=$2", append([]any{id, revision}, args...)...)
+	r, err := tx.ExecContext(ctx, queuedUpdateSQL(set), append([]any{id, revision}, args...)...)
 	if err != nil {
 		return Result{}, err
 	}
@@ -138,21 +153,21 @@ func updateQueued(ctx context.Context, tx *sql.Tx, id, revision, set string, arg
 		return Result{}, err
 	}
 	if n != 1 {
-		if _, err = readOne(ctx, tx, "connection", id); err != nil {
+		if _, err = readOne(ctx, tx, kindConnection, id); err != nil {
 			return Result{}, err
 		}
 		return Result{}, ErrConflict
 	}
-	if err = bump(ctx, tx, "connection"); err != nil {
+	if err = bump(ctx, tx, kindConnection); err != nil {
 		return Result{}, err
 	}
-	return readOne(ctx, tx, "connection", id)
+	return readOne(ctx, tx, kindConnection, id)
 }
 
 // requireQueued returns ErrNotFound for a missing connection and ErrInvalid
 // for one that is not in the queue.
 func requireQueued(ctx context.Context, tx *sql.Tx, id string) error {
-	if !ValidID("connection", id) {
+	if !ValidID(kindConnection, id) {
 		return fmt.Errorf("%w: invalid connection id", ErrInvalid)
 	}
 	var queued bool
@@ -177,7 +192,7 @@ func (s *Store) SetConnectionStage(ctx context.Context, id, revision, stage stri
 	if err != nil {
 		return Result{}, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if stage == "" {
 		if err = requireQueued(ctx, tx, id); err != nil {
 			return Result{}, err
@@ -199,14 +214,14 @@ func (s *Store) MarkConnectionSent(ctx context.Context, id, revision string, now
 	if err != nil {
 		return Result{}, CatchUpWeek{}, err
 	}
-	defer tx.Rollback()
-	if !ValidID("connection", id) {
+	defer rollback(tx)
+	if !ValidID(kindConnection, id) {
 		return Result{}, CatchUpWeek{}, fmt.Errorf("%w: invalid connection id", ErrInvalid)
 	}
 	var stage sql.NullString
 	err = tx.QueryRowContext(ctx, "SELECT stage FROM connections WHERE id=$1 AND revision=$2 FOR UPDATE", id, revision).Scan(&stage)
 	if errors.Is(err, sql.ErrNoRows) {
-		if _, err = readOne(ctx, tx, "connection", id); err == nil {
+		if _, err = readOne(ctx, tx, kindConnection, id); err == nil {
 			err = ErrConflict
 		}
 		return Result{}, CatchUpWeek{}, err
@@ -246,7 +261,7 @@ func (s *Store) SnoozeConnection(ctx context.Context, id, revision, until string
 	if err != nil {
 		return Result{}, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	today, err := catchUpToday(ctx, tx, now)
 	if err != nil {
 		return Result{}, err
@@ -274,7 +289,7 @@ func (s *Store) SetCatchUpTarget(ctx context.Context, target int, now time.Time)
 	if err != nil {
 		return CatchUpWeek{}, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if _, err = tx.ExecContext(ctx, "INSERT INTO catch_up_settings(id,weekly_target) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET weekly_target=EXCLUDED.weekly_target,updated_at=now()", target); err != nil {
 		return CatchUpWeek{}, err
 	}

@@ -9,9 +9,11 @@ import (
 	"unicode/utf16"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/linkedin"
 )
 
+// ConnectionImport counts what ImportConnections did.
 type ConnectionImport struct {
 	Parsed          int `json:"parsed"`
 	Created         int `json:"created"`
@@ -22,12 +24,12 @@ type ConnectionImport struct {
 	MessagesMatched int `json:"messagesMatched"`
 }
 
-// clip truncates s to max UTF-16 code units, matching Validate's length rules.
-func clip(s string, max int) string {
+// clip truncates s to limit UTF-16 code units, matching Validate's length rules.
+func clip(s string, limit int) string {
 	s = strings.TrimSpace(s)
 	units := 0
 	for i, r := range s {
-		if units += utf16.RuneLen(r); units > max {
+		if units += utf16.RuneLen(r); units > limit {
 			return s[:i]
 		}
 	}
@@ -52,7 +54,7 @@ func (s *Store) ImportConnections(ctx context.Context, rows []linkedin.Connectio
 	if err != nil {
 		return summary, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	// Serialize imports so concurrent uploads cannot race on the URL index.
 	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(724193603)"); err != nil {
 		return summary, err
@@ -65,106 +67,19 @@ func (s *Store) ImportConnections(ctx context.Context, rows []linkedin.Connectio
 	if err != nil {
 		return summary, err
 	}
-
-	existing := map[string]*existingConnection{}
-	// People added by hand or migrated from company contacts may lack a URL;
-	// they are matched by name so an import does not duplicate them.
-	withoutURL := map[string][]*existingConnection{}
-	existingRows, err := tx.QueryContext(ctx, "SELECT id::text,url,name,role,company_name,email,company_slug,to_char(connected_on,'YYYY-MM-DD'),to_char(last_contacted_on,'YYYY-MM-DD') FROM connections")
+	existing, withoutURL, err := existingConnections(ctx, tx)
 	if err != nil {
 		return summary, err
 	}
-	for existingRows.Next() {
-		c := &existingConnection{}
-		if err = existingRows.Scan(&c.id, &c.url, &c.name, &c.role, &c.companyName, &c.email, &c.companySlug, &c.connectedOn, &c.lastContacted); err != nil {
-			existingRows.Close()
-			return summary, err
-		}
-		if c.url.Valid {
-			// Manually entered URLs may use another LinkedIn spelling.
-			existing[strings.ToLower(linkedin.CanonicalURL(c.url.String))] = c
-		} else {
-			key := strings.ToLower(c.name)
-			withoutURL[key] = append(withoutURL[key], c)
-		}
-	}
-	existingRows.Close()
-	if err = existingRows.Err(); err != nil {
-		return summary, err
-	}
-
-	seen := map[string]bool{}
+	ci := &connectionImporter{summary: &summary, matcher: matcher, existing: existing, withoutURL: withoutURL, seen: map[string]bool{}, lastMessages: lastMessages}
 	for _, row := range rows {
-		url := linkedin.CanonicalURL(row.URL)
-		key := strings.ToLower(url)
-		name, role, company := clip(row.Name, 200), clip(row.Role, 200), clip(row.Company, 200)
-		if url == "" || name == "" || seen[key] || size(url) > 2000 {
-			summary.Skipped++
-			continue
-		}
-		seen[key] = true
-		email := clip(row.Email, 254)
-		if a, err := mail.ParseAddress(email); email != "" && (err != nil || a.Address != email) {
-			email = ""
-		}
-		connectedOn := sql.NullString{String: row.ConnectedOn, Valid: validDate(row.ConnectedOn)}
-		message, hasMessage := lastMessages[key]
-		if hasMessage {
-			summary.MessagesMatched++
-		}
-		lastContacted := sql.NullString{String: message, Valid: hasMessage && validDate(message)}
-		match := matcher.Match(company)
-		old := existing[key]
-		if old == nil {
-			old = adoptWithoutURL(withoutURL, name, company, match)
-		}
-		if old == nil {
-			slug := sql.NullString{String: match}
-			slug.Valid = slug.String != ""
-			if slug.Valid {
-				summary.Linked++
-			}
-			if _, err = tx.ExecContext(ctx, `INSERT INTO connections(id,name,role,company_name,company_slug,email,url,connected_on,last_contacted_on,queued,notes,tags,revision,position,updated_at)
-				VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,false,'','{}',$10,nextval('entity_position'),now())`,
-				uuid.NewString(), name, role, company, slug, email, url, connectedOn, lastContacted, uuid.NewString()); err != nil {
-				return summary, dbError(err)
-			}
-			summary.Created++
-			continue
-		}
-		next := *old
-		next.name, next.role = name, role
-		if !old.url.Valid {
-			next.url = sql.NullString{String: url, Valid: true}
-		}
-		if company != old.companyName {
-			next.companyName = company
-			next.companySlug = sql.NullString{String: match, Valid: match != ""}
-		}
-		if email != "" {
-			next.email = email
-		}
-		if connectedOn.Valid {
-			next.connectedOn = connectedOn
-		}
-		if lastContacted.Valid && lastContacted.String > old.lastContacted.String {
-			next.lastContacted = lastContacted
-		}
-		if next.companySlug.Valid {
-			summary.Linked++
-		}
-		if next == *old {
-			summary.Unchanged++
-			continue
-		}
-		if err = updateImported(ctx, tx, &next); err != nil {
+		if err = ci.row(ctx, tx, row); err != nil {
 			return summary, err
 		}
-		summary.Updated++
 	}
 	// Message history also refreshes people who were not in this Connections.csv.
 	for key, old := range existing {
-		if seen[key] {
+		if ci.seen[key] {
 			continue
 		}
 		if message, ok := lastMessages[key]; ok && validDate(message) && message > old.lastContacted.String {
@@ -178,11 +93,136 @@ func (s *Store) ImportConnections(ctx context.Context, rows []linkedin.Connectio
 		}
 	}
 	if summary.Created+summary.Updated > 0 {
-		if err = bump(ctx, tx, "connection"); err != nil {
+		if err = bump(ctx, tx, kindConnection); err != nil {
 			return summary, err
 		}
 	}
 	return summary, tx.Commit()
+}
+
+// existingConnections reads every connection, keyed by lowercased canonical
+// URL, and those without a URL by lowercased name. People added by hand or
+// migrated from company contacts may lack a URL; they are matched by name so
+// an import does not duplicate them.
+func existingConnections(ctx context.Context, tx *sql.Tx) (map[string]*existingConnection, map[string][]*existingConnection, error) {
+	existing := map[string]*existingConnection{}
+	withoutURL := map[string][]*existingConnection{}
+	rows, err := tx.QueryContext(ctx, "SELECT id::text,url,name,role,company_name,email,company_slug,to_char(connected_on,'YYYY-MM-DD'),to_char(last_contacted_on,'YYYY-MM-DD') FROM connections")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		c := &existingConnection{}
+		if err = rows.Scan(&c.id, &c.url, &c.name, &c.role, &c.companyName, &c.email, &c.companySlug, &c.connectedOn, &c.lastContacted); err != nil {
+			return nil, nil, err
+		}
+		if c.url.Valid {
+			// Manually entered URLs may use another LinkedIn spelling.
+			existing[strings.ToLower(linkedin.CanonicalURL(c.url.String))] = c
+		} else {
+			key := strings.ToLower(c.name)
+			withoutURL[key] = append(withoutURL[key], c)
+		}
+	}
+	return existing, withoutURL, rows.Err()
+}
+
+// connectionImporter holds the state of one ImportConnections run.
+type connectionImporter struct {
+	summary      *ConnectionImport
+	matcher      *linkedin.Matcher
+	existing     map[string]*existingConnection
+	withoutURL   map[string][]*existingConnection
+	seen         map[string]bool
+	lastMessages map[string]string
+}
+
+// importedConnection is one cleaned Connections.csv row.
+type importedConnection struct {
+	url, name, role, company, email, match string
+	connectedOn, lastContacted             sql.NullString
+}
+
+// row creates, updates or skips the connection of one Connections.csv row.
+func (ci *connectionImporter) row(ctx context.Context, tx *sql.Tx, row linkedin.Connection) error {
+	url := linkedin.CanonicalURL(row.URL)
+	key := strings.ToLower(url)
+	name, role, company := clip(row.Name, 200), clip(row.Role, 200), clip(row.Company, 200)
+	if url == "" || name == "" || ci.seen[key] || size(url) > 2000 {
+		ci.summary.Skipped++
+		return nil
+	}
+	ci.seen[key] = true
+	email := clip(row.Email, 254)
+	if a, err := mail.ParseAddress(email); email != "" && (err != nil || a.Address != email) {
+		email = ""
+	}
+	connectedOn := sql.NullString{String: row.ConnectedOn, Valid: validDate(row.ConnectedOn)}
+	message, hasMessage := ci.lastMessages[key]
+	if hasMessage {
+		ci.summary.MessagesMatched++
+	}
+	in := importedConnection{url: url, name: name, role: role, company: company, email: email, connectedOn: connectedOn,
+		lastContacted: sql.NullString{String: message, Valid: hasMessage && validDate(message)}, match: ci.matcher.Match(company)}
+	old := ci.existing[key]
+	if old == nil {
+		old = adoptWithoutURL(ci.withoutURL, name, company, in.match)
+	}
+	if old == nil {
+		return ci.create(ctx, tx, in)
+	}
+	next := mergeImported(old, in)
+	if next.companySlug.Valid {
+		ci.summary.Linked++
+	}
+	if next == *old {
+		ci.summary.Unchanged++
+		return nil
+	}
+	if err := updateImported(ctx, tx, &next); err != nil {
+		return err
+	}
+	ci.summary.Updated++
+	return nil
+}
+
+func (ci *connectionImporter) create(ctx context.Context, tx *sql.Tx, in importedConnection) error {
+	slug := sql.NullString{String: in.match}
+	slug.Valid = slug.String != ""
+	if slug.Valid {
+		ci.summary.Linked++
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO connections(id,name,role,company_name,company_slug,email,url,connected_on,last_contacted_on,queued,notes,tags,revision,position,updated_at)
+				VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,false,'','{}',$10,nextval('entity_position'),now())`,
+		uuid.NewString(), in.name, in.role, in.company, slug, in.email, in.url, in.connectedOn, in.lastContacted, uuid.NewString()); err != nil {
+		return dbError(err)
+	}
+	ci.summary.Created++
+	return nil
+}
+
+// mergeImported applies the fields LinkedIn owns from in to a copy of old.
+func mergeImported(old *existingConnection, in importedConnection) existingConnection {
+	next := *old
+	next.name, next.role = in.name, in.role
+	if !old.url.Valid {
+		next.url = sql.NullString{String: in.url, Valid: true}
+	}
+	if in.company != old.companyName {
+		next.companyName = in.company
+		next.companySlug = sql.NullString{String: in.match, Valid: in.match != ""}
+	}
+	if in.email != "" {
+		next.email = in.email
+	}
+	if in.connectedOn.Valid {
+		next.connectedOn = in.connectedOn
+	}
+	if in.lastContacted.Valid && in.lastContacted.String > old.lastContacted.String {
+		next.lastContacted = in.lastContacted
+	}
+	return next
 }
 
 // adoptWithoutURL returns the single URL-less connection with this name at the
@@ -251,25 +291,8 @@ func linkUnlinkedConnections(ctx context.Context, tx *sql.Tx, slugs []string) (i
 			targets[slug] = true
 		}
 	}
-	var ids, names, matches []string
-	rows, err := tx.QueryContext(ctx, "SELECT id::text,company_name FROM connections WHERE company_slug IS NULL AND company_name<>''")
-	if err != nil {
-		return 0, err
-	}
-	for rows.Next() {
-		var id, name string
-		if err = rows.Scan(&id, &name); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		// Use the best match across all companies so a more specific tracked
-		// company keeps its people.
-		if match := matcher.Match(name); match != "" && targets[match] {
-			ids, names, matches = append(ids, id), append(names, name), append(matches, match)
-		}
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil || len(ids) == 0 {
+	ids, names, matches, err := unlinkedMatches(ctx, tx, matcher, targets)
+	if err != nil || len(ids) == 0 {
 		return 0, err
 	}
 	r, err := tx.ExecContext(ctx, `UPDATE connections c SET company_slug=v.slug,revision=gen_random_uuid()::text,updated_at=now()
@@ -281,12 +304,36 @@ func linkUnlinkedConnections(ctx context.Context, tx *sql.Tx, slugs []string) (i
 	return r.RowsAffected()
 }
 
+// unlinkedMatches returns the IDs, company names and target slugs of unlinked
+// connections whose company name best matches one of targets.
+func unlinkedMatches(ctx context.Context, tx *sql.Tx, matcher *linkedin.Matcher, targets map[string]bool) ([]string, []string, []string, error) {
+	var ids, names, matches []string
+	rows, err := tx.QueryContext(ctx, "SELECT id::text,company_name FROM connections WHERE company_slug IS NULL AND company_name<>''")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name string
+		if err = rows.Scan(&id, &name); err != nil {
+			return nil, nil, nil, err
+		}
+		// Use the best match across all companies so a more specific tracked
+		// company keeps its people.
+		if match := matcher.Match(name); match != "" && targets[match] {
+			ids, names, matches = append(ids, id), append(names, name), append(matches, match)
+		}
+	}
+	return ids, names, matches, rows.Err()
+}
+
 func updateImported(ctx context.Context, tx *sql.Tx, c *existingConnection) error {
 	_, err := tx.ExecContext(ctx, `UPDATE connections SET name=$2,role=$3,company_name=$4,company_slug=$5,email=$6,connected_on=$7,last_contacted_on=$8,url=$9,revision=$10,updated_at=now() WHERE id=$1`,
 		c.id, c.name, c.role, c.companyName, c.companySlug, c.email, c.connectedOn, c.lastContacted, c.url, uuid.NewString())
 	return err
 }
 
+// ConnectionPhoto is a stored connection photo.
 type ConnectionPhoto struct {
 	MIME, Revision string
 	Data           []byte
@@ -294,7 +341,7 @@ type ConnectionPhoto struct {
 
 // SetConnectionPhoto stores or replaces a photo and returns its revision.
 func (s *Store) SetConnectionPhoto(ctx context.Context, id, mime string, data []byte) (string, error) {
-	if !ValidID("connection", id) {
+	if !ValidID(kindConnection, id) {
 		return "", ErrInvalid
 	}
 	rev := uuid.NewString()
@@ -309,9 +356,10 @@ func (s *Store) SetConnectionPhoto(ctx context.Context, id, mime string, data []
 	return rev, nil
 }
 
+// ConnectionPhoto returns the photo of connection id.
 func (s *Store) ConnectionPhoto(ctx context.Context, id string) (ConnectionPhoto, error) {
 	var p ConnectionPhoto
-	if !ValidID("connection", id) {
+	if !ValidID(kindConnection, id) {
 		return p, ErrInvalid
 	}
 	err := s.DB.QueryRowContext(ctx, "SELECT mime_type,photo,revision FROM connection_photos WHERE connection_id=$1", id).Scan(&p.MIME, &p.Data, &p.Revision)
@@ -321,8 +369,9 @@ func (s *Store) ConnectionPhoto(ctx context.Context, id string) (ConnectionPhoto
 	return p, err
 }
 
+// DeleteConnectionPhoto removes the photo of connection id, if any.
 func (s *Store) DeleteConnectionPhoto(ctx context.Context, id string) error {
-	if !ValidID("connection", id) {
+	if !ValidID(kindConnection, id) {
 		return ErrInvalid
 	}
 	_, err := s.DB.ExecContext(ctx, "DELETE FROM connection_photos WHERE connection_id=$1", id)

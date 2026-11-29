@@ -3,23 +3,22 @@ package database
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/linkedin"
 )
 
 func queuePerson(t *testing.T, s *Store, name string, extra Entity) Result {
 	t.Helper()
 	e := Entity{"id": uuid.NewString(), "name": name, "role": "", "companyName": "", "email": "", "queued": false, "notes": "", "tags": []any{}}
-	for k, v := range extra {
-		e[k] = v
-	}
+	maps.Copy(e, extra)
 	r, err := s.Save(context.Background(), "connection", e, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -67,12 +66,8 @@ func TestConnectionStageField(t *testing.T) {
 	base := Entity{"id": uuid.NewString(), "name": "V", "role": "", "companyName": "", "email": "", "queued": false, "notes": "", "tags": []any{}}
 	for _, extra := range []Entity{{"stage": float64(5)}, {"stage": nil}, {"snoozedUntil": "2026-12-01"}} {
 		e := Entity{}
-		for k, v := range base {
-			e[k] = v
-		}
-		for k, v := range extra {
-			e[k] = v
-		}
+		maps.Copy(e, base)
+		maps.Copy(e, extra)
 		if err := Validate("connection", e); err == nil {
 			t.Fatalf("Validate accepted %v", extra)
 		}
@@ -91,7 +86,6 @@ func TestConnectionQueueActions(t *testing.T) {
 	ada := queuePerson(t, s, "Ada", Entity{"lastContactedOn": "2026-09-11"})
 	bob := queuePerson(t, s, "Bob", nil)
 	cy := queuePerson(t, s, "Cy", nil)
-	id := func(r Result) string { return r.Entry["id"].(string) }
 
 	q, err := s.ConnectionQueue(ctx, now)
 	if err != nil {
@@ -100,7 +94,27 @@ func TestConnectionQueueActions(t *testing.T) {
 	if q.Today != "2026-11-29" || q.Week != (CatchUpWeek{Start: "2026-11-23", End: "2026-11-29", Sent: 0, Target: 2}) || len(q.Connections) != 0 {
 		t.Fatalf("empty queue %+v", q)
 	}
+	ada, bob, cy = checkQueueStages(t, s, now, ada, bob, cy)
+	plain := queuePerson(t, s, "Plain", nil)
+	cy = checkQueueSnooze(t, s, now, plain, cy)
+	ada, bob = checkQueueSent(t, s, now, plain, ada, bob, cy)
+	ada = checkQueueWeeks(t, s, now, ada, bob)
+	checkQueueRemoveAndTarget(t, s, now, ada)
+}
 
+// connectionID returns r's connection ID.
+func connectionID(t *testing.T, r Result) string {
+	t.Helper()
+	return as[string](t, r.Entry["id"])
+}
+
+// checkQueueStages checks SetConnectionStage's validation, queues ada, bob
+// and cy, and checks the queue order. It returns the saved connections.
+func checkQueueStages(t *testing.T, s *Store, now time.Time, ada, bob, cy Result) (Result, Result, Result) {
+	t.Helper()
+	ctx := context.Background()
+	id := func(r Result) string { return connectionID(t, r) }
+	var err error
 	if _, err = s.SetConnectionStage(ctx, id(ada), ada.Revision, "waiting"); !errors.Is(err, ErrInvalid) {
 		t.Fatal("unknown stage", err)
 	}
@@ -122,16 +136,23 @@ func TestConnectionQueueActions(t *testing.T) {
 	if cy, err = s.SetConnectionStage(ctx, id(cy), cy.Revision, "to_contact"); err != nil {
 		t.Fatal(err)
 	}
-	q, err = s.ConnectionQueue(ctx, now)
+	q, err := s.ConnectionQueue(ctx, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(q.Connections) != 3 || q.Connections[0]["name"] != "Ada" || q.Connections[1]["name"] != "Cy" || q.Connections[2]["name"] != "Bob" || q.Revisions[id(bob)] != bob.Revision {
 		t.Fatalf("queue order %+v", q)
 	}
+	return ada, bob, cy
+}
 
-	// Snooze: after today, within a year, only for queued people.
-	plain := queuePerson(t, s, "Plain", nil)
+// checkQueueSnooze checks snoozes are after today, within a year and only for
+// queued people, and that moving clears one. It returns cy as saved.
+func checkQueueSnooze(t *testing.T, s *Store, now time.Time, plain, cy Result) Result {
+	t.Helper()
+	ctx := context.Background()
+	id := func(r Result) string { return connectionID(t, r) }
+	var err error
 	if _, err = s.SnoozeConnection(ctx, id(plain), plain.Revision, "2026-12-06", now); !errors.Is(err, ErrInvalid) {
 		t.Fatal("snoozed someone not queued", err)
 	}
@@ -146,15 +167,24 @@ func TestConnectionQueueActions(t *testing.T) {
 		}
 	}
 	// Snoozed people stay in the listing; clients hide them by date.
-	if q, err = s.ConnectionQueue(ctx, now); err != nil || len(q.Connections) != 3 || q.Connections[1]["snoozedUntil"] != "2026-12-06" {
+	q, err := s.ConnectionQueue(ctx, now)
+	if err != nil || len(q.Connections) != 3 || q.Connections[1]["snoozedUntil"] != "2026-12-06" {
 		t.Fatalf("snoozed listing %+v %v", q, err)
 	}
 	// Moving clears the snooze.
 	if cy, err = s.SetConnectionStage(ctx, id(cy), cy.Revision, "messaged"); err != nil || cy.Entry["snoozedUntil"] != nil {
 		t.Fatal(cy, err)
 	}
+	return cy
+}
 
-	// Sent: last contact becomes today, the stage advances, the week counts it.
+// checkQueueSent checks a send sets last contact to today, advances the stage
+// and counts in the week. It returns ada and bob as saved.
+func checkQueueSent(t *testing.T, s *Store, now time.Time, plain, ada, bob, cy Result) (Result, Result) {
+	t.Helper()
+	ctx := context.Background()
+	id := func(r Result) string { return connectionID(t, r) }
+	var err error
 	if _, _, err = s.MarkConnectionSent(ctx, id(plain), plain.Revision, now); !errors.Is(err, ErrInvalid) {
 		t.Fatal("sent to someone not queued", err)
 	}
@@ -192,9 +222,16 @@ func TestConnectionQueueActions(t *testing.T) {
 	if cy, _, err = s.MarkConnectionSent(ctx, id(cy), cy.Revision, now); err != nil || cy.Entry["lastContactedOn"] != "2026-12-25" || cy.Entry["stage"] != "follow_up" {
 		t.Fatal(cy, err)
 	}
+	return ada, bob
+}
 
-	// Next week starts a new count; deleting a person keeps their sends.
-	q, err = s.ConnectionQueue(ctx, now.Add(24*time.Hour))
+// checkQueueWeeks checks the next week starts a new count and deleting a
+// person keeps their sends. It returns ada as saved.
+func checkQueueWeeks(t *testing.T, s *Store, now time.Time, ada, bob Result) Result {
+	t.Helper()
+	ctx := context.Background()
+	id := func(r Result) string { return connectionID(t, r) }
+	q, err := s.ConnectionQueue(ctx, now.Add(24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,6 +240,7 @@ func TestConnectionQueueActions(t *testing.T) {
 	}
 	// A send on the week's first day counts in that week, not the one before.
 	monday := now.Add(24 * time.Hour)
+	var week CatchUpWeek
 	if ada, week, err = s.MarkConnectionSent(ctx, id(ada), ada.Revision, monday); err != nil || week.Start != "2026-11-30" || week.Sent != 1 {
 		t.Fatalf("monday send %+v %v", week, err)
 	}
@@ -212,8 +250,16 @@ func TestConnectionQueueActions(t *testing.T) {
 	if q, err = s.ConnectionQueue(ctx, now); err != nil || q.Week.Sent != 3 {
 		t.Fatalf("after delete %+v %v", q.Week, err)
 	}
+	return ada
+}
 
-	// Remove.
+// checkQueueRemoveAndTarget removes ada from the queue and checks the weekly
+// target's bounds.
+func checkQueueRemoveAndTarget(t *testing.T, s *Store, now time.Time, ada Result) {
+	t.Helper()
+	ctx := context.Background()
+	id := func(r Result) string { return connectionID(t, r) }
+	var err error
 	if ada, err = s.SetConnectionStage(ctx, id(ada), ada.Revision, ""); err != nil || ada.Entry["stage"] != nil {
 		t.Fatal(ada, err)
 	}
@@ -227,10 +273,10 @@ func TestConnectionQueueActions(t *testing.T) {
 			t.Fatal("target", target, err)
 		}
 	}
-	if week, err = s.SetCatchUpTarget(ctx, 5, now); err != nil || week.Target != 5 || week.Sent != 3 {
+	if week, err := s.SetCatchUpTarget(ctx, 5, now); err != nil || week.Target != 5 || week.Sent != 3 {
 		t.Fatal(week, err)
 	}
-	if q, err = s.ConnectionQueue(ctx, now); err != nil || q.Week.Target != 5 {
+	if q, err := s.ConnectionQueue(ctx, now); err != nil || q.Week.Target != 5 {
 		t.Fatal(q.Week, err)
 	}
 }
@@ -250,7 +296,7 @@ func TestConnectionStageSurvivesReimportAndArchive(t *testing.T) {
 	if _, ok := ada.Entry["stage"]; ok {
 		t.Fatalf("imported with a stage: %v", ada.Entry)
 	}
-	id := ada.Entry["id"].(string)
+	id := as[string](t, ada.Entry["id"])
 	r, err := s.SetConnectionStage(ctx, id, ada.Revision, "follow_up")
 	if err != nil {
 		t.Fatal(err)
@@ -270,27 +316,32 @@ func TestConnectionStageSurvivesReimportAndArchive(t *testing.T) {
 	if after.Entry["role"] != "Staff SRE" || after.Entry["stage"] != "follow_up" || after.Entry["snoozedUntil"] == nil {
 		t.Fatalf("re-import lost the stage: %v", after.Entry)
 	}
+	checkStageArchive(t, s, id, after.Entry["snoozedUntil"])
+}
 
+// checkStageArchive exports s, imports the archive into a new store and
+// checks connection id keeps its stage and snooze.
+func checkStageArchive(t *testing.T, s *Store, id string, snoozedUntil any) {
+	t.Helper()
+	ctx := context.Background()
 	var out bytes.Buffer
-	if err = s.Export(ctx, &out); err != nil {
+	if err := s.Export(ctx, &out); err != nil {
 		t.Fatal(err)
 	}
 	var workspace map[string]any
-	if err = json.Unmarshal(out.Bytes(), &workspace); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, out.Bytes(), &workspace)
 	for _, key := range []string{"notes", "weeks", "books", "companies", "documents"} {
 		if workspace[key] == nil {
 			workspace[key] = []any{}
 		}
 	}
-	raw, _ := json.Marshal(workspace)
+	raw := mustMarshal(t, workspace)
 	restored := testStore(t)
-	if _, err = restored.Import(ctx, bytes.NewReader(raw), Source{Store: "fixture", Key: "stages", Checksum: uuid.NewString(), Archive: "test"}, false); err != nil {
+	if _, err := restored.Import(ctx, bytes.NewReader(raw), Source{Store: "fixture", Key: "stages", Checksum: uuid.NewString(), Archive: "test"}, false); err != nil {
 		t.Fatal(err)
 	}
 	back, err := restored.Detail(ctx, "connection", id)
-	if err != nil || back.Entry["stage"] != "follow_up" || back.Entry["snoozedUntil"] != after.Entry["snoozedUntil"] {
+	if err != nil || back.Entry["stage"] != "follow_up" || back.Entry["snoozedUntil"] != snoozedUntil {
 		t.Fatalf("archive lost the stage: %v %v", back.Entry, err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -36,10 +37,11 @@ func writeDependencies(ctx context.Context, tx *sql.Tx, id string, deps []any) e
     UNION ALL SELECT d.depends_on_id, r.path || d.depends_on_id::text FROM reach r JOIN goal_dependencies d ON d.goal_id=r.id WHERE NOT d.depends_on_id::text=ANY(r.path)
   ) SELECT array_to_json(path) FROM reach WHERE id=$2::uuid LIMIT 1`, dep, id).Scan(&raw)
 		if err == nil {
-			json.Unmarshal(raw, &path)
+			// The path only decorates the message; the cycle is reported either way.
+			_ = json.Unmarshal(raw, &path)
 			return fmt.Errorf("%w: dependency cycle: %s → %s", ErrInvalid, id, strings.Join(path, " → "))
 		}
-		if err != sql.ErrNoRows {
+		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, "INSERT INTO goal_dependencies(goal_id,depends_on_id,position) VALUES($1,$2,$3)", id, dep, position); err != nil {

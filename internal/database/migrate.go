@@ -14,14 +14,22 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
+// SchemaVersion is the migration version this build expects.
 const SchemaVersion = 37
 
+var (
+	errSchemaNewer      = errors.New("database schema is newer than application")
+	errChecksumMismatch = errors.New("applied migration checksum mismatch")
+)
+
+// Migrate applies pending migrations in one transaction, refusing to run when
+// an applied migration's checksum no longer matches its file.
 func (s *Store) Migrate(ctx context.Context) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(724193601)"); err != nil {
 		return err
 	}
@@ -33,7 +41,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		return err
 	}
 	if n > SchemaVersion {
-		return fmt.Errorf("database schema is newer than application")
+		return errSchemaNewer
 	}
 	files, err := migrations.ReadDir("migrations")
 	if err != nil {
@@ -41,20 +49,20 @@ func (s *Store) Migrate(ctx context.Context) error {
 	}
 	for _, file := range files {
 		name := file.Name()
-		version, err := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
-		if err != nil {
-			return err
+		version, atoiErr := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
+		if atoiErr != nil {
+			return atoiErr
 		}
-		migrationSQL, err := migrations.ReadFile("migrations/" + name)
-		if err != nil {
-			return err
+		migrationSQL, readErr := migrations.ReadFile("migrations/" + name)
+		if readErr != nil {
+			return readErr
 		}
 		checksum := fmt.Sprintf("%x", sha256.Sum256(migrationSQL))
 		var stored string
 		err = tx.QueryRowContext(ctx, "SELECT checksum FROM schema_migrations WHERE version=$1", version).Scan(&stored)
 		if err == nil {
 			if stored != checksum {
-				return fmt.Errorf("applied migration checksum mismatch for version %d (%s): database has %s, file has %s", version, name, stored, checksum)
+				return fmt.Errorf("%w for version %d (%s): database has %s, file has %s", errChecksumMismatch, version, name, stored, checksum)
 			}
 			continue
 		}

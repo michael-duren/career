@@ -3,9 +3,10 @@ package database
 import (
 	"context"
 	"errors"
-	"github.com/michael-duren/career-strategy/internal/scheduler"
 	"testing"
 	"time"
+
+	"github.com/michael-duren/career-strategy/internal/scheduler"
 )
 
 func TestSchedulerGoogleCredentialsRevisionsAndDisconnect(t *testing.T) {
@@ -34,7 +35,7 @@ func TestSchedulerGoogleCredentialsRevisionsAndDisconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Credentials = nil
-	c, err = s.SaveSchedulerGoogle(ctx, c, c.Revision)
+	_, err = s.SaveSchedulerGoogle(ctx, c, c.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +116,7 @@ func TestSchedulerGoogleProgressCannotCompleteNewDesiredWork(t *testing.T) {
 	if got := mappings[0]; got.DesiredFingerprint != "new" || got.DesiredGeneration != 4 || got.SyncedFingerprint != "" || got.EventID != "stable" {
 		t.Fatalf("stale completion overwrote desired progress: %+v", got)
 	}
-	if err := s.CompleteSchedulerGoogleMapping(ctx, newer); err != nil {
+	if err = s.CompleteSchedulerGoogleMapping(ctx, newer); err != nil {
 		t.Fatal(err)
 	}
 	mappings, err = s.SchedulerGoogleMappings(ctx, "account")
@@ -124,7 +125,7 @@ func TestSchedulerGoogleProgressCannotCompleteNewDesiredWork(t *testing.T) {
 	}
 	replacement := newer
 	replacement.EventID = "replacement"
-	if err := s.PrepareSchedulerGoogleMapping(ctx, replacement); err != nil {
+	if err = s.PrepareSchedulerGoogleMapping(ctx, replacement); err != nil {
 		t.Fatal(err)
 	}
 	mappings, err = s.SchedulerGoogleMappings(ctx, "account")

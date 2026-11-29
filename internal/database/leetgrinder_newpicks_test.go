@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -30,10 +31,10 @@ func TestLeetgrinderTodayPicksNewFromTodos(t *testing.T) {
 	attempt := func(slug string, at time.Time) {
 		t.Helper()
 		a := leetgrinder.Attempt{ID: uuid.NewString(), ProblemSlug: slug, Outcome: "unfinished", Minutes: 25}
-		if _, err := s.SaveLeetgrinderAttempt(ctx, a, ""); err != nil {
+		if _, err = s.SaveLeetgrinderAttempt(ctx, a, ""); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.DB.Exec("UPDATE leetgrinder_attempts SET created_at=$1 WHERE id=$2", at, a.ID); err != nil {
+		if _, err = s.DB.Exec("UPDATE leetgrinder_attempts SET created_at=$1 WHERE id=$2", at, a.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -46,33 +47,43 @@ func TestLeetgrinderTodayPicksNewFromTodos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	picks := func(today leetgrinder.Today) []leetgrinder.NewPickItem {
-		out := []leetgrinder.NewPickItem{}
-		for _, p := range today.NewPicks {
-			p.Problem = leetgrinder.Problem{Slug: p.Problem.Slug}
-			out = append(out, p)
-		}
-		return out
-	}
 	want := []leetgrinder.NewPickItem{
 		{Slot: 1, Problem: leetgrinder.Problem{Slug: "binary-search"}},
 		{Slot: 2, Problem: leetgrinder.Problem{Slug: "two-sum"}, SetTitle: "Blind 75"},
 	}
 	// Concurrent first visits return the same plan. (The planner lock itself
 	// is proven by waitsForPlannerLock in the top-up and delete tests.)
+	concurrentNewPicks(t, s, now, want)
+	checkFrozenNewPicks(t, s, now, attempt, want)
+	checkNewPicksAfterSetDelete(t, s, now, set.ID)
+	checkNewPicksOff(t, s, now, settings.Revision)
+}
+
+// newPickSlugs returns today's new picks with each problem cut to its slug.
+func newPickSlugs(today leetgrinder.Today) []leetgrinder.NewPickItem {
+	out := make([]leetgrinder.NewPickItem, 0, len(today.NewPicks))
+	for _, p := range today.NewPicks {
+		p.Problem = leetgrinder.Problem{Slug: p.Problem.Slug}
+		out = append(out, p)
+	}
+	return out
+}
+
+// concurrentNewPicks runs four first visits at once and checks each returns
+// the picks want.
+func concurrentNewPicks(t *testing.T, s *Store, now time.Time, want []leetgrinder.NewPickItem) {
+	t.Helper()
 	var wg sync.WaitGroup
 	got := make(chan []leetgrinder.NewPickItem, 4)
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			today, err := s.LeetgrinderToday(ctx, now)
+		wg.Go(func() {
+			today, err := s.LeetgrinderToday(context.Background(), now)
 			if err != nil {
 				t.Error(err)
 				return
 			}
-			got <- picks(today)
-		}()
+			got <- newPickSlugs(today)
+		})
 	}
 	wg.Wait()
 	close(got)
@@ -81,6 +92,14 @@ func TestLeetgrinderTodayPicksNewFromTodos(t *testing.T) {
 			t.Fatalf("picks %+v, want %+v", p, want)
 		}
 	}
+}
+
+// checkFrozenNewPicks checks attempts mark picks done, finished picks are not
+// replaced the same day, and a later day plans from the todos left.
+func checkFrozenNewPicks(t *testing.T, s *Store, now time.Time, attempt func(string, time.Time), want []leetgrinder.NewPickItem) {
+	t.Helper()
+	ctx := context.Background()
+	picks := newPickSlugs
 	// An attempt marks its pick done; the next pick is the first left.
 	attempt("binary-search", now.Add(-time.Hour))
 	today, err := s.LeetgrinderToday(ctx, now)
@@ -115,10 +134,21 @@ func TestLeetgrinderTodayPicksNewFromTodos(t *testing.T) {
 	}; !reflect.DeepEqual(picks(today), want) {
 		t.Fatalf("tomorrow %+v", picks(today))
 	}
+}
+
+// checkNewPicksAfterSetDelete checks deleting set setID keeps the frozen
+// picks, and a day with no todo left fills when one is queued.
+func checkNewPicksAfterSetDelete(t *testing.T, s *Store, now time.Time, setID string) {
+	t.Helper()
+	ctx := context.Background()
+	picks := newPickSlugs
+	tomorrow := now.AddDate(0, 0, 1)
 	// Deleting the set keeps the frozen picks without a set name.
-	if err = s.DeleteLeetgrinderTodoSet(ctx, set.ID); err != nil {
+	if err := s.DeleteLeetgrinderTodoSet(ctx, setID); err != nil {
 		t.Fatal(err)
 	}
+	var today leetgrinder.Today
+	var err error
 	if today, err = s.LeetgrinderToday(ctx, tomorrow); err != nil || len(today.NewPicks) != 2 || today.NewPicks[0].SetTitle != "" {
 		t.Fatalf("after set delete: %+v %v", today.NewPicks, err)
 	}
@@ -135,14 +165,23 @@ func TestLeetgrinderTodayPicksNewFromTodos(t *testing.T) {
 	if today, err = s.LeetgrinderToday(ctx, later); err != nil || !reflect.DeepEqual(picks(today), []leetgrinder.NewPickItem{{Slot: 1, Problem: leetgrinder.Problem{Slug: "house-robber"}}}) {
 		t.Fatalf("queued later: %+v %v", picks(today), err)
 	}
-	if _, ok, err := s.leetgrinderTodayPlanned(ctx, later); err != nil || !ok {
-		t.Fatalf("empty todo queue needs planning: %v %v", ok, err)
+	if _, ok, planErr := s.leetgrinderTodayPlanned(ctx, later); planErr != nil || !ok {
+		t.Fatalf("empty todo queue needs planning: %v %v", ok, planErr)
 	}
-	// Turned off, a day picks nothing and frozen picks are hidden.
+}
+
+// checkNewPicksOff turns new picks off and checks a day picks nothing and
+// frozen picks are hidden.
+func checkNewPicksOff(t *testing.T, s *Store, now time.Time, revision string) {
+	t.Helper()
+	ctx := context.Background()
+	tomorrow := now.AddDate(0, 0, 1)
+	var today leetgrinder.Today
+	var err error
 	if _, err = s.AddLeetgrinderTodoItem(ctx, "", "climbing-stairs"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.UpdateLeetgrinderSettings(ctx, settings.Revision, func(v *leetgrinder.Settings) error { v.NewFromTodos = false; return nil }); err != nil {
+	if _, err = s.UpdateLeetgrinderSettings(ctx, revision, func(v *leetgrinder.Settings) error { v.NewFromTodos = false; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if today, err = s.LeetgrinderToday(ctx, now.AddDate(0, 0, 3)); err != nil || len(today.NewPicks) != 0 {
@@ -186,7 +225,7 @@ func newPicksStore(t *testing.T, zone string, goal int) (*Store, func(slug strin
 }
 
 func newPickSlots(today leetgrinder.Today) []string {
-	var out []string
+	out := make([]string, 0, len(today.NewPicks))
 	for _, p := range today.NewPicks {
 		out = append(out, fmt.Sprintf("%d:%s:%s", p.Slot, p.Problem.Slug, p.SetTitle))
 	}
@@ -224,7 +263,8 @@ func TestLeetgrinderNewPicksTopUp(t *testing.T) {
 	if want := []string{"1:two-sum:"}; err != nil || !reflect.DeepEqual(newPickSlots(today), want) || !today.NewPicksShort() {
 		t.Fatalf("first plan %v: %v", newPickSlots(today), err)
 	}
-	if _, ok, err := s.leetgrinderTodayPlanned(ctx, now); err != nil || !ok {
+	_, ok, err := s.leetgrinderTodayPlanned(ctx, now)
+	if err != nil || !ok {
 		t.Fatalf("short day with nothing queued plans again: %v %v", ok, err)
 	}
 	for _, slug := range []string{"valid-anagram", "group-anagrams"} {
@@ -232,17 +272,17 @@ func TestLeetgrinderNewPicksTopUp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, ok, err := s.leetgrinderTodayPlanned(ctx, now); err != nil || ok {
+	if _, ok, err = s.leetgrinderTodayPlanned(ctx, now); err != nil || ok {
 		t.Fatalf("queued todo not planned: %v %v", ok, err)
 	}
 	// The top-up takes the planner lock, so concurrent visits agree on it.
 	done := make(chan []string, 1)
 	waitsForPlannerLock(t, s, func() {
-		today, err := s.LeetgrinderToday(ctx, now)
-		if err != nil {
-			t.Error(err)
+		locked, lockedErr := s.LeetgrinderToday(ctx, now)
+		if lockedErr != nil {
+			t.Error(lockedErr)
 		}
-		done <- newPickSlots(today)
+		done <- newPickSlots(locked)
 	})
 	if slots, want := <-done, []string{"1:two-sum:", "2:valid-anagram:"}; !reflect.DeepEqual(slots, want) {
 		t.Fatalf("top-up %v, want %v", slots, want)
@@ -434,7 +474,16 @@ func TestLeetgrinderNewPicksFailureKeepsReviewPlan(t *testing.T) {
 	if err = s.PlanLeetgrinderToday(ctx, now); err == nil || !strings.Contains(err.Error(), "injected") {
 		t.Fatalf("new-pick failure not reported: %v", err)
 	}
+	checkNewPickFailureServesDay(t, s, now)
+}
+
+// checkNewPickFailureServesDay checks a failed new-pick plan keeps the review
+// plan, today's view is still served with the failure, and a retry picks.
+func checkNewPickFailureServesDay(t *testing.T, s *Store, now time.Time) {
+	t.Helper()
+	ctx := context.Background()
 	var goals, reviews, picks int
+	var err error
 	if err = s.DB.QueryRow("SELECT (SELECT count(*) FROM leetgrinder_daily_goal), (SELECT count(*) FROM leetgrinder_review_plan), (SELECT count(*) FROM leetgrinder_new_plan)").Scan(&goals, &reviews, &picks); err != nil || goals != 1 || reviews != 1 || picks != 0 {
 		t.Fatalf("after failure: goals %d reviews %d picks %d: %v", goals, reviews, picks, err)
 	}
@@ -477,14 +526,14 @@ func TestLeetgrinderNewPicksTurnedOnSameDay(t *testing.T) {
 	if _, err = s.AddLeetgrinderTodoItem(ctx, "", "two-sum"); err != nil {
 		t.Fatal(err)
 	}
-	if today, err := s.LeetgrinderToday(ctx, now); err != nil || len(today.NewPicks) != 0 {
-		t.Fatalf("off: %v %v", newPickSlots(today), err)
+	if today, todayErr := s.LeetgrinderToday(ctx, now); todayErr != nil || len(today.NewPicks) != 0 {
+		t.Fatalf("off: %v %v", newPickSlots(today), todayErr)
 	}
 	if _, err = s.UpdateLeetgrinderSettings(ctx, settings.Revision, func(v *leetgrinder.Settings) error { v.NewFromTodos = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if today, err := s.LeetgrinderToday(ctx, now); err != nil || !reflect.DeepEqual(newPickSlots(today), []string{"1:two-sum:"}) {
-		t.Fatalf("turned on: %v %v", newPickSlots(today), err)
+	if today, todayErr := s.LeetgrinderToday(ctx, now); todayErr != nil || !reflect.DeepEqual(newPickSlots(today), []string{"1:two-sum:"}) {
+		t.Fatalf("turned on: %v %v", newPickSlots(today), todayErr)
 	}
 }
 
@@ -506,15 +555,15 @@ func TestLeetgrinderTodoPicksFollowSetOrder(t *testing.T) {
 	}
 	next := func() []string {
 		t.Helper()
-		items, err := s.LeetgrinderNextTodoItems(ctx, 10)
-		if err != nil {
-			t.Fatal(err)
+		items, itemsErr := s.LeetgrinderNextTodoItems(ctx, 10)
+		if itemsErr != nil {
+			t.Fatal(itemsErr)
 		}
-		candidates, err := leetgrinderNewPickCandidates(ctx, s.DB, time.Now(), nil, 10)
-		if err != nil {
-			t.Fatal(err)
+		candidates, candidatesErr := leetgrinderNewPickCandidates(ctx, s.DB, time.Now(), nil, 10)
+		if candidatesErr != nil {
+			t.Fatal(candidatesErr)
 		}
-		out := []string{}
+		out := make([]string, 0, len(items))
 		for i, item := range items {
 			if candidates[i].Slug != item.Problem.Slug {
 				t.Fatalf("new picks %v differ from next todos at %d", candidates, i)

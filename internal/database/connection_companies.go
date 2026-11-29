@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -22,6 +23,7 @@ type ConnectionCompany struct {
 	People          []ConnectionSample `json:"people"`
 }
 
+// ConnectionSample is one person listed under a ConnectionCompany.
 type ConnectionSample struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
@@ -31,6 +33,7 @@ type ConnectionSample struct {
 	Stage string `json:"stage,omitempty"`
 }
 
+// ConnectionCompanyFilter narrows, sorts and pages ConnectionCompanies.
 type ConnectionCompanyFilter struct {
 	Query          string // company name substring, case-insensitive
 	Role           string // only count people whose role contains this, case-insensitive
@@ -41,6 +44,7 @@ type ConnectionCompanyFilter struct {
 	People         int // people listed per company
 }
 
+// ConnectionCompanyPage is one page of ConnectionCompanies.
 type ConnectionCompanyPage struct {
 	Companies  []ConnectionCompany `json:"companies"`
 	Total      int                 `json:"total"`
@@ -119,6 +123,7 @@ func (t *companyTracker) add(c linkedin.Company) {
 
 type companyGroup struct {
 	ConnectionCompany
+
 	spellings map[string]int
 	people    []ConnectionSample
 }
@@ -134,19 +139,37 @@ func (s *Store) ConnectionCompanies(ctx context.Context, f ConnectionCompanyFilt
 	if err != nil {
 		return page, err
 	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT id::text,name,role,company_name,to_char(last_contacted_on,'YYYY-MM-DD'),COALESCE(stage,'') FROM connections WHERE company_name<>''")
+	groups, err := groupConnections(ctx, s.DB, strings.ToLower(strings.TrimSpace(f.Role)))
 	if err != nil {
 		return page, err
 	}
+	out := filterCompanyGroups(groups, f, tracker)
+	sortConnectionCompanies(out, f.Sort)
+	page.Total = len(out)
+	start := min(f.Offset, len(out))
+	end := min(start+f.Limit, len(out))
+	page.Companies = out[start:end]
+	if end < len(out) {
+		page.NextOffset = &end
+	}
+	return page, nil
+}
+
+// groupConnections groups connections whose role contains role (when set) by
+// normalized company name.
+func groupConnections(ctx context.Context, q queryer, role string) (map[string]*companyGroup, error) {
+	rows, err := q.QueryContext(ctx, "SELECT id::text,name,role,company_name,to_char(last_contacted_on,'YYYY-MM-DD'),COALESCE(stage,'') FROM connections WHERE company_name<>''")
+	if err != nil {
+		return nil, err
+	}
 	defer rows.Close()
-	role := strings.ToLower(strings.TrimSpace(f.Role))
 	groups := map[string]*companyGroup{}
 	for rows.Next() {
 		var p ConnectionSample
 		var company string
 		var last sql.NullString
 		if err = rows.Scan(&p.ID, &p.Name, &p.Role, &company, &last, &p.Stage); err != nil {
-			return page, err
+			return nil, err
 		}
 		if role != "" && !strings.Contains(strings.ToLower(p.Role), role) {
 			continue
@@ -166,9 +189,12 @@ func (s *Store) ConnectionCompanies(ctx context.Context, f ConnectionCompanyFilt
 		g.LastContactedOn = max(g.LastContactedOn, p.LastContactedOn)
 		g.people = append(g.people, p)
 	}
-	if err = rows.Err(); err != nil {
-		return page, err
-	}
+	return groups, rows.Err()
+}
+
+// filterCompanyGroups names each group, applies f's query, size and tracked
+// filters, and keeps f.People of each group's warmest people.
+func filterCompanyGroups(groups map[string]*companyGroup, f ConnectionCompanyFilter, tracker *companyTracker) []ConnectionCompany {
 	query := strings.ToLower(strings.TrimSpace(f.Query))
 	out := []ConnectionCompany{}
 	for key, g := range groups {
@@ -191,24 +217,20 @@ func (s *Store) ConnectionCompanies(ctx context.Context, f ConnectionCompanyFilt
 		g.People = g.people[:min(len(g.people), f.People)]
 		out = append(out, g.ConnectionCompany)
 	}
+	return out
+}
+
+func sortConnectionCompanies(out []ConnectionCompany, sort string) {
 	slices.SortFunc(out, func(a, b ConnectionCompany) int {
 		byName := cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.Name, b.Name))
-		switch f.Sort {
-		case "name":
+		switch sort {
+		case fieldName:
 			return byName
 		case "recent":
 			return cmp.Or(strings.Compare(b.LastContactedOn, a.LastContactedOn), b.Connections-a.Connections, byName)
 		}
 		return cmp.Or(b.Connections-a.Connections, byName)
 	})
-	page.Total = len(out)
-	start := min(f.Offset, len(out))
-	end := min(start+f.Limit, len(out))
-	page.Companies = out[start:end]
-	if end < len(out) {
-		page.NextOffset = &end
-	}
-	return page, nil
 }
 
 // mostCommon returns the most frequent key, breaking ties alphabetically.
@@ -222,6 +244,8 @@ func mostCommon(counts map[string]int) string {
 	return best
 }
 
+var errCompanyTitle = errors.New("title needs letters or digits")
+
 // AddedCompany reports what AddCompanies did with one requested company.
 type AddedCompany struct {
 	Title    string `json:"title"`
@@ -230,6 +254,7 @@ type AddedCompany struct {
 	Created  bool   `json:"created"`
 }
 
+// AddedCompanies is the result of AddCompanies.
 type AddedCompanies struct {
 	Companies []AddedCompany
 	// Linked counts unlinked connections now attached to the new companies.
@@ -245,12 +270,12 @@ type AddedCompanies struct {
 func (s *Store) AddCompanies(ctx context.Context, entries []Entity) (AddedCompanies, error) {
 	prepared := make([]Entity, len(entries))
 	for i, e := range entries {
-		p, err := PrepareSave("company", e)
-		if err == nil && !ValidCompanyName(fmt.Sprint(p["title"])) {
-			err = fmt.Errorf("title needs letters or digits")
+		p, err := PrepareSave(kindCompany, e)
+		if err == nil && !ValidCompanyName(fmt.Sprint(p[fieldTitle])) {
+			err = errCompanyTitle
 		}
 		if err != nil {
-			return AddedCompanies{}, fmt.Errorf("%w: company %d: %v", ErrInvalid, i+1, err)
+			return AddedCompanies{}, fmt.Errorf("%w: company %d: %w", ErrInvalid, i+1, err)
 		}
 		prepared[i] = p
 	}
@@ -258,7 +283,7 @@ func (s *Store) AddCompanies(ctx context.Context, entries []Entity) (AddedCompan
 	if err != nil {
 		return AddedCompanies{}, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	// Block concurrent company inserts so duplicate checks stay true until commit.
 	if _, err = tx.ExecContext(ctx, "LOCK TABLE companies IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 		return AddedCompanies{}, err
@@ -270,14 +295,14 @@ func (s *Store) AddCompanies(ctx context.Context, entries []Entity) (AddedCompan
 	results := make([]AddedCompany, len(prepared))
 	created := []string{}
 	for i, e := range prepared {
-		title, _ := e["title"].(string)
+		title, _ := e[fieldTitle].(string)
 		if slug := tracker.Match(title); slug != "" {
 			results[i] = AddedCompany{Title: tracker.titles[slug], Slug: slug}
 			continue
 		}
-		saved, err := saveTx(ctx, tx, "company", e, nil, false)
-		if err != nil {
-			return AddedCompanies{}, dbError(err)
+		saved, saveErr := saveTx(ctx, tx, kindCompany, e, nil, false)
+		if saveErr != nil {
+			return AddedCompanies{}, dbError(saveErr)
 		}
 		slug, _ := saved.Entry["slug"].(string)
 		created = append(created, slug)
@@ -287,7 +312,7 @@ func (s *Store) AddCompanies(ctx context.Context, entries []Entity) (AddedCompan
 	if len(created) == 0 {
 		return AddedCompanies{Companies: results}, nil
 	}
-	if err = bump(ctx, tx, "company"); err != nil {
+	if err = bump(ctx, tx, kindCompany); err != nil {
 		return AddedCompanies{}, err
 	}
 	linked, err := linkUnlinkedConnections(ctx, tx, created)
@@ -295,7 +320,7 @@ func (s *Store) AddCompanies(ctx context.Context, entries []Entity) (AddedCompan
 		return AddedCompanies{}, err
 	}
 	if linked > 0 {
-		if err = bump(ctx, tx, "connection"); err != nil {
+		if err = bump(ctx, tx, kindConnection); err != nil {
 			return AddedCompanies{}, err
 		}
 	}

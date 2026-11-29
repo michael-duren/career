@@ -2,10 +2,7 @@ package database
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"fmt"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -13,36 +10,12 @@ import (
 func TestLeetgrinderMigrationPreservesProgress(t *testing.T) {
 	s := emptyStore(t)
 	ctx := context.Background()
-	if _, err := s.DB.Exec(`CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
-		t.Fatal(err)
-	}
-	files, err := migrations.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
-		version, err := strconv.Atoi(strings.SplitN(file.Name(), "_", 2)[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if version > 9 {
-			continue
-		}
-		sql, err := migrations.ReadFile("migrations/" + file.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = s.DB.Exec(string(sql)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err = s.DB.Exec("INSERT INTO schema_migrations(version,checksum) VALUES($1,$2)", version, fmt.Sprintf("%x", sha256.Sum256(sql))); err != nil {
-			t.Fatal(err)
-		}
-	}
+	migrateThrough(t, s, 9)
+	var err error
 	if _, err = s.DB.Exec(`INSERT INTO bootcamp_attempts(id,problem_slug,outcome,minutes,assisted,notes,revision) VALUES('11111111-1111-4111-8111-111111111111','two-sum','solved',23,false,'Keep this history','22222222-2222-4222-8222-222222222222'); INSERT INTO bootcamp_completed_days(day) VALUES(1)`); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		if err = s.Migrate(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -67,32 +40,8 @@ func TestLeetgrinderMigrationPreservesProgress(t *testing.T) {
 func TestMigrateExistingNoteCreationSchema(t *testing.T) {
 	s := emptyStore(t)
 	ctx := context.Background()
-	if _, err := s.DB.Exec(`CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
-		t.Fatal(err)
-	}
-	files, err := migrations.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
-		version, err := strconv.Atoi(strings.SplitN(file.Name(), "_", 2)[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if version > 7 {
-			continue
-		}
-		sql, err := migrations.ReadFile("migrations/" + file.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = s.DB.Exec(string(sql)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err = s.DB.Exec("INSERT INTO schema_migrations(version,checksum) VALUES($1,$2)", version, fmt.Sprintf("%x", sha256.Sum256(sql))); err != nil {
-			t.Fatal(err)
-		}
-	}
+	migrateThrough(t, s, 7)
+	var err error
 	if _, err = s.DB.Exec(`ALTER TABLE notes ADD COLUMN created_at TIMESTAMPTZ; UPDATE notes SET created_at=updated_at;
  INSERT INTO schema_migrations(version,checksum) VALUES(8,'b9deff5f6bbab8fd20f638c59885fc335ed32e206e24d686e302399549eb5ea7');
  INSERT INTO notes(id,title,description,tags,body,revision,position,topic,created_at) VALUES('keep-me','Existing note','','{}','Preserve this body','revision-1',1,'work','2026-09-01T12:00:00Z')`); err != nil {
@@ -127,32 +76,8 @@ func TestMigrateExistingNoteCreationSchema(t *testing.T) {
 func TestLeetgrinderStruggleFlagMigration(t *testing.T) {
 	s := emptyStore(t)
 	ctx := context.Background()
-	if _, err := s.DB.Exec(`CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
-		t.Fatal(err)
-	}
-	files, err := migrations.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
-		version, err := strconv.Atoi(strings.SplitN(file.Name(), "_", 2)[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if version > 22 {
-			continue
-		}
-		sql, err := migrations.ReadFile("migrations/" + file.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = s.DB.Exec(string(sql)); err != nil {
-			t.Fatalf("%s: %v", file.Name(), err)
-		}
-		if _, err = s.DB.Exec("INSERT INTO schema_migrations(version,checksum) VALUES($1,$2)", version, fmt.Sprintf("%x", sha256.Sum256(sql))); err != nil {
-			t.Fatal(err)
-		}
-	}
+	migrateThrough(t, s, 22)
+	var err error
 	old := "now() - interval '30 days'"
 	if _, err = s.DB.Exec(`INSERT INTO leetgrinder_attempts(id,problem_slug,outcome,minutes,assisted,notes,revision,created_at,marked_at,wants_review) VALUES
 ('11111111-1111-4111-8111-111111111111','two-sum','struggled',30,false,'','21111111-1111-4111-8111-111111111111',` + old + `,` + old + `,false),
@@ -177,6 +102,9 @@ func TestLeetgrinderStruggleFlagMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 		got[slug] = recent
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	want := map[string]bool{"two-sum": true, "valid-anagram": true, "lru-cache": false, "binary-search": false}
 	for slug, recent := range want {
@@ -208,7 +136,7 @@ func TestLeetgrinderAttemptSlugIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if _, err = tx.ExecContext(ctx, "SET LOCAL enable_seqscan=off"); err != nil {
 		t.Fatal(err)
 	}
@@ -225,6 +153,9 @@ func TestLeetgrinderAttemptSlugIndex(t *testing.T) {
 		}
 		plan.WriteString(line + "\n")
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(plan.String(), "leetgrinder_attempts_problem_slug_created_at_idx") {
 		t.Fatalf("done_at lookup does not use the index:\n%s", plan.String())
 	}
@@ -235,32 +166,8 @@ func TestLeetgrinderAttemptSlugIndex(t *testing.T) {
 func TestLeetgrinderTodoPositionMigration(t *testing.T) {
 	s := emptyStore(t)
 	ctx := context.Background()
-	if _, err := s.DB.Exec(`CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
-		t.Fatal(err)
-	}
-	files, err := migrations.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
-		version, err := strconv.Atoi(strings.SplitN(file.Name(), "_", 2)[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if version > 33 {
-			continue
-		}
-		sql, err := migrations.ReadFile("migrations/" + file.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = s.DB.Exec(string(sql)); err != nil {
-			t.Fatalf("%s: %v", file.Name(), err)
-		}
-		if _, err = s.DB.Exec("INSERT INTO schema_migrations(version,checksum) VALUES($1,$2)", version, fmt.Sprintf("%x", sha256.Sum256(sql))); err != nil {
-			t.Fatal(err)
-		}
-	}
+	migrateThrough(t, s, 33)
+	var err error
 	if _, err = s.DB.Exec(`INSERT INTO leetgrinder_problems(slug) VALUES('two-sum'),('valid-anagram'),('lru-cache');
 INSERT INTO leetgrinder_todo_sets(id,title) VALUES('11111111-1111-4111-8111-111111111111','A'),('11111111-1111-4111-8111-111111111112','B');
 INSERT INTO leetgrinder_todo_items(id,set_id,problem_slug,created_at) VALUES
@@ -287,6 +194,9 @@ INSERT INTO leetgrinder_todo_items(id,set_id,problem_slug,created_at) VALUES
 			t.Fatal(err)
 		}
 		got[id[len(id)-1:]] = position
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	want := map[string]sql.NullInt64{"1": {Int64: 2, Valid: true}, "2": {Int64: 0, Valid: true}, "3": {Int64: 1, Valid: true}, "4": {Int64: 0, Valid: true}, "5": {}}
 	for id, position := range want {

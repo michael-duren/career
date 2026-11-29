@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -29,7 +30,7 @@ func TestLeetgrinderAttempts(t *testing.T) {
 	}
 	conflicting := input
 	conflicting.Minutes++
-	if _, err := s.SaveLeetgrinderAttempt(ctx, conflicting, ""); !errors.Is(err, ErrConflict) {
+	if _, err = s.SaveLeetgrinderAttempt(ctx, conflicting, ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("conflicting retry: %v", err)
 	}
 	correction := original
@@ -42,11 +43,11 @@ func TestLeetgrinderAttempts(t *testing.T) {
 	if corrected.Revision == original.Revision || !corrected.CreatedAt.Equal(original.CreatedAt) || corrected.Outcome != "solved" || corrected.Assisted {
 		t.Fatalf("incorrect correction: %+v", corrected)
 	}
-	if _, err := s.SaveLeetgrinderAttempt(ctx, correction, original.Revision); !errors.Is(err, ErrConflict) {
+	if _, err = s.SaveLeetgrinderAttempt(ctx, correction, original.Revision); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale correction: %v", err)
 	}
 	correction.ProblemSlug = "three-sum"
-	if _, err := s.SaveLeetgrinderAttempt(ctx, correction, corrected.Revision); !errors.Is(err, ErrConflict) {
+	if _, err = s.SaveLeetgrinderAttempt(ctx, correction, corrected.Revision); !errors.Is(err, ErrConflict) {
 		t.Fatalf("changed problem: %v", err)
 	}
 	input.ID = uuid.NewString()
@@ -71,16 +72,14 @@ func TestLeetgrinderConcurrentCreate(t *testing.T) {
 	input := leetgrinder.Attempt{ID: uuid.NewString(), ProblemSlug: "two-sum", Outcome: "unfinished", Minutes: 1}
 	var wg sync.WaitGroup
 	results := make(chan leetgrinder.Attempt, 8)
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 8 {
+		wg.Go(func() {
 			a, err := s.SaveLeetgrinderAttempt(context.Background(), input, "")
 			if err != nil {
 				t.Error(err)
 			}
 			results <- a
-		}()
+		})
 	}
 	wg.Wait()
 	close(results)
@@ -216,32 +215,7 @@ func TestLeetgrinderTodoSetsMatchesPerSetItems(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sets, err := s.LeetgrinderTodoSets(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantIDs := []string{first.ID, second.ID, empty.ID, third.ID}
-	if len(sets) != len(wantIDs) {
-		t.Fatalf("got %d sets, want %d", len(sets), len(wantIDs))
-	}
-	doneCount := 0
-	for i, set := range sets {
-		if set.ID != wantIDs[i] {
-			t.Fatalf("set %d = %s, want %s", i, set.ID, wantIDs[i])
-		}
-		want, err := s.LeetgrinderTodoItems(ctx, set.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(set.Items, want) {
-			t.Fatalf("set %q items = %+v, want %+v", set.Title, set.Items, want)
-		}
-		for _, item := range set.Items {
-			if !item.DoneAt.IsZero() {
-				doneCount++
-			}
-		}
-	}
+	sets, doneCount := checkTodoSetsMatchItems(t, s, []string{first.ID, second.ID, empty.ID, third.ID})
 	if len(sets[2].Items) != 0 || sets[2].Items == nil {
 		t.Fatalf("empty set items = %#v, want empty non-nil", sets[2].Items)
 	}
@@ -257,4 +231,38 @@ func TestLeetgrinderTodoSetsMatchesPerSetItems(t *testing.T) {
 	if err != nil || len(standalone) != 1 || standalone[0].Problem.Slug != "contains-duplicate" {
 		t.Fatalf("standalone = %+v, %v", standalone, err)
 	}
+}
+
+// checkTodoSetsMatchItems checks LeetgrinderTodoSets lists the sets wantIDs in
+// order, each with the entries LeetgrinderTodoItems returns. It returns the
+// sets and how many of their entries are done.
+func checkTodoSetsMatchItems(t *testing.T, s *Store, wantIDs []string) ([]leetgrinder.TodoSet, int) {
+	t.Helper()
+	ctx := context.Background()
+	sets, err := s.LeetgrinderTodoSets(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sets) != len(wantIDs) {
+		t.Fatalf("got %d sets, want %d", len(sets), len(wantIDs))
+	}
+	doneCount := 0
+	for i, set := range sets {
+		if set.ID != wantIDs[i] {
+			t.Fatalf("set %d = %s, want %s", i, set.ID, wantIDs[i])
+		}
+		want, itemsErr := s.LeetgrinderTodoItems(ctx, set.ID)
+		if itemsErr != nil {
+			t.Fatal(itemsErr)
+		}
+		if !reflect.DeepEqual(set.Items, want) {
+			t.Fatalf("set %q items = %+v, want %+v", set.Title, set.Items, want)
+		}
+		for _, item := range set.Items {
+			if !item.DoneAt.IsZero() {
+				doneCount++
+			}
+		}
+	}
+	return sets, doneCount
 }

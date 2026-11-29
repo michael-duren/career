@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -26,7 +27,7 @@ var ErrTokenLimit = errors.New("too many active API tokens")
 
 const leetgrinderTokenColumns = "id,name,created_at,last_used_at,revoked_at"
 
-func scanLeetgrinderToken(row interface{ Scan(...any) error }) (leetgrinder.APIToken, error) {
+func scanLeetgrinderToken(row interface{ Scan(dest ...any) error }) (leetgrinder.APIToken, error) {
 	var t leetgrinder.APIToken
 	var used, revoked sql.NullTime
 	if err := row.Scan(&t.ID, &t.Name, &t.CreatedAt, &used, &revoked); err != nil {
@@ -56,7 +57,7 @@ func (s *Store) CreateLeetgrinderToken(ctx context.Context, name string) (leetgr
 	if err != nil {
 		return leetgrinder.APIToken{}, "", err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	// Serializes creators so the active-token cap holds under concurrency.
 	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(724193612)"); err != nil {
 		return leetgrinder.APIToken{}, "", err

@@ -13,6 +13,7 @@ import (
 	"github.com/michael-duren/career-strategy/internal/timefmt"
 )
 
+// SearchResult is one entry matched by Search.
 type SearchResult struct {
 	Kind  string `json:"kind"`
 	ID    string `json:"id"`
@@ -46,7 +47,10 @@ func (s *Store) SearchExcluding(ctx context.Context, query string, limit int, ki
 			excluded = append(excluded, k)
 		}
 	}
-	excludedJSON, _ := json.Marshal(excluded)
+	excludedJSON, err := json.Marshal(excluded)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT kind,id,title,body FROM (
 			SELECT 'note' kind,id,title,body,updated_at FROM notes
@@ -92,7 +96,7 @@ type SiteResult struct {
 
 // SiteSearchKinds are the kinds SiteSearch can return besides the entry
 // kinds: upcoming schedule sessions and Leetgrinder problems.
-var SiteSearchKinds = []string{"session", "problem"}
+var SiteSearchKinds = []string{searchKindSession, "problem"}
 
 // likeEscaper makes the query literal in ILIKE ... ESCAPE '\'.
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
@@ -117,7 +121,7 @@ func (s *Store) SiteSearch(ctx context.Context, query string, perKind int, kind 
 		}
 	}
 	out, totals := []SiteResult{}, map[string]int{}
-	if kind != "session" {
+	if kind != searchKindSession {
 		rows, err := s.DB.QueryContext(ctx, `
 			WITH entries AS (
 				SELECT 'note' kind,id,title,body,topic || ' · ' || to_char(cardinality(regexp_split_to_array(btrim(body), '\s+')) - (btrim(body) = '')::int, 'FM999,999,990') || ' words' context,updated_at sort_at,'' item_type FROM notes
@@ -198,7 +202,7 @@ func upcomingSessions(doc scheduler.Document, query string, now time.Time) []Sit
 	})
 	today := now.In(zone).Format("2006-01-02")
 	tomorrow := now.In(zone).AddDate(0, 0, 1).Format("2006-01-02")
-	out := []SiteResult{}
+	out := make([]SiteResult, 0, len(sessions))
 	for _, session := range sessions {
 		start, end := session.Plan.Start.In(zone), session.Plan.End.In(zone)
 		day := start.Format("Mon, Jan 2")
@@ -208,7 +212,7 @@ func upcomingSessions(doc scheduler.Document, query string, now time.Time) []Sit
 		case tomorrow:
 			day = "Tomorrow"
 		}
-		out = append(out, SiteResult{Kind: "session", ID: session.ID, Title: session.Assignment.Title, Context: day + " · " + timefmt.Range(start, end), TitleMatch: true})
+		out = append(out, SiteResult{Kind: searchKindSession, ID: session.ID, Title: session.Assignment.Title, Context: day + " · " + timefmt.Range(start, end), TitleMatch: true})
 	}
 	return out
 }

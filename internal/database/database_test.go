@@ -3,16 +3,19 @@ package database
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/google/uuid"
+	"maps"
 	"os"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func testStore(t *testing.T) *Store {
@@ -47,8 +50,58 @@ func emptyStore(t *testing.T) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { scoped.Close(); s.DB.Exec("DROP SCHEMA " + schema + " CASCADE"); s.Close() })
+	t.Cleanup(func() {
+		scoped.Close()
+		if _, err := s.DB.Exec("DROP SCHEMA " + schema + " CASCADE"); err != nil {
+			t.Errorf("drop test schema: %v", err)
+		}
+		s.Close()
+	})
 	return scoped
+}
+
+// as returns v as a T, failing the test when it is not one.
+func as[T any](t *testing.T, v any) T {
+	t.Helper()
+	x, ok := v.(T)
+	if !ok {
+		t.Fatalf("got %T, want %T", v, x)
+	}
+	return x
+}
+
+// mustUnmarshal decodes raw into v, failing the test on error.
+func mustUnmarshal(t *testing.T, raw []byte, v any) {
+	t.Helper()
+	if err := json.Unmarshal(raw, v); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// mustMarshal encodes v, failing the test on error.
+func mustMarshal(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// mustExec runs query, failing the test on error.
+func mustExec(t *testing.T, s *Store, query string, args ...any) {
+	t.Helper()
+	if _, err := s.DB.Exec(query, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// mustScan scans row into dest, failing the test on error.
+func mustScan(t *testing.T, row *sql.Row, dest ...any) {
+	t.Helper()
+	if err := row.Scan(dest...); err != nil {
+		t.Fatal(err)
+	}
 }
 func fixture(t *testing.T) []byte {
 	t.Helper()
@@ -68,16 +121,17 @@ func imported(t *testing.T) *Store {
 }
 
 // withNoteCreatedAt applies defaults that an archive gains when imported.
-func withNoteCreatedAt(workspace any) any {
-	data := workspace.(map[string]any)
-	for _, v := range data["notes"].([]any) {
-		n := v.(map[string]any)
+func withNoteCreatedAt(t *testing.T, workspace any) any {
+	t.Helper()
+	data := as[map[string]any](t, workspace)
+	for _, v := range as[[]any](t, data["notes"]) {
+		n := as[map[string]any](t, v)
 		if _, ok := n["createdAt"]; !ok && n["updatedAt"] != nil {
 			n["createdAt"] = n["updatedAt"]
 		}
 	}
-	for _, v := range data["goals"].([]any) {
-		goal := v.(map[string]any)
+	for _, v := range as[[]any](t, data["goals"]) {
+		goal := as[map[string]any](t, v)
 		if _, ok := goal["selectedWeekdays"]; !ok {
 			goal["selectedWeekdays"] = []any{float64(1), float64(2), float64(3), float64(4), float64(5), float64(6), float64(7)}
 		}
@@ -92,9 +146,9 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	var want, got any
-	json.Unmarshal(fixture(t), &want)
-	json.Unmarshal(b.Bytes(), &got)
-	if !reflect.DeepEqual(withNoteCreatedAt(want), got) {
+	mustUnmarshal(t, fixture(t), &want)
+	mustUnmarshal(t, b.Bytes(), &got)
+	if !reflect.DeepEqual(withNoteCreatedAt(t, want), got) {
 		t.Fatalf("round trip differs\n%s", b.String())
 	}
 	if err := s.Migrate(ctx); err != nil {
@@ -124,19 +178,19 @@ func TestConcurrentRevisionsAndChildren(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	results := make(chan error, 2)
-	for i := 0; i < 2; i++ {
-		wg.Add(1)
-		go func() { defer wg.Done(); _, e := s.Save(ctx, "note", n.Entry, &n.Revision); results <- e }()
+	for range 2 {
+		wg.Go(func() { _, e := s.Save(ctx, "note", n.Entry, &n.Revision); results <- e })
 	}
 	wg.Wait()
 	close(results)
 	success, conflicts := 0, 0
 	for e := range results {
-		if e == nil {
+		switch {
+		case e == nil:
 			success++
-		} else if errors.Is(e, ErrConflict) {
+		case errors.Is(e, ErrConflict):
 			conflicts++
-		} else {
+		default:
 			t.Fatal(e)
 		}
 	}
@@ -162,7 +216,7 @@ func TestConcurrentRevisionsAndChildren(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	s.DB.QueryRow("SELECT count(*) FROM connections WHERE company_slug IS NULL AND company_name='Example'").Scan(&count)
+	mustScan(t, s.DB.QueryRow("SELECT count(*) FROM connections WHERE company_slug IS NULL AND company_name='Example'"), &count)
 	if count != 1 {
 		t.Fatal("company delete should unlink, not remove, its connections")
 	}
@@ -189,7 +243,7 @@ func TestImportRollbackAndOptionalPresence(t *testing.T) {
 		t.Fatal(e)
 	}
 	var n int
-	s.DB.QueryRow("SELECT count(*) FROM notes").Scan(&n)
+	mustScan(t, s.DB.QueryRow("SELECT count(*) FROM notes"), &n)
 	if n != 0 {
 		t.Fatal("dry run wrote data")
 	}
@@ -197,7 +251,7 @@ func TestImportRollbackAndOptionalPresence(t *testing.T) {
 	if _, err := s.Import(ctx, bytes.NewReader(bad), source, false); err == nil {
 		t.Fatal("invalid import accepted")
 	}
-	s.DB.QueryRow("SELECT count(*) FROM notes").Scan(&n)
+	mustScan(t, s.DB.QueryRow("SELECT count(*) FROM notes"), &n)
 	if n != 0 {
 		t.Fatal("failed import wrote data")
 	}
@@ -210,24 +264,24 @@ func TestImportRollbackAndOptionalPresence(t *testing.T) {
 		t.Fatal(err)
 	}
 	var a, b any
-	json.Unmarshal(raw, &a)
-	json.Unmarshal(out.Bytes(), &b)
+	mustUnmarshal(t, raw, &a)
+	mustUnmarshal(t, out.Bytes(), &b)
 	if !reflect.DeepEqual(a, b) {
 		t.Fatalf("presence mismatch %s", out.String())
 	}
 }
 func TestValidation(t *testing.T) {
 	var w map[string]any
-	json.Unmarshal(fixture(t), &w)
+	mustUnmarshal(t, fixture(t), &w)
 	for kind, m := range models {
 		entries, _ := w[m.Collection].([]any)
 		for _, e := range entries {
-			if err := Validate(kind, e.(map[string]any)); err != nil {
+			if err := Validate(kind, as[map[string]any](t, e)); err != nil {
 				t.Fatalf("%s: %v", kind, err)
 			}
 		}
 	}
-	n := w["notes"].([]any)[0].(map[string]any)
+	n := as[map[string]any](t, as[[]any](t, w["notes"])[0])
 	n["unknown"] = true
 	if Validate("note", n) == nil {
 		t.Fatal("unknown field accepted")
@@ -255,7 +309,7 @@ func TestParentChildRollback(t *testing.T) {
 	if _, err = s.Save(ctx, "goal", g.Entry, &g.Revision); err == nil {
 		t.Fatal("child failure accepted")
 	}
-	after, _ := s.Detail(ctx, "goal", g.Entry["id"].(string))
+	after, _ := s.Detail(ctx, "goal", as[string](t, g.Entry["id"]))
 	if after.Revision != g.Revision || after.Entry["title"] == g.Entry["title"] {
 		t.Fatal("partial parent write")
 	}
@@ -270,9 +324,7 @@ func TestExportSnapshotDuringWrite(t *testing.T) {
 	before, _ := s.Detail(ctx, "note", "systems/nested-note")
 	w := &onFirstWrite{hook: func() {
 		edited := Entity{}
-		for k, v := range before.Entry {
-			edited[k] = v
-		}
+		maps.Copy(edited, before.Entry)
 		edited["title"] = "Changed while exporting"
 		if _, err := s.Save(ctx, "note", edited, &before.Revision); err != nil {
 			t.Fatal(err)
@@ -311,6 +363,7 @@ func TestExportSnapshotDuringWrite(t *testing.T) {
 
 type onFirstWrite struct {
 	bytes.Buffer
+
 	hook func()
 }
 
@@ -326,23 +379,12 @@ func (w *onFirstWrite) WriteString(p string) (int, error) { return w.Write([]byt
 
 func TestQueryPlans(t *testing.T) {
 	s := testStore(t)
-	ctx := context.Background()
 	_, err := s.DB.Exec(`INSERT INTO notes(id,title,topic,description,tags,body,revision,position) SELECT 'note-'||n,'Title '||n,CASE WHEN n%10=0 THEN 'Systems' ELSE 'General' END,'',ARRAY[]::text[],repeat('body ',2000),'revision-'||n,n FROM generate_series(1,1000) n; ANALYZE notes`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, query := range []string{`SELECT id,title,topic FROM notes WHERE topic='Systems' ORDER BY topic,title,id LIMIT 50`, `SELECT id,title,body,revision FROM notes WHERE id='note-500'`, `UPDATE notes SET title='Edited',revision='new' WHERE id='note-500' AND revision='revision-500'`} {
-		rows, err := s.DB.QueryContext(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+query)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var plan []string
-		for rows.Next() {
-			var line string
-			rows.Scan(&line)
-			plan = append(plan, line)
-		}
-		rows.Close()
+		plan := queryStrings(t, s, "EXPLAIN (ANALYZE, BUFFERS) "+query)
 		t.Log(query + "\n" + strings.Join(plan, "\n"))
 		if !strings.Contains(strings.Join(plan, "\n"), "Index") {
 			t.Fatal("expected indexed query path")
@@ -350,14 +392,36 @@ func TestQueryPlans(t *testing.T) {
 	}
 }
 
+// queryStrings returns the single text column of every row query returns.
+func queryStrings(t *testing.T, s *Store, query string, args ...any) []string {
+	t.Helper()
+	rows, err := s.DB.QueryContext(context.Background(), query, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var line string
+		if err = rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, line)
+	}
+	if err = rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func TestOptionalEntityPresence(t *testing.T) {
 	s := testStore(t)
 	var workspace Entity
-	json.Unmarshal(fixture(t), &workspace)
-	workspace["weeks"].([]any)[0].(map[string]any)["targets"] = map[string]any{"only-target": float64(0)}
+	mustUnmarshal(t, fixture(t), &workspace)
+	as[map[string]any](t, as[[]any](t, workspace["weeks"])[0])["targets"] = map[string]any{"only-target": float64(0)}
 	workspace["personalJournal"] = []any{}
 	workspace["goals"] = []any{}
-	raw, _ := json.Marshal(workspace)
+	raw := mustMarshal(t, workspace)
 	if _, err := s.Import(context.Background(), bytes.NewReader(raw), Source{Store: "fixture", Key: "content", Checksum: "presence", Archive: "test"}, false); err != nil {
 		t.Fatal(err)
 	}
@@ -366,8 +430,8 @@ func TestOptionalEntityPresence(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got Entity
-	json.Unmarshal(out.Bytes(), &got)
-	if !reflect.DeepEqual(withNoteCreatedAt(any(workspace)), any(got)) {
+	mustUnmarshal(t, out.Bytes(), &got)
+	if !reflect.DeepEqual(withNoteCreatedAt(t, any(workspace)), any(got)) {
 		t.Fatal("optional presence round trip differs")
 	}
 }
@@ -380,46 +444,53 @@ func TestTypeScriptProjectionParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	var expected Entity
-	json.Unmarshal(raw, &expected)
-	for _, v := range expected["books"].([]any) {
-		b := v.(map[string]any)
-		chapters, err := childJSON(ctx, s.DB, `SELECT json_build_object('index',source_line,'done',checked,'label',label) FROM book_checklist WHERE owner_slug=$1 AND section IN ('chapters','modules','sections') ORDER BY position`, b["slug"])
-		if err != nil || !reflect.DeepEqual(chapters, b["chapters"]) {
-			t.Fatalf("chapters differ: %v", err)
-		}
-		logs, err := childJSON(ctx, s.DB, `SELECT json_build_object('date',log_date,'text',text) FROM book_logs WHERE owner_slug=$1 ORDER BY position`, b["slug"])
-		if err != nil || !reflect.DeepEqual(logs, b["log"]) {
-			t.Fatalf("book logs differ: %v", err)
-		}
+	mustUnmarshal(t, raw, &expected)
+	for _, v := range as[[]any](t, expected["books"]) {
+		checkBookProjection(t, s, as[map[string]any](t, v))
 	}
-	for _, v := range expected["companies"].([]any) {
-		c := v.(map[string]any)
-		steps, err := childJSON(ctx, s.DB, `SELECT json_build_object('index',source_line,'completed',checked,'label',label) FROM company_checklist WHERE owner_slug=$1 AND section='steps' ORDER BY position`, c["slug"])
-		if err != nil || !reflect.DeepEqual(steps, c["steps"]) {
-			t.Fatalf("steps differ: %+v %v", steps, err)
-		}
-		var why string
-		s.DB.QueryRow("SELECT why FROM company_summaries WHERE company_slug=$1", c["slug"]).Scan(&why)
-		if why != c["why"] {
-			t.Fatal("why differs")
-		}
-		rows, err := s.DB.Query("SELECT text FROM company_logs WHERE owner_slug=$1 ORDER BY position", c["slug"])
-		if err != nil {
-			t.Fatal(err)
-		}
-		logs := []any{}
-		for rows.Next() {
-			var text string
-			rows.Scan(&text)
-			logs = append(logs, text)
-		}
-		rows.Close()
-		if !reflect.DeepEqual(logs, c["logEntries"]) {
-			t.Fatalf("company logs differ %+v", logs)
-		}
+	for _, v := range as[[]any](t, expected["companies"]) {
+		checkCompanyProjection(t, s, as[map[string]any](t, v))
 	}
 	if err = s.Rebuild(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// checkBookProjection compares book b's stored projection with the
+// TypeScript one.
+func checkBookProjection(t *testing.T, s *Store, b map[string]any) {
+	t.Helper()
+	ctx := context.Background()
+	chapters, err := childJSON(ctx, s.DB, `SELECT json_build_object('index',source_line,'done',checked,'label',label) FROM book_checklist WHERE owner_slug=$1 AND section IN ('chapters','modules','sections') ORDER BY position`, b["slug"])
+	if err != nil || !reflect.DeepEqual(chapters, b["chapters"]) {
+		t.Fatalf("chapters differ: %v", err)
+	}
+	logs, err := childJSON(ctx, s.DB, `SELECT json_build_object('date',log_date,'text',text) FROM book_logs WHERE owner_slug=$1 ORDER BY position`, b["slug"])
+	if err != nil || !reflect.DeepEqual(logs, b["log"]) {
+		t.Fatalf("book logs differ: %v", err)
+	}
+}
+
+// checkCompanyProjection compares company c's stored projection with the
+// TypeScript one.
+func checkCompanyProjection(t *testing.T, s *Store, c map[string]any) {
+	t.Helper()
+	steps, err := childJSON(context.Background(), s.DB, `SELECT json_build_object('index',source_line,'completed',checked,'label',label) FROM company_checklist WHERE owner_slug=$1 AND section='steps' ORDER BY position`, c["slug"])
+	if err != nil || !reflect.DeepEqual(steps, c["steps"]) {
+		t.Fatalf("steps differ: %+v %v", steps, err)
+	}
+	var why string
+	mustScan(t, s.DB.QueryRow("SELECT why FROM company_summaries WHERE company_slug=$1", c["slug"]), &why)
+	if why != c["why"] {
+		t.Fatal("why differs")
+	}
+	texts := queryStrings(t, s, "SELECT text FROM company_logs WHERE owner_slug=$1 ORDER BY position", c["slug"])
+	logs := make([]any, 0, len(texts))
+	for _, text := range texts {
+		logs = append(logs, text)
+	}
+	if !reflect.DeepEqual(logs, c["logEntries"]) {
+		t.Fatalf("company logs differ %+v", logs)
 	}
 }
 func TestNoteTodos(t *testing.T) {
@@ -442,7 +513,7 @@ func TestNoteTodos(t *testing.T) {
 		t.Fatal(err)
 	}
 	todos, _ := got.Entry["todos"].([]any)
-	if len(todos) != 2 || todos[0].(map[string]any)["title"] != "first" || todos[1].(map[string]any)["done"] != true {
+	if len(todos) != 2 || as[map[string]any](t, todos[0])["title"] != "first" || as[map[string]any](t, todos[1])["done"] != true {
 		t.Fatalf("todos not persisted in order: %+v", got.Entry["todos"])
 	}
 	delete(e, "todos")
@@ -483,9 +554,9 @@ func TestNoteCardSummary(t *testing.T) {
 	}
 	summary := func() map[string]any {
 		t.Helper()
-		page, err := s.List(ctx, "note", Filter{})
-		if err != nil {
-			t.Fatal(err)
+		page, listErr := s.List(ctx, "note", Filter{})
+		if listErr != nil {
+			t.Fatal(listErr)
 		}
 		for _, r := range page.Entries {
 			if r.Entry["id"] == "card-note" {
@@ -529,8 +600,8 @@ func TestImportedNoteCreatedAt(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Edits drop the archive's exact spelling, so compare instants.
-	before, _ := time.Parse(time.RFC3339Nano, n.Entry["createdAt"].(string))
-	after, _ := time.Parse(time.RFC3339Nano, saved.Entry["createdAt"].(string))
+	before, _ := time.Parse(time.RFC3339Nano, as[string](t, n.Entry["createdAt"]))
+	after, _ := time.Parse(time.RFC3339Nano, as[string](t, saved.Entry["createdAt"]))
 	if !after.Equal(before) {
 		t.Fatalf("edit replaced imported createdAt: %v != %v", after, before)
 	}

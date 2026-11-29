@@ -24,9 +24,9 @@ func migrateThrough(t *testing.T, s *Store, version int) {
 		t.Fatal(err)
 	}
 	for _, file := range files {
-		v, err := strconv.Atoi(strings.SplitN(file.Name(), "_", 2)[0])
-		if err != nil {
-			t.Fatal(err)
+		v, atoiErr := strconv.Atoi(strings.SplitN(file.Name(), "_", 2)[0])
+		if atoiErr != nil {
+			t.Fatal(atoiErr)
 		}
 		if v > version {
 			continue
@@ -59,13 +59,20 @@ func TestAppSettingsNewInstall(t *testing.T) {
 			t.Errorf("%s off by default", id)
 		}
 	}
+	checkAppSettingsUpdates(t, s)
+}
 
+// checkAppSettingsUpdates saves settings and checks they read back, and that
+// a change breaking a module dependency saves nothing.
+func checkAppSettingsUpdates(t *testing.T, s *Store) {
+	t.Helper()
+	ctx := context.Background()
 	theme, at := "vellum", time.Date(2026, 11, 2, 15, 4, 5, 0, time.UTC)
 	saved, err := s.UpdateAppSettings(ctx, modules.Patch{Modules: map[string]bool{"timeline": false, "notes": false}, Order: []string{"notes", "leetgrinder"}, Theme: &theme, SetupCompletedAt: &at})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err = s.AppSettings(ctx)
+	got, err := s.AppSettings(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,11 +5,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/google/uuid"
+	"maps"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func clipFixture() RunningClip {
@@ -21,12 +23,10 @@ func TestRunningValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"distanceKm", "durationMin"} {
-		copy := Entity{}
-		for k, v := range e {
-			copy[k] = v
-		}
-		copy[key] = 2000.0
-		if Validate("run", copy) == nil {
+		bounded := Entity{}
+		maps.Copy(bounded, e)
+		bounded[key] = 2000.0
+		if Validate("run", bounded) == nil {
 			t.Fatal("accepted out of bounds", key)
 		}
 	}
@@ -35,29 +35,7 @@ func TestRunningIdempotencyGroupingEditsAndClaims(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
 	input := clipFixture()
-	var wg sync.WaitGroup
-	results := make(chan RunningClip, 3)
-	for i := 0; i < 3; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			c, err := s.AddRunningClip(ctx, input)
-			if err != nil {
-				t.Error(err)
-			} else {
-				results <- c
-			}
-		}()
-	}
-	wg.Wait()
-	close(results)
-	var note string
-	for c := range results {
-		if note != "" && note != c.NoteID {
-			t.Fatal("duplicate run")
-		}
-		note = c.NoteID
-	}
+	note := addClipConcurrently(t, s, input)
 	second := clipFixture()
 	second.RecordedAt = input.RecordedAt.Add(5 * time.Minute)
 	c2, err := s.AddRunningClip(ctx, second)
@@ -79,6 +57,43 @@ func TestRunningIdempotencyGroupingEditsAndClaims(t *testing.T) {
 	if _, err = s.ClaimRunningClip(ctx); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal(err)
 	}
+	checkTranscriptsAfterEdit(t, s, note, claim, claim2)
+	checkRunningNoteViews(t, s, note)
+}
+
+// addClipConcurrently uploads input three times at once and checks they all
+// land in one run, whose ID it returns.
+func addClipConcurrently(t *testing.T, s *Store, input RunningClip) string {
+	t.Helper()
+	var wg sync.WaitGroup
+	results := make(chan RunningClip, 3)
+	for range 3 {
+		wg.Go(func() {
+			c, err := s.AddRunningClip(context.Background(), input)
+			if err != nil {
+				t.Error(err)
+			} else {
+				results <- c
+			}
+		})
+	}
+	wg.Wait()
+	close(results)
+	var note string
+	for c := range results {
+		if note != "" && note != c.NoteID {
+			t.Fatal("duplicate run")
+		}
+		note = c.NoteID
+	}
+	return note
+}
+
+// checkTranscriptsAfterEdit edits the run, finishes both claims and a
+// retranscription, and checks a stale save conflicts.
+func checkTranscriptsAfterEdit(t *testing.T, s *Store, note string, claim, claim2 RunningClip) {
+	t.Helper()
+	ctx := context.Background()
 	before, err := s.Detail(ctx, "run", note)
 	if err != nil {
 		t.Fatal(err)
@@ -107,8 +122,15 @@ func TestRunningIdempotencyGroupingEditsAndClaims(t *testing.T) {
 	if err = s.FinishRunningClip(ctx, again, "replacement", "small"); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// checkRunningNoteViews checks the run's body, title, list excerpt, export
+// and search after its transcripts.
+func checkRunningNoteViews(t *testing.T, s *Store, note string) {
+	t.Helper()
+	ctx := context.Background()
 	final, _ := s.Detail(ctx, "run", note)
-	body := final.Entry["body"].(string)
+	body := as[string](t, final.Entry["body"])
 	if !strings.Contains(body, "My edited text") || !strings.Contains(body, "first words") || !strings.Contains(body, "second words") || strings.Contains(body, "replacement") {
 		t.Fatal(body)
 	}
@@ -128,7 +150,7 @@ func TestRunningIdempotencyGroupingEditsAndClaims(t *testing.T) {
 		t.Fatal("running note leaked")
 	}
 	var exported bytes.Buffer
-	if err = s.Export(ctx, &exported); err != nil {
+	if err := s.Export(ctx, &exported); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(exported.String(), `"runningNotes"`) || strings.Contains(exported.String(), `"audio":`) {
@@ -158,7 +180,7 @@ func TestRunningRetryAndStuckReset(t *testing.T) {
 		t.Fatal(clips)
 	}
 	for i := 1; i <= 3; i++ {
-		s.DB.Exec("UPDATE running_note_clips SET next_attempt_at=now()")
+		mustExec(t, s, "UPDATE running_note_clips SET next_attempt_at=now()")
 		claimed, err = s.ClaimRunningClip(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -177,7 +199,7 @@ func TestRunningRetryAndStuckReset(t *testing.T) {
 	if _, err = s.ClaimRunningClip(ctx); err != nil {
 		t.Fatal(err)
 	}
-	s.DB.Exec("UPDATE running_note_clips SET claimed_at=now()-interval '11 minutes'")
+	mustExec(t, s, "UPDATE running_note_clips SET claimed_at=now()-interval '11 minutes'")
 	if err = s.ResetRunningClaims(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +278,8 @@ func TestDeleteThoughtWhileTranscribing(t *testing.T) {
 	if _, err = s.Detail(ctx, "run", c.NoteID); !errors.Is(err, ErrNotFound) {
 		t.Fatal("deleted thought recreated", err)
 	}
-	if clips, err := s.RunningClips(ctx, c.NoteID); err != nil || len(clips) != 0 {
+	clips, err := s.RunningClips(ctx, c.NoteID)
+	if err != nil || len(clips) != 0 {
 		t.Fatal("deleted thought kept clips", clips, err)
 	}
 	if _, err = s.ClaimRunningClip(ctx); !errors.Is(err, sql.ErrNoRows) {

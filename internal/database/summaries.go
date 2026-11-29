@@ -37,7 +37,7 @@ func (s *Store) ProgressSummary(ctx context.Context) ([]Entity, error) {
 
 // Counts returns the number of saved entries for every entry kind.
 func (s *Store) Counts(ctx context.Context) (map[string]int, error) {
-	var parts []string
+	parts := make([]string, 0, len(models))
 	for kind, m := range models {
 		parts = append(parts, "SELECT '"+kind+"',count(*) FROM "+m.Table)
 	}

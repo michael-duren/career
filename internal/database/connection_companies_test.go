@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/linkedin"
 )
 
@@ -31,7 +32,15 @@ func TestConnectionCompaniesAndAddCompanies(t *testing.T) {
 	if _, err := s.ImportConnections(ctx, rows, map[string]string{"https://www.linkedin.com/in/bob": "2026-08-01", "https://www.linkedin.com/in/eve": "2026-09-01"}); err != nil {
 		t.Fatal(err)
 	}
+	checkConnectionCompanyPages(t, s)
+	checkAddCompanies(t, s)
+}
 
+// checkConnectionCompanyPages checks paging, people order, tracked matches,
+// filters and sorts of ConnectionCompanies.
+func checkConnectionCompanyPages(t *testing.T, s *Store) {
+	t.Helper()
+	ctx := context.Background()
 	page, err := s.ConnectionCompanies(ctx, ConnectionCompanyFilter{Limit: 2, People: 2})
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +58,15 @@ func TestConnectionCompaniesAndAddCompanies(t *testing.T) {
 	if globex := page.Companies[1]; globex.TrackedSlug != "tracked/globex" || globex.TrackedTitle != "Globex" {
 		t.Fatalf("globex should match the tracked company: %+v", globex)
 	}
-	page, _ = s.ConnectionCompanies(ctx, ConnectionCompanyFilter{Limit: 50, Untracked: true, Role: "engineer"})
+	checkConnectionCompanyFilters(t, s)
+}
+
+// checkConnectionCompanyFilters checks the role, query and tracked filters
+// and the sorts of ConnectionCompanies.
+func checkConnectionCompanyFilters(t *testing.T, s *Store) {
+	t.Helper()
+	ctx := context.Background()
+	page, _ := s.ConnectionCompanies(ctx, ConnectionCompanyFilter{Limit: 50, Untracked: true, Role: "engineer"})
 	if page.Total != 2 || page.Companies[0].Connections != 2 || page.Companies[1].Name != "Initech" {
 		t.Fatalf("role filter %+v", page)
 	}
@@ -61,10 +78,16 @@ func TestConnectionCompaniesAndAddCompanies(t *testing.T) {
 	if page.Companies[0].Name != "Initech" {
 		t.Fatalf("recent sort %+v", page)
 	}
-	if _, err = s.ConnectionCompanies(ctx, ConnectionCompanyFilter{Limit: 50, Sort: "size"}); !errors.Is(err, ErrInvalid) {
+	if _, err := s.ConnectionCompanies(ctx, ConnectionCompanyFilter{Limit: 50, Sort: "size"}); !errors.Is(err, ErrInvalid) {
 		t.Fatal("bad sort accepted", err)
 	}
+}
 
+// checkAddCompanies adds companies over the imported connections and checks
+// links, retries and that an invalid batch saves nothing.
+func checkAddCompanies(t *testing.T, s *Store) {
+	t.Helper()
+	ctx := context.Background()
 	added, err := s.AddCompanies(ctx, []Entity{newCompany("Acme"), newCompany("GLOBEX, Inc."), newCompany("acme inc"), newCompany("Initech")})
 	if err != nil {
 		t.Fatal(err)
@@ -81,9 +104,17 @@ func TestConnectionCompaniesAndAddCompanies(t *testing.T) {
 	if err != nil || c.Revision != results[0].Revision || c.Entry["status"] != "not_started" {
 		t.Fatal(c, err)
 	}
+	checkAddCompaniesRetry(t, s, results[3].Slug)
+}
+
+// checkAddCompaniesRetry checks retrying an add is a no-op and an invalid
+// batch saves nothing.
+func checkAddCompaniesRetry(t *testing.T, s *Store, initech string) {
+	t.Helper()
+	ctx := context.Background()
 	// Retrying is a no-op.
 	again, err := s.AddCompanies(ctx, []Entity{newCompany("Initech")})
-	if err != nil || again.Companies[0].Created || again.Companies[0].Slug != results[3].Slug || again.Linked != 0 {
+	if err != nil || again.Companies[0].Created || again.Companies[0].Slug != initech || again.Linked != 0 {
 		t.Fatal(again, err)
 	}
 	// Invalid input saves nothing.
@@ -134,12 +165,26 @@ func TestAddCompaniesAgreesWithTracked(t *testing.T) {
 	if len(page.Companies) != 5 || tracked["Datadog"] != "datadog" || tracked["Umbrella"] != globex["slug"] || tracked["Amazon"] != "" {
 		t.Fatalf("tracked %v", tracked)
 	}
-	sequence := func() (n int) {
-		if err := s.DB.QueryRowContext(ctx, "SELECT change_sequence FROM workspace_metadata WHERE id=1").Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
+	checkAddTrackedNames(t, s)
+	checkAddShorterNames(t, s)
+}
+
+// changeSequence returns the workspace change counter.
+func changeSequence(t *testing.T, s *Store) int {
+	t.Helper()
+	var n int
+	if err := s.DB.QueryRowContext(context.Background(), "SELECT change_sequence FROM workspace_metadata WHERE id=1").Scan(&n); err != nil {
+		t.Fatal(err)
 	}
+	return n
+}
+
+// checkAddTrackedNames checks names listed as tracked are not added and a new
+// company takes only the connections that best match it.
+func checkAddTrackedNames(t *testing.T, s *Store) {
+	t.Helper()
+	ctx := context.Background()
+	sequence := func() int { return changeSequence(t, s) }
 	before := sequence()
 	added, err := s.AddCompanies(ctx, []Entity{newCompany("Datadog"), newCompany("umbrella"), newCompany("Amazon")})
 	if err != nil {
@@ -161,9 +206,17 @@ func TestAddCompaniesAgreesWithTracked(t *testing.T) {
 	if err = s.DB.QueryRowContext(ctx, "SELECT company_slug FROM connections WHERE name='Cy'").Scan(&cy); err != nil || cy != nil {
 		t.Fatalf("new shorter name took a connection from an existing company: %v %v", cy, err)
 	}
+}
+
+// checkAddShorterNames checks shorter names leave better-matched connections
+// alone and how duplicates are found within one batch.
+func checkAddShorterNames(t *testing.T, s *Store) {
+	t.Helper()
+	ctx := context.Background()
+	sequence := func() int { return changeSequence(t, s) }
 	// Fin best matches the tracked Newco Labs, so a new shorter Newco leaves Fin unlinked.
-	before = sequence()
-	added, err = s.AddCompanies(ctx, []Entity{newCompany("Newco")})
+	before := sequence()
+	added, err := s.AddCompanies(ctx, []Entity{newCompany("Newco")})
 	if err != nil || !added.Companies[0].Created || added.Linked != 0 || sequence() != before+1 {
 		t.Fatal(added, err)
 	}

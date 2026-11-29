@@ -3,12 +3,12 @@ package database
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"github.com/google/uuid"
 	"reflect"
 	"sync"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func dependencyGoal(id string) Entity {
@@ -42,14 +42,14 @@ func TestDependencies(t *testing.T) {
 	if _, err = s.DB.Exec("INSERT INTO goal_dependencies(goal_id,depends_on_id,position) VALUES($1,$1,0)", a.Entry["id"]); err == nil {
 		t.Fatal("self CHECK accepted")
 	}
-	if err = s.Delete(ctx, "goal", a.Entry["id"].(string), &a.Revision); err != nil {
+	if err = s.Delete(ctx, "goal", as[string](t, a.Entry["id"]), &a.Revision); err != nil {
 		t.Fatal(err)
 	}
-	after, err := s.Detail(ctx, "goal", b.Entry["id"].(string))
+	after, err := s.Detail(ctx, "goal", as[string](t, b.Entry["id"]))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(after.Entry["dependsOn"].([]any)) != 0 || after.Revision == b.Revision {
+	if len(as[[]any](t, after.Entry["dependsOn"])) != 0 || after.Revision == b.Revision {
 		t.Fatal("cascade must clear edges and invalidate dependent revision")
 	}
 	if _, err = s.Save(ctx, "goal", b.Entry, &b.Revision); !errors.Is(err, ErrConflict) {
@@ -94,7 +94,7 @@ func TestDependencyTransfer(t *testing.T) {
 	b["status"] = "dropped"
 	a["dependsOn"] = []any{c["id"], b["id"]}
 	data := map[string]any{"version": 2, "notes": []any{}, "weeks": []any{}, "books": []any{}, "companies": []any{}, "documents": []any{}, "goals": []any{a, b, c}}
-	raw, _ := json.Marshal(data)
+	raw := mustMarshal(t, data)
 	if _, err := s.Import(ctx, bytes.NewReader(raw), Source{}, false); err != nil {
 		t.Fatal(err)
 	}
@@ -103,11 +103,11 @@ func TestDependencyTransfer(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got map[string]any
-	json.Unmarshal(exported.Bytes(), &got)
+	mustUnmarshal(t, exported.Bytes(), &got)
 	var want map[string]any
-	json.Unmarshal(raw, &want)
-	for _, item := range want["goals"].([]any) {
-		item.(map[string]any)["selectedWeekdays"] = []any{float64(1), float64(2), float64(3), float64(4), float64(5), float64(6), float64(7)}
+	mustUnmarshal(t, raw, &want)
+	for _, item := range as[[]any](t, want["goals"]) {
+		as[map[string]any](t, item)["selectedWeekdays"] = []any{float64(1), float64(2), float64(3), float64(4), float64(5), float64(6), float64(7)}
 	}
 	if !reflect.DeepEqual(want, got) {
 		t.Fatalf("round trip differs: %s", exported.String())

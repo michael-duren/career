@@ -2,49 +2,23 @@ package database
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"reflect"
-	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
 func TestLeetgrinderScheduleMigrationKeepsAttempts(t *testing.T) {
 	s := emptyStore(t)
 	ctx := context.Background()
-	if _, err := s.DB.Exec(`CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
-		t.Fatal(err)
-	}
-	files, err := migrations.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
-		version, err := strconv.Atoi(strings.SplitN(file.Name(), "_", 2)[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if version > 10 {
-			continue
-		}
-		sql, err := migrations.ReadFile("migrations/" + file.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = s.DB.Exec(string(sql)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err = s.DB.Exec("INSERT INTO schema_migrations(version,checksum) VALUES($1,$2)", version, fmt.Sprintf("%x", sha256.Sum256(sql))); err != nil {
-			t.Fatal(err)
-		}
-	}
+	migrateThrough(t, s, 10)
+	var err error
 	if _, err = s.DB.Exec(`INSERT INTO leetgrinder_attempts(id,problem_slug,outcome,minutes,assisted,notes,revision) VALUES('11111111-1111-4111-8111-111111111111','two-sum','solved',23,false,'Keep this','22222222-2222-4222-8222-222222222222')`); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +81,8 @@ func TestLeetgrinderSettingsRevisions(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(loaded, saved) {
 		t.Fatalf("reloaded %+v, want %+v (%v)", loaded, saved, err)
 	}
-	if stored, err := s.LeetgrinderNtfyTokenStored(ctx); err != nil || !stored {
+	stored, err := s.LeetgrinderNtfyTokenStored(ctx)
+	if err != nil || !stored {
 		t.Fatalf("token stored: %v %v", stored, err)
 	}
 	if _, err = s.UpdateLeetgrinderSettings(ctx, original.Revision, func(*leetgrinder.Settings) error { return nil }); !errors.Is(err, ErrConflict) {
@@ -130,15 +105,20 @@ func TestLeetgrinderSettingsRevisions(t *testing.T) {
 	if err != nil || cleared.TokenSet() {
 		t.Fatalf("clear: %+v %v", cleared, err)
 	}
-	// Concurrent writers with one revision: exactly one wins.
+	checkSettingsWriteRace(t, s, cleared.Revision)
+}
+
+// checkSettingsWriteRace runs concurrent writers with one revision: exactly
+// one wins.
+func checkSettingsWriteRace(t *testing.T, s *Store, revision string) {
+	t.Helper()
+	ctx := context.Background()
 	var wins, conflicts int
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for i := range 6 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_, err := s.UpdateLeetgrinderSettings(ctx, cleared.Revision, func(v *leetgrinder.Settings) error { v.NtfyTopic = fmt.Sprintf("topic-%d", i); return nil })
+		wg.Go(func() {
+			_, err := s.UpdateLeetgrinderSettings(ctx, revision, func(v *leetgrinder.Settings) error { v.NtfyTopic = fmt.Sprintf("topic-%d", i); return nil })
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
@@ -149,7 +129,7 @@ func TestLeetgrinderSettingsRevisions(t *testing.T) {
 			default:
 				t.Error(err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if wins != 1 || conflicts != 5 {
@@ -181,48 +161,43 @@ func TestLeetgrinderTodayFreezesReviewPlan(t *testing.T) {
 	if _, err = s.DB.Exec("UPDATE leetgrinder_attempts SET created_at=$1", old); err != nil {
 		t.Fatal(err)
 	}
-	var wg sync.WaitGroup
-	plans := make(chan []string, 4)
-	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			today, err := s.LeetgrinderToday(ctx, now)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			var slugs []string
-			for _, r := range today.Reviews {
-				slugs = append(slugs, r.Problem.Slug)
-			}
-			plans <- slugs
-		}()
-	}
-	wg.Wait()
-	close(plans)
-	for plan := range plans {
-		if !reflect.DeepEqual(plan, []string{"binary-search"}) {
-			t.Fatalf("concurrent plans disagree: %v", plan)
-		}
-	}
+	concurrentTodayPlans(t, s, now, 4, []string{"binary-search"})
 	// Today's goal is frozen: raising the review target changes only later days.
 	if _, err = s.UpdateLeetgrinderSettings(ctx, settings.Revision, func(v *leetgrinder.Settings) error { v.Goal.Review = 2; return nil }); err != nil {
 		t.Fatal(err)
 	}
+	today := checkFrozenGoal(t, s, now)
+	checkLoggedReview(t, s, now, today)
+}
+
+// checkFrozenGoal checks today keeps the goal frozen on its first visit and
+// tomorrow's goal is not frozen yet.
+func checkFrozenGoal(t *testing.T, s *Store, now time.Time) leetgrinder.Today {
+	t.Helper()
+	ctx := context.Background()
 	today, err := s.LeetgrinderToday(ctx, now)
 	if err != nil || today.Goal != leetgrinder.DefaultGoal || len(today.Reviews) != 1 || today.Reviews[0].Problem.Title != "Binary Search" {
 		t.Fatalf("frozen goal: %+v %+v %v", today.Goal, today.Reviews, err)
 	}
-	if g, ok, err := s.LeetgrinderDailyGoal(ctx, today.Date); err != nil || !ok || g != leetgrinder.DefaultGoal {
+	g, ok, err := s.LeetgrinderDailyGoal(ctx, today.Date)
+	if err != nil || !ok || g != leetgrinder.DefaultGoal {
 		t.Fatalf("stored goal %+v %v %v", g, ok, err)
 	}
-	if _, ok, err := s.LeetgrinderDailyGoal(ctx, today.Date.AddDate(0, 0, 1)); err != nil || ok {
+	if _, ok, err = s.LeetgrinderDailyGoal(ctx, today.Date.AddDate(0, 0, 1)); err != nil || ok {
 		t.Fatalf("tomorrow frozen early: %v %v", ok, err)
 	}
+	return today
+}
+
+// checkLoggedReview logs today's review and checks the plan, its done state
+// and the next day's plan.
+func checkLoggedReview(t *testing.T, s *Store, now time.Time, today leetgrinder.Today) {
+	t.Helper()
+	ctx := context.Background()
 	// Logging the review marks it done, keeps the plan, and counts toward the goal.
 	review := leetgrinder.Attempt{ID: uuid.NewString(), ProblemSlug: "binary-search", Outcome: "solved", Minutes: 20, TimeComplexity: "O(n)", SpaceComplexity: "O(n)"}
-	if _, err = s.SaveLeetgrinderAttempt(ctx, review, ""); err != nil {
+	_, err := s.SaveLeetgrinderAttempt(ctx, review, "")
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.DB.Exec("UPDATE leetgrinder_attempts SET created_at=$1 WHERE id=$2", now.Add(-time.Hour), review.ID); err != nil {
@@ -275,136 +250,7 @@ func TestLeetgrinderTodayReadsWithoutLock(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// holdLock takes the planner lock on its own connection until released.
-	holdLock := func() func() {
-		t.Helper()
-		conn, err := s.DB.Conn(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = conn.ExecContext(ctx, "SELECT pg_advisory_lock(724193611)"); err != nil {
-			t.Fatal(err)
-		}
-		return func() {
-			if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_unlock(724193611)"); err != nil {
-				t.Error(err)
-			}
-			conn.Close()
-		}
-	}
-	// readWhileLocked runs LeetgrinderToday while the lock is held and fails
-	// unless it finishes without waiting for it.
-	readWhileLocked := func() leetgrinder.Today {
-		t.Helper()
-		release := holdLock()
-		defer release()
-		short, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		today, err := s.LeetgrinderToday(short, now)
-		if err != nil {
-			t.Fatalf("read while locked: %v", err)
-		}
-		return today
-	}
-	// waitsForLock runs LeetgrinderToday while the lock is held and fails
-	// unless it queues for the lock, seen in pg_locks, then cancels it.
-	waitsForLock := func() {
-		t.Helper()
-		release := holdLock()
-		defer release()
-		call, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		done := make(chan error, 1)
-		go func() {
-			_, err := s.LeetgrinderToday(call, now)
-			done <- err
-		}()
-		for {
-			var waiting bool
-			if err := s.DB.QueryRow("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid=724193611 AND objsubid=1 AND NOT granted)").Scan(&waiting); err != nil {
-				t.Fatal(err)
-			}
-			if waiting {
-				cancel()
-				break
-			}
-			select {
-			case err := <-done:
-				t.Fatalf("finished without waiting for the lock: %v", err)
-			case <-time.After(10 * time.Millisecond):
-			}
-		}
-		if err := <-done; !errors.Is(err, context.Canceled) {
-			t.Fatalf("waiting call ended with %v, want context.Canceled", err)
-		}
-	}
-	picks := func(today leetgrinder.Today) []string {
-		var slugs []string
-		for _, r := range today.Reviews {
-			slugs = append(slugs, r.Problem.Slug)
-		}
-		return slugs
-	}
-	counts := func() (goals, planned int) {
-		t.Helper()
-		if err := s.DB.QueryRow("SELECT (SELECT count(*) FROM leetgrinder_daily_goal),(SELECT count(*) FROM leetgrinder_review_plan)").Scan(&goals, &planned); err != nil {
-			t.Fatal(err)
-		}
-		return goals, planned
-	}
-	concurrent := func(want []string) {
-		t.Helper()
-		var wg sync.WaitGroup
-		plans := make(chan []string, 8)
-		for range 8 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				today, err := s.LeetgrinderToday(ctx, now)
-				if err != nil {
-					t.Error(err)
-					return
-				}
-				plans <- picks(today)
-			}()
-		}
-		wg.Wait()
-		close(plans)
-		for plan := range plans {
-			if !reflect.DeepEqual(plan, want) {
-				t.Fatalf("concurrent plans disagree: %v, want %v", plan, want)
-			}
-		}
-	}
-
-	// The first visit freezes the goal, so it needs the lock.
-	waitsForLock()
-	if goals, planned := counts(); goals != 0 || planned != 0 {
-		t.Fatalf("blocked first visit wrote %d goals %d picks", goals, planned)
-	}
-	concurrent([]string{"binary-search"})
-	// Only one card is due, so the short plan is read without the lock.
-	today := readWhileLocked()
-	if today.Goal.Review != 2 || !reflect.DeepEqual(picks(today), []string{"binary-search"}) {
-		t.Fatalf("short plan: %+v %v", today.Goal, picks(today))
-	}
-	if goals, planned := counts(); goals != 1 || planned != 1 {
-		t.Fatalf("persisted %d goals %d picks", goals, planned)
-	}
-	// Another card falling due fills the open slot, under the lock.
-	if _, err = s.DB.Exec("UPDATE leetgrinder_attempts SET created_at=$1 WHERE problem_slug='two-sum'", old); err != nil {
-		t.Fatal(err)
-	}
-	waitsForLock()
-	concurrent([]string{"binary-search", "two-sum"})
-	// A full plan is read without the lock and writes nothing.
-	today = readWhileLocked()
-	if !reflect.DeepEqual(picks(today), []string{"binary-search", "two-sum"}) {
-		t.Fatalf("full plan: %v", picks(today))
-	}
-	if goals, planned := counts(); goals != 1 || planned != 2 {
-		t.Fatalf("persisted %d goals %d picks", goals, planned)
-	}
+	checkLockedPlans(t, s, now, old)
 	// A higher frozen target with a due card adds a pick.
 	if _, err = s.DB.Exec("UPDATE leetgrinder_daily_goal SET goal_review=3"); err != nil {
 		t.Fatal(err)
@@ -412,11 +258,157 @@ func TestLeetgrinderTodayReadsWithoutLock(t *testing.T) {
 	if _, err = s.DB.Exec("UPDATE leetgrinder_attempts SET created_at=$1 WHERE problem_slug='isomorphic-strings'", old); err != nil {
 		t.Fatal(err)
 	}
-	if today, err = s.LeetgrinderToday(ctx, now); err != nil || len(today.Reviews) != 3 || today.Reviews[2].Problem.Slug != "isomorphic-strings" {
-		t.Fatalf("raised target: %v %v", picks(today), err)
+	today, err := s.LeetgrinderToday(ctx, now)
+	if err != nil || len(today.Reviews) != 3 || today.Reviews[2].Problem.Slug != "isomorphic-strings" {
+		t.Fatalf("raised target: %v %v", reviewPicks(today), err)
 	}
-	if goals, planned := counts(); goals != 1 || planned != 3 {
+	if goals, planned := plannerCounts(t, s); goals != 1 || planned != 3 {
 		t.Fatalf("persisted %d goals %d picks", goals, planned)
+	}
+}
+
+// checkLockedPlans checks which visits need the planner lock: the first one,
+// and one after another card falls due; reads of a settled plan do not.
+func checkLockedPlans(t *testing.T, s *Store, now, old time.Time) {
+	t.Helper()
+	// The first visit freezes the goal, so it needs the lock.
+	todayWaitsForLock(t, s, now)
+	if goals, planned := plannerCounts(t, s); goals != 0 || planned != 0 {
+		t.Fatalf("blocked first visit wrote %d goals %d picks", goals, planned)
+	}
+	concurrentTodayPlans(t, s, now, 8, []string{"binary-search"})
+	// Only one card is due, so the short plan is read without the lock.
+	today := readTodayWhileLocked(t, s, now)
+	if today.Goal.Review != 2 || !reflect.DeepEqual(reviewPicks(today), []string{"binary-search"}) {
+		t.Fatalf("short plan: %+v %v", today.Goal, reviewPicks(today))
+	}
+	if goals, planned := plannerCounts(t, s); goals != 1 || planned != 1 {
+		t.Fatalf("persisted %d goals %d picks", goals, planned)
+	}
+	// Another card falling due fills the open slot, under the lock.
+	if _, err := s.DB.Exec("UPDATE leetgrinder_attempts SET created_at=$1 WHERE problem_slug='two-sum'", old); err != nil {
+		t.Fatal(err)
+	}
+	todayWaitsForLock(t, s, now)
+	concurrentTodayPlans(t, s, now, 8, []string{"binary-search", "two-sum"})
+	// A full plan is read without the lock and writes nothing.
+	today = readTodayWhileLocked(t, s, now)
+	if !reflect.DeepEqual(reviewPicks(today), []string{"binary-search", "two-sum"}) {
+		t.Fatalf("full plan: %v", reviewPicks(today))
+	}
+	if goals, planned := plannerCounts(t, s); goals != 1 || planned != 2 {
+		t.Fatalf("persisted %d goals %d picks", goals, planned)
+	}
+}
+
+// holdPlannerLock takes the planner lock on its own connection until released.
+func holdPlannerLock(t *testing.T, s *Store) func() {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := s.DB.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = conn.ExecContext(ctx, "SELECT pg_advisory_lock(724193611)"); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_unlock(724193611)"); err != nil {
+			t.Error(err)
+		}
+		conn.Close()
+	}
+}
+
+// readTodayWhileLocked runs LeetgrinderToday while the lock is held and fails
+// unless it finishes without waiting for it.
+func readTodayWhileLocked(t *testing.T, s *Store, now time.Time) leetgrinder.Today {
+	t.Helper()
+	release := holdPlannerLock(t, s)
+	defer release()
+	short, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	today, err := s.LeetgrinderToday(short, now)
+	if err != nil {
+		t.Fatalf("read while locked: %v", err)
+	}
+	return today
+}
+
+// todayWaitsForLock runs LeetgrinderToday while the lock is held and fails
+// unless it queues for the lock, seen in pg_locks, then cancels it.
+func todayWaitsForLock(t *testing.T, s *Store, now time.Time) {
+	t.Helper()
+	release := holdPlannerLock(t, s)
+	defer release()
+	call, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.LeetgrinderToday(call, now)
+		done <- err
+	}()
+	for {
+		var waiting bool
+		if err := s.DB.QueryRow("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid=724193611 AND objsubid=1 AND NOT granted)").Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			cancel()
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("finished without waiting for the lock: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiting call ended with %v, want context.Canceled", err)
+	}
+}
+
+// reviewPicks returns the slugs of today's reviews in order.
+func reviewPicks(today leetgrinder.Today) []string {
+	slugs := make([]string, 0, len(today.Reviews))
+	for _, r := range today.Reviews {
+		slugs = append(slugs, r.Problem.Slug)
+	}
+	return slugs
+}
+
+// plannerCounts returns how many daily goals and review picks are stored.
+func plannerCounts(t *testing.T, s *Store) (int, int) {
+	t.Helper()
+	var goals, planned int
+	if err := s.DB.QueryRow("SELECT (SELECT count(*) FROM leetgrinder_daily_goal),(SELECT count(*) FROM leetgrinder_review_plan)").Scan(&goals, &planned); err != nil {
+		t.Fatal(err)
+	}
+	return goals, planned
+}
+
+// concurrentTodayPlans runs n LeetgrinderToday calls at once and checks
+// each sees the review picks want.
+func concurrentTodayPlans(t *testing.T, s *Store, now time.Time, n int, want []string) {
+	t.Helper()
+	var wg sync.WaitGroup
+	plans := make(chan []string, n)
+	for range n {
+		wg.Go(func() {
+			today, err := s.LeetgrinderToday(context.Background(), now)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			plans <- reviewPicks(today)
+		})
+	}
+	wg.Wait()
+	close(plans)
+	for plan := range plans {
+		if !reflect.DeepEqual(plan, want) {
+			t.Fatalf("concurrent plans disagree: %v, want %v", plan, want)
+		}
 	}
 }
 
@@ -449,49 +441,8 @@ func TestLeetgrinderPlanTodayMatchesView(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	planned := func() []string {
-		t.Helper()
-		rows, err := s.DB.Query("SELECT problem_slug FROM leetgrinder_review_plan WHERE plan_date='2026-10-02' ORDER BY slot")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer rows.Close()
-		var slugs []string
-		for rows.Next() {
-			var slug string
-			if err = rows.Scan(&slug); err != nil {
-				t.Fatal(err)
-			}
-			slugs = append(slugs, slug)
-		}
-		return slugs
-	}
-	// sameView compares LeetgrinderToday with NewToday over a fresh load.
-	sameView := func(want []string) {
-		t.Helper()
-		today, err := s.LeetgrinderToday(ctx, now)
-		if err != nil {
-			t.Fatal(err)
-		}
-		settings, err := s.LeetgrinderSettings(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		state, err := loadLeetgrinderState(ctx, s.DB, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if fresh := leetgrinder.NewToday(settings, state, now); !reflect.DeepEqual(today, fresh) {
-			t.Fatalf("view differs from a fresh replay:\n%+v\n%+v", today.Reviews, fresh.Reviews)
-		}
-		var picks []string
-		for _, r := range today.Reviews {
-			picks = append(picks, r.Problem.Slug)
-		}
-		if !reflect.DeepEqual(picks, want) || !reflect.DeepEqual(planned(), want) {
-			t.Fatalf("picks %v, persisted %v, want %v", picks, planned(), want)
-		}
-	}
+	planned := func() []string { return plannedReviews(t, s) }
+	sameView := func(want []string) { checkSameTodayView(t, s, now, want) }
 
 	// The first plan freezes the goal; one card is due, so the plan is short.
 	if err = s.PlanLeetgrinderToday(ctx, now); err != nil || !reflect.DeepEqual(planned(), []string{"binary-search"}) {
@@ -521,6 +472,54 @@ func TestLeetgrinderPlanTodayMatchesView(t *testing.T) {
 	sameView([]string{"binary-search", "two-sum", "isomorphic-strings"})
 }
 
+// plannedReviews returns the slugs planned for 2026-10-02, in slot order.
+func plannedReviews(t *testing.T, s *Store) []string {
+	t.Helper()
+	rows, err := s.DB.Query("SELECT problem_slug FROM leetgrinder_review_plan WHERE plan_date='2026-10-02' ORDER BY slot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var slugs []string
+	for rows.Next() {
+		var slug string
+		if err = rows.Scan(&slug); err != nil {
+			t.Fatal(err)
+		}
+		slugs = append(slugs, slug)
+	}
+	if err = rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return slugs
+}
+
+// checkSameTodayView compares LeetgrinderToday with NewToday over a fresh
+// load, and its picks and the persisted plan with want.
+func checkSameTodayView(t *testing.T, s *Store, now time.Time, want []string) {
+	t.Helper()
+	ctx := context.Background()
+	today, err := s.LeetgrinderToday(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := s.LeetgrinderSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := loadLeetgrinderState(ctx, s.DB, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh := leetgrinder.NewToday(settings, state, now); !reflect.DeepEqual(today, fresh) {
+		t.Fatalf("view differs from a fresh replay:\n%+v\n%+v", today.Reviews, fresh.Reviews)
+	}
+	picks := reviewPicks(today)
+	if !reflect.DeepEqual(picks, want) || !reflect.DeepEqual(plannedReviews(t, s), want) {
+		t.Fatalf("picks %v, persisted %v, want %v", picks, plannedReviews(t, s), want)
+	}
+}
+
 func TestLeetgrinderAttemptSource(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
@@ -532,7 +531,8 @@ func TestLeetgrinderAttemptSource(t *testing.T) {
 	}
 	retry := a
 	retry.IsReview = false
-	if again, err := s.SaveLeetgrinderAttempt(ctx, retry, ""); err != nil || again.Revision != saved.Revision {
+	again, err := s.SaveLeetgrinderAttempt(ctx, retry, "")
+	if err != nil || again.Revision != saved.Revision {
 		t.Fatalf("retry with another review flag: %v", err)
 	}
 	correction := saved

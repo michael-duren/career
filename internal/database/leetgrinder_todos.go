@@ -12,9 +12,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
+// CreateLeetgrinderTodoSet creates a set holding slugs, in order.
 func (s *Store) CreateLeetgrinderTodoSet(ctx context.Context, title string, slugs []string) (leetgrinder.TodoSet, error) {
 	problems := make([]leetgrinder.TodoProblemInput, 0, len(slugs))
 	for _, slug := range slugs {
@@ -47,7 +49,7 @@ func (s *Store) CreateLeetgrinderTodoSetDetailed(ctx context.Context, set leetgr
 	if err != nil {
 		return leetgrinder.TodoSet{}, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	set.ID = uuid.NewString()
 	if _, err = tx.ExecContext(ctx, "INSERT INTO leetgrinder_todo_sets(id,title,description,metadata) VALUES($1,$2,$3,$4::jsonb)", set.ID, set.Title, set.Description, setMetadata); err != nil {
 		return leetgrinder.TodoSet{}, err
@@ -200,34 +202,18 @@ func (s *Store) LeetgrinderTodoSets(ctx context.Context) ([]leetgrinder.TodoSet,
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, "SELECT id,title,description,metadata::text FROM leetgrinder_todo_sets ORDER BY created_at,id")
-	if err != nil {
-		return nil, err
-	}
-	sets := []leetgrinder.TodoSet{}
-	index := map[string]int{}
-	for rows.Next() {
-		var set leetgrinder.TodoSet
+	defer rollback(tx)
+	sets, index, err := loadTodoSets(ctx, tx, "SELECT id,title,description,metadata::text FROM leetgrinder_todo_sets ORDER BY created_at,id", func(rows *sql.Rows, set *leetgrinder.TodoSet) error {
 		var metadata string
-		if err = rows.Scan(&set.ID, &set.Title, &set.Description, &metadata); err != nil {
-			rows.Close()
-			return nil, err
+		if scanErr := rows.Scan(&set.ID, &set.Title, &set.Description, &metadata); scanErr != nil {
+			return scanErr
 		}
-		if err = json.Unmarshal([]byte(metadata), &set.Metadata); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		set.Items = []leetgrinder.TodoItem{}
-		index[set.ID] = len(sets)
-		sets = append(sets, set)
-	}
-	err = rows.Err()
-	rows.Close()
+		return json.Unmarshal([]byte(metadata), &set.Metadata)
+	})
 	if err != nil {
 		return nil, err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT id,set_id,slug,number,title,difficulty,topics,source_data,position,done_at
+	rows, err := tx.QueryContext(ctx, `SELECT id,set_id,slug,number,title,difficulty,topics,source_data,position,done_at
 FROM (`+leetgrinderTodoRows+`) todo
 WHERE set_key IS NOT NULL
 ORDER BY position,id`)
@@ -244,6 +230,29 @@ ORDER BY position,id`)
 		}
 	}
 	return sets, tx.Commit()
+}
+
+// loadTodoSets runs query and scans each row into a set with scan, returning
+// the sets with empty item lists and their index by ID. The rows are closed
+// before it returns, so the caller can query the same transaction again.
+func loadTodoSets(ctx context.Context, q queryer, query string, scan func(*sql.Rows, *leetgrinder.TodoSet) error) ([]leetgrinder.TodoSet, map[string]int, error) {
+	rows, err := q.QueryContext(ctx, query)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	sets := []leetgrinder.TodoSet{}
+	index := map[string]int{}
+	for rows.Next() {
+		var set leetgrinder.TodoSet
+		if err = scan(rows, &set); err != nil {
+			return nil, nil, err
+		}
+		set.Items = []leetgrinder.TodoItem{}
+		index[set.ID] = len(sets)
+		sets = append(sets, set)
+	}
+	return sets, index, rows.Err()
 }
 
 // LeetgrinderTodoSet returns one set with all its entries.
@@ -381,7 +390,10 @@ func scanLeetgrinderTodoItems(ctx context.Context, q queryer, rows *sql.Rows) ([
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows.Close()
+	// Close before the topic query below, which may run on the same transaction.
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if len(items) == 0 {
 		return items, nil
 	}
@@ -406,10 +418,12 @@ func nullableUUID(id string) any {
 	return id
 }
 
+// AddLeetgrinderTodoItem adds problem slug to set setID, or standalone when setID is empty.
 func (s *Store) AddLeetgrinderTodoItem(ctx context.Context, setID, slug string) (leetgrinder.TodoItem, error) {
 	return s.AddLeetgrinderTodoProblem(ctx, setID, leetgrinder.TodoProblemInput{Slug: slug})
 }
 
+// AddLeetgrinderTodoProblem adds problem to set setID at the default place.
 func (s *Store) AddLeetgrinderTodoProblem(ctx context.Context, setID string, problem leetgrinder.TodoProblemInput) (leetgrinder.TodoItem, error) {
 	return s.AddLeetgrinderTodoProblemAt(ctx, setID, problem, leetgrinder.TodoMove{})
 }
@@ -433,7 +447,7 @@ func (s *Store) AddLeetgrinderTodoProblemAt(ctx context.Context, setID string, p
 	if err != nil {
 		return leetgrinder.TodoItem{}, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if setID != "" {
 		if err = lockLeetgrinderTodoSet(ctx, tx, setID); err != nil {
 			return leetgrinder.TodoItem{}, err
@@ -496,7 +510,7 @@ func (s *Store) ReorderLeetgrinderTodoSet(ctx context.Context, setID string, ord
 	if err != nil {
 		return nil, 0, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if err = lockLeetgrinderTodoSet(ctx, tx, setID); err != nil {
 		return nil, 0, err
 	}
@@ -564,7 +578,7 @@ func (s *Store) DeleteLeetgrinderTodoItem(ctx context.Context, id string) error 
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	var setID sql.NullString
 	err = tx.QueryRowContext(ctx, "SELECT set_id FROM leetgrinder_todo_items WHERE id=$1", id).Scan(&setID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -594,6 +608,7 @@ func (s *Store) DeleteLeetgrinderTodoItem(ctx context.Context, id string) error 
 	return tx.Commit()
 }
 
+// DeleteLeetgrinderTodoSet deletes set id and its entries.
 func (s *Store) DeleteLeetgrinderTodoSet(ctx context.Context, id string) error {
 	if _, err := uuid.Parse(id); err != nil {
 		return ErrInvalid
@@ -602,7 +617,7 @@ func (s *Store) DeleteLeetgrinderTodoSet(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	// The planner reads a set's ID before saving it on a new pick; its lock
 	// keeps a delete from removing the set in between.
 	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", leetgrinderPlannerLock); err != nil {
@@ -627,32 +642,17 @@ func (s *Store) DeleteLeetgrinderTodoSet(ctx context.Context, id string) error {
 // standalone entries in creation order. Entries carry only
 // the problem slug, source data and CreatedAt.
 func loadLeetgrinderTodoExport(ctx context.Context, tx queryer) ([]leetgrinder.TodoSet, []leetgrinder.TodoItem, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT id,title,description,metadata::text,created_at FROM leetgrinder_todo_sets ORDER BY created_at,id")
-	if err != nil {
-		return nil, nil, err
-	}
-	sets := []leetgrinder.TodoSet{}
-	index := map[string]int{}
-	for rows.Next() {
-		var set leetgrinder.TodoSet
+	sets, index, err := loadTodoSets(ctx, tx, "SELECT id,title,description,metadata::text,created_at FROM leetgrinder_todo_sets ORDER BY created_at,id", func(rows *sql.Rows, set *leetgrinder.TodoSet) error {
 		var metadata string
-		if err = rows.Scan(&set.ID, &set.Title, &set.Description, &metadata, &set.CreatedAt); err == nil {
-			err = json.Unmarshal([]byte(metadata), &set.Metadata)
+		if err := rows.Scan(&set.ID, &set.Title, &set.Description, &metadata, &set.CreatedAt); err != nil {
+			return err
 		}
-		if err != nil {
-			rows.Close()
-			return nil, nil, err
-		}
-		set.Items = []leetgrinder.TodoItem{}
-		index[set.ID] = len(sets)
-		sets = append(sets, set)
-	}
-	err = rows.Err()
-	rows.Close()
+		return json.Unmarshal([]byte(metadata), &set.Metadata)
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	rows, err = tx.QueryContext(ctx, "SELECT id,COALESCE(set_id::text,''),problem_slug,source_data::text,created_at FROM leetgrinder_todo_items ORDER BY position,created_at,id")
+	rows, err := tx.QueryContext(ctx, "SELECT id,COALESCE(set_id::text,''),problem_slug,source_data::text,created_at FROM leetgrinder_todo_items ORDER BY position,created_at,id")
 	if err != nil {
 		return nil, nil, err
 	}

@@ -15,7 +15,7 @@ const LeetgrinderNotifyRetryDelay = 5 * time.Minute
 
 const leetgrinderNotificationColumns = "kind,local_date,sent_at,status,detail,attempts"
 
-func scanLeetgrinderNotification(row interface{ Scan(...any) error }) (leetgrinder.NotificationLogEntry, error) {
+func scanLeetgrinderNotification(row interface{ Scan(dest ...any) error }) (leetgrinder.NotificationLogEntry, error) {
 	var e leetgrinder.NotificationLogEntry
 	err := row.Scan(&e.Kind, &e.LocalDate, &e.SentAt, &e.Status, &e.Detail, &e.Attempts)
 	e.LocalDate = leetgrinder.Date(e.LocalDate, time.UTC)

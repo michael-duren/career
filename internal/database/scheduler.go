@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/scheduler"
 )
 
@@ -29,36 +30,25 @@ func schedulerLoad(ctx context.Context, q queryer) (scheduler.Document, error) {
 	return d, e
 }
 func schedulerGoals(ctx context.Context, q queryer) ([]scheduler.Goal, error) {
-	rows, e := q.QueryContext(ctx, "SELECT id FROM goals ORDER BY id")
-	if e != nil {
-		return nil, e
-	}
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if e = rows.Scan(&id); e != nil {
-			rows.Close()
-			return nil, e
-		}
-		ids = append(ids, id)
-	}
-	e = rows.Err()
-	rows.Close()
+	ids, e := schedulerGoalIDs(ctx, q)
 	if e != nil {
 		return nil, e
 	}
 	goals := []scheduler.Goal{}
 	for _, id := range ids {
-		r, e := readOne(ctx, q, "goal", id)
+		r, e := readOne(ctx, q, kindGoal, id)
 		if e != nil {
 			return nil, e
 		}
-		raw, _ := json.Marshal(r.Entry)
+		raw, e := json.Marshal(r.Entry)
+		if e != nil {
+			return nil, e
+		}
 		var g scheduler.Goal
 		if e = json.Unmarshal(raw, &g); e != nil {
 			return nil, e
 		}
-		steps, _ := r.Entry["steps"].([]any)
+		steps, _ := r.Entry[fieldSteps].([]any)
 		for i, rawStep := range steps {
 			step, _ := rawStep.(map[string]any)
 			done, _ := step["done"].(bool)
@@ -69,6 +59,23 @@ func schedulerGoals(ctx context.Context, q queryer) ([]scheduler.Goal, error) {
 		goals = append(goals, g)
 	}
 	return goals, nil
+}
+
+func schedulerGoalIDs(ctx context.Context, q queryer) ([]string, error) {
+	rows, e := q.QueryContext(ctx, "SELECT id FROM goals ORDER BY id")
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if e = rows.Scan(&id); e != nil {
+			return nil, e
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // schedulerReconciledAt reads the instant of the last successful reconcile,
@@ -139,6 +146,8 @@ func schedulerReconcileTx(ctx context.Context, tx *sql.Tx, now time.Time) error 
 	d.Revision = uuid.NewString()
 	return schedulerSave(ctx, tx, d, now)
 }
+
+// SchedulerDocument returns the saved scheduler document, or a new one.
 func (s *Store) SchedulerDocument(ctx context.Context) (scheduler.Document, error) {
 	return schedulerLoad(ctx, s.DB)
 }
@@ -227,7 +236,7 @@ func (s *Store) schedulerUpdate(ctx context.Context, w string, m *scheduler.Muta
 	if e != nil {
 		return scheduler.Week{}, e
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if e = lockGoals(ctx, tx); e != nil {
 		return scheduler.Week{}, e
 	}
@@ -262,111 +271,149 @@ func (s *Store) schedulerUpdate(ctx context.Context, w string, m *scheduler.Muta
 		originalRules[id] = true
 	}
 	if m != nil {
-		baseline, be := json.Marshal(d)
-		if be != nil {
-			return scheduler.Week{}, be
-		}
-		if m.NewStep != nil {
-			if e = schedulerCreateStep(ctx, tx, m); e != nil {
-				return d.Week(w, now, busy), e
-			}
-			if goals, e = schedulerGoals(ctx, tx); e != nil {
-				return scheduler.Week{}, e
-			}
-			d.Reconcile(goals, now)
-		}
-		if m.Action == "actual" && m.Actual != nil && m.Actual.Status == "explicit" && scheduler.ValidDate(m.Actual.Date) {
-			actual := *m.Actual
-			actual.Date = d.ActualDate(actual.Start)
-			m.Actual = &actual
-		}
-		if e = d.Apply(*m, now, busy); e != nil {
-			if ue := json.Unmarshal(baseline, &d); ue != nil {
-				return scheduler.Week{}, ue
-			}
-			var c *scheduler.ConflictError
-			if errors.As(e, &c) {
-				return d.Week(w, now, busy), e
-			}
-			return d.Week(w, now, busy), fmt.Errorf("%w: %s", ErrInvalid, e)
+		if week, ae := schedulerApply(ctx, tx, &d, m, w, now, busy); ae != nil {
+			return week, ae
 		}
 	}
 	from, to := schedulerRange(d, w, sinceDate)
 	d.Generate(from, to, now, busy, sinceInstant)
-	if m != nil && m.Action == "rule" {
-		dates := []string{}
-		ids := []string{}
-		for _, session := range d.Sessions {
-			if session.Actual == nil && session.RuleID != "" && !originalRules[session.RuleID] && session.State == "attention" {
-				dates = append(dates, session.Date)
-				ids = append(ids, session.ConflictIDs...)
-			}
-		}
-		probeBytes, pe := json.Marshal(d)
-		if pe != nil {
-			return scheduler.Week{}, pe
-		}
-		var probe scheduler.Document
-		if pe = json.Unmarshal(probeBytes, &probe); pe != nil {
-			return scheduler.Week{}, pe
-		}
-		probe.GenerateDates(schedulerValidationDates(d, busy), now, busy, sinceInstant)
-		newRules := map[string]bool{}
-		for id := range d.Rules {
-			if !originalRules[id] {
-				newRules[id] = true
-			}
-		}
-		for _, session := range probe.Sessions {
-			if session.Actual == nil && session.RuleID != "" && newRules[session.RuleID] && session.State == "attention" {
-				dates = append(dates, session.Date)
-				ids = append(ids, session.ConflictIDs...)
-				continue
-			}
-			if session.Actual != nil || session.State != "attention" {
-				continue
-			}
-			for _, conflictID := range session.ConflictIDs {
-				conflicting := probe.Sessions[conflictID]
-				if newRules[conflicting.RuleID] {
-					dates = append(dates, conflicting.Date)
-					ids = append(ids, session.ConflictIDs...)
-					break
-				}
-			}
-		}
-		if len(dates) > 0 {
-			dateSet := map[string]bool{}
-			for _, date := range dates {
-				dateSet[date] = true
-			}
-			dates = dates[:0]
-			for date := range dateSet {
-				dates = append(dates, date)
-			}
-			sort.Strings(dates)
-			var original scheduler.Document
-			if ue := json.Unmarshal(before, &original); ue != nil {
-				return scheduler.Week{}, ue
-			}
-			return original.Week(w, now, busy), &scheduler.ConflictError{Message: fmt.Sprintf("Recurring plan needs placement on %v", dates), IDs: ids}
+	if m != nil && m.Action == actionRule {
+		if week, re := schedulerRuleConflicts(&d, before, originalRules, w, now, busy, sinceInstant); re != nil {
+			return week, re
 		}
 	}
-	after, e := json.Marshal(d)
-	if e != nil {
-		return scheduler.Week{}, e
-	}
-	if string(before) != string(after) {
-		d.Revision = uuid.NewString()
-		if e = schedulerSave(ctx, tx, d, now); e != nil {
-			return scheduler.Week{}, e
-		}
-	} else if e = schedulerTouchReconciledAt(ctx, tx, now); e != nil {
+	if e = schedulerPersist(ctx, tx, &d, before, now); e != nil {
 		return scheduler.Week{}, e
 	}
 	out := d.Week(w, now, busy)
 	return out, tx.Commit()
 }
+
+// schedulerPersist saves d under a new revision when it differs from before,
+// and otherwise only moves the reconcile watermark.
+func schedulerPersist(ctx context.Context, tx *sql.Tx, d *scheduler.Document, before []byte, now time.Time) error {
+	after, e := json.Marshal(d)
+	if e != nil {
+		return e
+	}
+	if string(before) != string(after) {
+		d.Revision = uuid.NewString()
+		return schedulerSave(ctx, tx, *d, now)
+	}
+	return schedulerTouchReconciledAt(ctx, tx, now)
+}
+
+// schedulerApply applies m to d inside the scheduler transaction, first
+// creating the subgoal m asks for. When Apply fails it restores d and returns
+// the week to show with the error.
+func schedulerApply(ctx context.Context, tx *sql.Tx, d *scheduler.Document, m *scheduler.Mutation, w string, now time.Time, busy []scheduler.Busy) (scheduler.Week, error) {
+	baseline, e := json.Marshal(d)
+	if e != nil {
+		return scheduler.Week{}, e
+	}
+	if m.NewStep != nil {
+		if e = schedulerCreateStep(ctx, tx, m); e != nil {
+			return d.Week(w, now, busy), e
+		}
+		goals, ge := schedulerGoals(ctx, tx)
+		if ge != nil {
+			return scheduler.Week{}, ge
+		}
+		d.Reconcile(goals, now)
+	}
+	if m.Action == actionActual && m.Actual != nil && m.Actual.Status == "explicit" && scheduler.ValidDate(m.Actual.Date) {
+		actual := *m.Actual
+		actual.Date = d.ActualDate(actual.Start)
+		m.Actual = &actual
+	}
+	if e = d.Apply(*m, now, busy); e != nil {
+		if ue := json.Unmarshal(baseline, d); ue != nil {
+			return scheduler.Week{}, ue
+		}
+		if _, ok := errors.AsType[*scheduler.ConflictError](e); ok {
+			return d.Week(w, now, busy), e
+		}
+		return d.Week(w, now, busy), fmt.Errorf("%w: %w", ErrInvalid, e)
+	}
+	return scheduler.Week{}, nil
+}
+
+// schedulerRuleConflicts rejects a saved recurring plan whose new rule needs
+// placement anywhere it could occur, returning the unchanged week (from
+// before) with a ConflictError that lists the dates.
+func schedulerRuleConflicts(d *scheduler.Document, before []byte, originalRules map[string]bool, w string, now time.Time, busy []scheduler.Busy, sinceInstant time.Time) (scheduler.Week, error) {
+	dates := []string{}
+	ids := []string{}
+	for _, session := range d.Sessions {
+		if session.Actual == nil && session.RuleID != "" && !originalRules[session.RuleID] && session.State == "attention" {
+			dates = append(dates, session.Date)
+			ids = append(ids, session.ConflictIDs...)
+		}
+	}
+	probeBytes, pe := json.Marshal(d)
+	if pe != nil {
+		return scheduler.Week{}, pe
+	}
+	var probe scheduler.Document
+	if pe = json.Unmarshal(probeBytes, &probe); pe != nil {
+		return scheduler.Week{}, pe
+	}
+	probe.GenerateDates(schedulerValidationDates(*d, busy), now, busy, sinceInstant)
+	newRules := map[string]bool{}
+	for id := range d.Rules {
+		if !originalRules[id] {
+			newRules[id] = true
+		}
+	}
+	probeDates, probeIDs := probeRuleConflicts(&probe, newRules)
+	dates = append(dates, probeDates...)
+	ids = append(ids, probeIDs...)
+	if len(dates) == 0 {
+		return scheduler.Week{}, nil
+	}
+	dateSet := map[string]bool{}
+	for _, date := range dates {
+		dateSet[date] = true
+	}
+	dates = dates[:0]
+	for date := range dateSet {
+		dates = append(dates, date)
+	}
+	sort.Strings(dates)
+	var original scheduler.Document
+	if ue := json.Unmarshal(before, &original); ue != nil {
+		return scheduler.Week{}, ue
+	}
+	return original.Week(w, now, busy), &scheduler.ConflictError{Message: fmt.Sprintf("Recurring plan needs placement on %v", dates), IDs: ids}
+}
+
+// probeRuleConflicts returns the dates and conflict IDs of probe sessions that
+// need placement because of a new rule: its own sessions, and sessions that
+// conflict with one of them.
+func probeRuleConflicts(probe *scheduler.Document, newRules map[string]bool) ([]string, []string) {
+	var dates, ids []string
+	for _, session := range probe.Sessions {
+		if session.Actual == nil && session.RuleID != "" && newRules[session.RuleID] && session.State == "attention" {
+			dates = append(dates, session.Date)
+			ids = append(ids, session.ConflictIDs...)
+			continue
+		}
+		if session.Actual != nil || session.State != "attention" {
+			continue
+		}
+		for _, conflictID := range session.ConflictIDs {
+			conflicting := probe.Sessions[conflictID]
+			if newRules[conflicting.RuleID] {
+				dates = append(dates, conflicting.Date)
+				ids = append(ids, session.ConflictIDs...)
+				break
+			}
+		}
+	}
+	return dates, ids
+}
+
+// SchedulerWeek reconciles the schedule and returns week w.
 func (s *Store) SchedulerWeek(ctx context.Context, week string, now time.Time, busy []scheduler.Busy) (scheduler.Week, error) {
 	return s.schedulerUpdate(ctx, week, nil, now, busy)
 }
@@ -375,61 +422,71 @@ func (s *Store) SchedulerWeek(ctx context.Context, week string, now time.Time, b
 // the mutation's assignments at it. It runs inside the scheduler transaction, so
 // a save rejected later (conflict, availability, validation) rolls the step back.
 func schedulerCreateStep(ctx context.Context, tx *sql.Tx, m *scheduler.Mutation) error {
-	if m.Action != "session" && m.Action != "actual" && m.Action != "rule" {
-		return fmt.Errorf("%w: a new subgoal can only be added when saving a session or recurring plan", ErrInvalid)
-	}
-	// Recording actual work on an existing session keeps its assignment, so only a new unplanned actual can take a new step.
-	if m.Action == "actual" && m.ID != "" {
-		return fmt.Errorf("%w: a new subgoal can't be added when recording work on an existing session", ErrInvalid)
-	}
-	assignments := []*scheduler.Assignment{}
-	if m.Session != nil && (m.Action == "session" || m.Action == "actual") {
-		assignments = append(assignments, &m.Session.Assignment)
-	}
-	if m.Rule != nil && m.Action == "rule" {
-		assignments = append(assignments, &m.Rule.Assignment)
-	}
-	if len(assignments) == 0 || assignments[0].GoalID == "" {
-		return fmt.Errorf("%w: a new subgoal needs a goal assignment", ErrInvalid)
+	assignments, e := newStepAssignments(m)
+	if e != nil {
+		return e
 	}
 	title := strings.TrimSpace(m.NewStep.Title)
 	if title == "" {
 		return fmt.Errorf("%w: enter a subgoal title", ErrInvalid)
 	}
-	goal, e := readOne(ctx, tx, "goal", assignments[0].GoalID)
+	goal, e := readOne(ctx, tx, kindGoal, assignments[0].GoalID)
 	if errors.Is(e, ErrNotFound) || errors.Is(e, ErrInvalid) {
 		return fmt.Errorf("%w: the goal for this subgoal no longer exists; refresh the schedule", ErrInvalid)
 	}
 	if e != nil {
 		return e
 	}
-	goalTitle, _ := goal.Entry["title"].(string)
+	goalTitle, _ := goal.Entry[fieldTitle].(string)
 	if status, _ := goal.Entry["status"].(string); status == "done" || status == "dropped" {
 		return fmt.Errorf("%w: can't add a subgoal to a %s goal", ErrInvalid, status)
 	}
-	steps, ok := goal.Entry["steps"].([]any)
-	if !ok && goal.Entry["steps"] != nil {
+	steps, ok := goal.Entry[fieldSteps].([]any)
+	if !ok && goal.Entry[fieldSteps] != nil {
 		return fmt.Errorf("%w: goal %q has unreadable subgoals; open the goal to repair them", ErrInvalid, goalTitle)
 	}
 	if len(steps) >= 200 {
 		return fmt.Errorf("%w: this goal already has 200 subgoals", ErrInvalid)
 	}
 	id := uuid.NewString()
-	goal.Entry["steps"] = append(slices.Clone(steps), map[string]any{"id": id, "title": title, "done": false})
-	entry, e := PrepareSave("goal", goal.Entry)
+	goal.Entry[fieldSteps] = append(slices.Clone(steps), map[string]any{"id": id, fieldTitle: title, "done": false})
+	entry, e := PrepareSave(kindGoal, goal.Entry)
 	if e != nil {
 		return fmt.Errorf("%w: could not add a subgoal to %q: %w", ErrInvalid, goalTitle, e)
 	}
-	if _, e = saveTx(ctx, tx, "goal", entry, &goal.Revision, false); e != nil {
+	if _, e = saveTx(ctx, tx, kindGoal, entry, &goal.Revision, false); e != nil {
 		return dbError(e)
 	}
-	if e = bump(ctx, tx, "goal"); e != nil {
+	if e = bump(ctx, tx, kindGoal); e != nil {
 		return e
 	}
 	for _, a := range assignments {
 		a.StepID, a.Title, a.GoalTitle = id, title, goalTitle
 	}
 	return nil
+}
+
+// newStepAssignments returns the assignments a new subgoal fills in: the
+// session's or the rule's, depending on m.Action.
+func newStepAssignments(m *scheduler.Mutation) ([]*scheduler.Assignment, error) {
+	if m.Action != actionSession && m.Action != actionActual && m.Action != actionRule {
+		return nil, fmt.Errorf("%w: a new subgoal can only be added when saving a session or recurring plan", ErrInvalid)
+	}
+	// Recording actual work on an existing session keeps its assignment, so only a new unplanned actual can take a new step.
+	if m.Action == actionActual && m.ID != "" {
+		return nil, fmt.Errorf("%w: a new subgoal can't be added when recording work on an existing session", ErrInvalid)
+	}
+	assignments := []*scheduler.Assignment{}
+	if m.Session != nil && (m.Action == actionSession || m.Action == actionActual) {
+		assignments = append(assignments, &m.Session.Assignment)
+	}
+	if m.Rule != nil && m.Action == actionRule {
+		assignments = append(assignments, &m.Rule.Assignment)
+	}
+	if len(assignments) == 0 || assignments[0].GoalID == "" {
+		return nil, fmt.Errorf("%w: a new subgoal needs a goal assignment", ErrInvalid)
+	}
+	return assignments, nil
 }
 
 // SchedulerGoalHours returns recorded hours per goal from the saved schedule.
@@ -440,9 +497,13 @@ func (s *Store) SchedulerGoalHours(ctx context.Context) (map[string]scheduler.Go
 	}
 	return d.GoalHours(), nil
 }
+
+// SchedulerMutate applies m and returns the resulting week.
 func (s *Store) SchedulerMutate(ctx context.Context, m scheduler.Mutation, now time.Time, busy []scheduler.Busy) (scheduler.Week, error) {
 	return s.schedulerUpdate(ctx, m.Week, &m, now, busy)
 }
+
+// SchedulerTick reconciles the current week in the schedule's time zone.
 func (s *Store) SchedulerTick(ctx context.Context, now time.Time) error {
 	d, e := s.SchedulerDocument(ctx)
 	if e != nil {
@@ -466,7 +527,7 @@ func (s *Store) SchedulerInitializeTimeZone(ctx context.Context, zone string) er
 	if e != nil {
 		return e
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if e = lockGoals(ctx, tx); e != nil {
 		return e
 	}

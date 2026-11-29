@@ -11,7 +11,7 @@ import (
 	"github.com/michael-duren/career-strategy/internal/modules"
 )
 
-func scanAppSettings(row interface{ Scan(...any) error }) (modules.Settings, error) {
+func scanAppSettings(row interface{ Scan(dest ...any) error }) (modules.Settings, error) {
 	var s modules.Settings
 	var raw, order []byte
 	var completed sql.NullTime
@@ -37,7 +37,9 @@ func scanAppSettings(row interface{ Scan(...any) error }) (modules.Settings, err
 // settingsError is a client-facing validation message that matches ErrInvalid.
 type settingsError string
 
-func (e settingsError) Error() string        { return string(e) }
+func (e settingsError) Error() string { return string(e) }
+
+// Is makes a settingsError match ErrInvalid.
 func (e settingsError) Is(target error) bool { return target == ErrInvalid }
 
 const appSettingsQuery = "SELECT modules,module_order,theme,setup_completed_at FROM app_settings WHERE id=1"
@@ -56,7 +58,7 @@ func (s *Store) UpdateAppSettings(ctx context.Context, p modules.Patch) (modules
 	if err != nil {
 		return modules.Settings{}, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	// Serialize writers even when the row does not exist yet.
 	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(724193602)"); err != nil {
 		return modules.Settings{}, err

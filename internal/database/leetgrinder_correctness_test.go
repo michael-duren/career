@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -28,15 +29,23 @@ func TestLeetgrinderCorrectnessPersistenceAndAnalysis(t *testing.T) {
 		t.Fatalf("retry: %+v %v", retry, err)
 	}
 	input.Claim = "Different guarantee"
-	if _, err := s.SaveLeetgrinderAttempt(ctx, input, ""); !errors.Is(err, ErrConflict) {
+	if _, err = s.SaveLeetgrinderAttempt(ctx, input, ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("conflicting retry: %v", err)
 	}
+	result := leetgrinder.AnalysisResult{ActualTime: "O(1)", ActualSpace: "O(1)", CorrectnessFeedback: "Claim: The code returns no pair.\nTermination: The empty result violates the claim.", CodeFeedback: "Edge cases: an empty array returns nothing."}
+	checkCorrectnessAnalysis(t, s, saved, answers, result)
+	checkCorrectnessEdits(t, s, saved, result)
+}
+
+// checkCorrectnessAnalysis analyses saved and checks the stored feedback.
+func checkCorrectnessAnalysis(t *testing.T, s *Store, saved leetgrinder.Attempt, answers leetgrinder.Correctness, result leetgrinder.AnalysisResult) {
+	t.Helper()
+	ctx := context.Background()
 	job, found, err := s.NextLeetgrinderAnalysis(ctx, time.Now())
 	if err != nil || !found || job.Attempt.Correctness != answers {
 		t.Fatalf("job: %+v %v %v", job, found, err)
 	}
-	result := leetgrinder.AnalysisResult{ActualTime: "O(1)", ActualSpace: "O(1)", CorrectnessFeedback: "Claim: The code returns no pair.\nTermination: The empty result violates the claim.", CodeFeedback: "Edge cases: an empty array returns nothing."}
-	if err := s.FinishLeetgrinderAnalysis(ctx, job, leetgrinder.AnalysisDone, 1, result, "test", "", time.Now()); err != nil {
+	if err = s.FinishLeetgrinderAnalysis(ctx, job, leetgrinder.AnalysisDone, 1, result, "test", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	state, err := s.LeetgrinderState(ctx)
@@ -46,8 +55,14 @@ func TestLeetgrinderCorrectnessPersistenceAndAnalysis(t *testing.T) {
 	if got := state.Analyses[saved.ID]; !got.Done() || got.CorrectnessFeedback != result.CorrectnessFeedback || got.CodeFeedback != result.CodeFeedback {
 		t.Fatalf("analysis: %+v", got)
 	}
-	// Editing each answer invalidates the previous assessment, including removing it.
-	for _, field := range saved.Correctness.Fields() {
+}
+
+// checkCorrectnessEdits checks that editing each answer invalidates the
+// previous assessment, including removing it.
+func checkCorrectnessEdits(t *testing.T, s *Store, saved leetgrinder.Attempt, result leetgrinder.AnalysisResult) {
+	t.Helper()
+	ctx := context.Background()
+	for _, field := range saved.Fields() {
 		correction := saved
 		switch field.Name {
 		case "claim":
@@ -63,15 +78,16 @@ func TestLeetgrinderCorrectnessPersistenceAndAnalysis(t *testing.T) {
 		case "termination":
 			correction.Termination = "changed"
 		}
+		var err error
 		saved, err = s.SaveLeetgrinderAttempt(ctx, correction, saved.Revision)
 		if err != nil {
 			t.Fatal(err)
 		}
-		job, found, err = s.NextLeetgrinderAnalysis(ctx, time.Now())
+		job, found, err := s.NextLeetgrinderAnalysis(ctx, time.Now())
 		if err != nil || !found || job.Attempt.Correctness != saved.Correctness || job.Tries != 0 {
 			t.Fatalf("edited %s job: %+v %v %v", field.Name, job, found, err)
 		}
-		if err := s.FinishLeetgrinderAnalysis(ctx, job, leetgrinder.AnalysisDone, 1, result, "test", "", time.Now()); err != nil {
+		if err = s.FinishLeetgrinderAnalysis(ctx, job, leetgrinder.AnalysisDone, 1, result, "test", "", time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -11,12 +11,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
 const leetgrinderSettingsColumns = "timezone,goal_new,goal_review,ntfy_url,ntfy_topic,ntfy_token_ciphertext,notifications,analysis_enabled,new_from_todos,spot_check_rate,revision"
 
-func scanLeetgrinderSettings(row interface{ Scan(...any) error }) (leetgrinder.Settings, error) {
+func scanLeetgrinderSettings(row interface{ Scan(dest ...any) error }) (leetgrinder.Settings, error) {
 	var s leetgrinder.Settings
 	var notifications []byte
 	if err := row.Scan(&s.Timezone, &s.Goal.New, &s.Goal.Review, &s.NtfyURL, &s.NtfyTopic, &s.NtfyTokenCiphertext, &notifications, &s.AnalysisEnabled, &s.NewFromTodos, &s.SpotCheckRate, &s.Revision); err != nil {
@@ -34,6 +35,7 @@ func scanLeetgrinderSettings(row interface{ Scan(...any) error }) (leetgrinder.S
 	return s, nil
 }
 
+// LeetgrinderSettings returns the saved settings.
 func (s *Store) LeetgrinderSettings(ctx context.Context) (leetgrinder.Settings, error) {
 	return scanLeetgrinderSettings(s.DB.QueryRowContext(ctx, "SELECT "+leetgrinderSettingsColumns+" FROM leetgrinder_settings WHERE id=1"))
 }
@@ -50,7 +52,7 @@ func (s *Store) UpdateLeetgrinderSettings(ctx context.Context, expectedRevision 
 	if err != nil {
 		return leetgrinder.Settings{}, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	current, err := scanLeetgrinderSettings(tx.QueryRowContext(ctx, "SELECT "+leetgrinderSettingsColumns+" FROM leetgrinder_settings WHERE id=1 FOR UPDATE"))
 	if err != nil {
 		return leetgrinder.Settings{}, err
@@ -63,7 +65,7 @@ func (s *Store) UpdateLeetgrinderSettings(ctx context.Context, expectedRevision 
 		return leetgrinder.Settings{}, err
 	}
 	if err = next.Validate(); err != nil {
-		return leetgrinder.Settings{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return leetgrinder.Settings{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	notifications, err := json.Marshal(next.Notifications)
 	if err != nil {
@@ -153,7 +155,7 @@ func (s *Store) leetgrinderTodayPlanned(ctx context.Context, now time.Time) (lee
 	if err != nil {
 		return leetgrinderDay{}, false, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	settings, err := scanLeetgrinderSettings(tx.QueryRowContext(ctx, "SELECT "+leetgrinderSettingsColumns+" FROM leetgrinder_settings WHERE id=1"))
 	if err != nil {
 		return leetgrinderDay{}, false, err
@@ -172,9 +174,9 @@ func (s *Store) leetgrinderTodayPlanned(ctx context.Context, now time.Time) (lee
 	// optional, so a failed check leaves today as planned.
 	var newPicksErr error
 	if leetgrinder.NewPicksWanted(settings, state, date) > 0 {
-		more, err := leetgrinderNewPickCandidates(ctx, tx, leetgrinder.StartOfDate(date, loc), state.NewPlans[date], 1)
-		if err != nil {
-			newPicksErr = fmt.Errorf("leetgrinder new picks: %w", err)
+		more, moreErr := leetgrinderNewPickCandidates(ctx, tx, leetgrinder.StartOfDate(date, loc), state.NewPlans[date], 1)
+		if moreErr != nil {
+			newPicksErr = fmt.Errorf("leetgrinder new picks: %w", moreErr)
 			log.Printf("%v", newPicksErr)
 		} else if len(more) > 0 {
 			return leetgrinderDay{}, false, nil
@@ -208,7 +210,7 @@ func (s *Store) planLeetgrinderToday(ctx context.Context, now time.Time) (leetgr
 	if err != nil {
 		return leetgrinderDay{}, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	// Serializes planners so concurrent first visits agree on one plan.
 	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", leetgrinderPlannerLock); err != nil {
 		return leetgrinderDay{}, err
@@ -307,7 +309,7 @@ func (s *Store) LeetgrinderExport(ctx context.Context) (LeetgrinderExport, error
 	if err != nil {
 		return out, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if out.State, err = loadLeetgrinderState(ctx, tx, true); err != nil {
 		return out, err
 	}

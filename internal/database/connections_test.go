@@ -3,16 +3,15 @@ package database
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
-	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/linkedin"
 )
 
@@ -20,12 +19,12 @@ func TestLegacyContactsImportAsConnections(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
 	var workspace Entity
-	json.Unmarshal(fixture(t), &workspace)
-	connections := workspace["connections"].([]any)
+	mustUnmarshal(t, fixture(t), &workspace)
+	connections := as[[]any](t, workspace["connections"])
 	delete(workspace, "connections")
-	company := workspace["companies"].([]any)[0].(map[string]any)
+	company := as[map[string]any](t, as[[]any](t, workspace["companies"])[0])
 	company["contacts"] = []any{map[string]any{"id": "11111111-1111-4111-8111-111111111111", "name": "Zoë", "role": "", "email": "", "url": "", "notes": "Markdown **ok**"}}
-	raw, _ := json.Marshal(workspace)
+	raw := mustMarshal(t, workspace)
 	counts, err := s.Import(ctx, bytes.NewReader(raw), Source{Store: "fixture", Key: "legacy", Checksum: uuid.NewString(), Archive: "test"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -38,12 +37,12 @@ func TestLegacyContactsImportAsConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got Entity
-	json.Unmarshal(out.Bytes(), &got)
+	mustUnmarshal(t, out.Bytes(), &got)
 	if !reflect.DeepEqual(got["connections"], connections) {
 		t.Fatalf("legacy contacts exported as %v", got["connections"])
 	}
 	c, _ := s.Detail(ctx, "company", "company/nested")
-	if _, err = s.Save(ctx, "company", Entity(company), &c.Revision); err == nil {
+	if _, err = s.Save(ctx, "company", company, &c.Revision); err == nil {
 		t.Fatal("interactive save accepted legacy contacts")
 	}
 }
@@ -68,9 +67,7 @@ func TestConnectionSaveAndPhoto(t *testing.T) {
 		t.Fatal("company filter accepted for books")
 	}
 	bad := Entity{}
-	for k, v := range saved.Entry {
-		bad[k] = v
-	}
+	maps.Copy(bad, saved.Entry)
 	bad["companySlug"] = "missing"
 	if _, err = s.Save(ctx, "connection", bad, &saved.Revision); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("missing company: %v", err)
@@ -95,7 +92,8 @@ func TestConnectionSaveAndPhoto(t *testing.T) {
 	if _, err = s.Save(ctx, "connection", detail.Entry, &detail.Revision); err != nil {
 		t.Fatal(err)
 	}
-	if p, err := s.ConnectionPhoto(ctx, id); err != nil || string(p.Data) != "png" {
+	p, err := s.ConnectionPhoto(ctx, id)
+	if err != nil || string(p.Data) != "png" {
 		t.Fatalf("photo %v %v", p, err)
 	}
 	detail, _ = s.Detail(ctx, "connection", id)
@@ -130,18 +128,7 @@ func TestImportConnections(t *testing.T) {
 	if got != want {
 		t.Fatalf("summary %+v", got)
 	}
-	byName := func() map[string]Entity {
-		page, err := s.List(ctx, "connection", Filter{Limit: 100})
-		if err != nil {
-			t.Fatal(err)
-		}
-		out := map[string]Entity{}
-		for _, r := range page.Entries {
-			out[r.Entry["name"].(string)] = r.Entry
-		}
-		return out
-	}
-	all := byName()
+	all := connectionEntriesByName(t, s)
 	if all["Ada"]["companySlug"] != "company/nested" || all["Ada"]["lastContactedOn"] != "2026-05-01" || all["Ada"]["connectedOn"] != "2026-01-02" {
 		t.Fatalf("ada %v", all["Ada"])
 	}
@@ -152,23 +139,56 @@ func TestImportConnections(t *testing.T) {
 		t.Fatalf("manual %v", all["Manual Person"])
 	}
 
-	// Manual link on Bob survives a re-import with the same LinkedIn company;
-	// a changed company re-matches Ada.
-	bob, _ := s.Detail(ctx, "connection", all["Bob"]["id"].(string))
+	checkConnectionReimport(t, s, rows, as[string](t, all["Bob"]["id"]))
+}
+
+// connectionsByName returns every connection keyed by name.
+func connectionsByName(t *testing.T, s *Store) map[string]Result {
+	t.Helper()
+	page, err := s.List(context.Background(), "connection", Filter{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]Result{}
+	for _, r := range page.Entries {
+		out[as[string](t, r.Entry["name"])] = r
+	}
+	return out
+}
+
+// connectionEntriesByName returns every connection's entry keyed by name.
+func connectionEntriesByName(t *testing.T, s *Store) map[string]Entity {
+	t.Helper()
+	out := map[string]Entity{}
+	for name, r := range connectionsByName(t, s) {
+		out[name] = r.Entry
+	}
+	return out
+}
+
+// checkConnectionReimport checks a manual link on Bob survives a re-import
+// with the same LinkedIn company, and a changed company re-matches Ada.
+func checkConnectionReimport(t *testing.T, s *Store, rows []linkedin.Connection, bobID string) {
+	t.Helper()
+	ctx := context.Background()
+	bob, err := s.Detail(ctx, "connection", bobID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	bob.Entry["companySlug"] = "company/nested"
 	bob.Entry["notes"] = "mine"
 	if _, err = s.Save(ctx, "connection", bob.Entry, &bob.Revision); err != nil {
 		t.Fatal(err)
 	}
 	rows[0].Company = "Other Co"
-	got, err = s.ImportConnections(ctx, rows, map[string]string{"https://www.linkedin.com/in/ada": "2026-03-01"})
+	got, err := s.ImportConnections(ctx, rows, map[string]string{"https://www.linkedin.com/in/ada": "2026-03-01"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Updated != 1 || got.Unchanged != 2 || got.Created != 0 {
 		t.Fatalf("reimport %+v", got)
 	}
-	all = byName()
+	all := connectionEntriesByName(t, s)
 	if all["Bob"]["companySlug"] != "company/nested" || all["Bob"]["notes"] != "mine" {
 		t.Fatalf("bob after reimport %v", all["Bob"])
 	}
@@ -189,42 +209,42 @@ func TestCompanySaveLinksUnlinkedConnections(t *testing.T) {
 	if got, err := s.ImportConnections(ctx, rows, nil); err != nil || got.Linked != 0 {
 		t.Fatalf("import %+v %v", got, err)
 	}
-	revisions := map[string]string{}
-	slugs := func() map[string]any {
-		page, err := s.List(ctx, "connection", Filter{Limit: 100})
-		if err != nil {
-			t.Fatal(err)
-		}
-		out := map[string]any{}
-		for _, r := range page.Entries {
-			out[r.Entry["name"].(string)] = r.Entry["companySlug"]
-			revisions[r.Entry["name"].(string)] = r.Revision
-		}
-		return out
+	checkNewCompaniesLink(t, s)
+	checkRenameLinks(t, s)
+}
+
+// connectionSlugs returns every connection's company link and revision, keyed
+// by name.
+func connectionSlugs(t *testing.T, s *Store) (map[string]any, map[string]string) {
+	t.Helper()
+	slugs, revisions := map[string]any{}, map[string]string{}
+	for name, r := range connectionsByName(t, s) {
+		slugs[name] = r.Entry["companySlug"]
+		revisions[name] = r.Revision
 	}
-	sequence := func() (n int) {
-		if err := s.DB.QueryRow("SELECT change_sequence FROM workspace_metadata WHERE id=1").Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
+	return slugs, revisions
+}
+
+// checkNewCompaniesLink creates companies and checks they link the best
+// matching people, with new revisions and change counter bumps.
+func checkNewCompaniesLink(t *testing.T, s *Store) {
+	t.Helper()
+	ctx := context.Background()
 	company, _ := s.Detail(ctx, "company", "company/nested")
 	create := func(slug, title string) {
 		e := Entity{}
-		for k, v := range company.Entry {
-			e[k] = v
-		}
+		maps.Copy(e, company.Entry)
 		e["slug"], e["title"] = slug, title
 		if _, err := s.Save(ctx, "company", e, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	slugs()
-	before, niaRevision, outRevision := sequence(), revisions["Nia"], revisions["Out"]
+	_, revisions := connectionSlugs(t, s)
+	before, niaRevision, outRevision := changeSequence(t, s), revisions["Nia"], revisions["Out"]
 	// "Newco Labs" goes to the more specific company, not "Newco".
 	create("newco-labs", "Newco Labs")
 	create("newco", "Newco")
-	got := slugs()
+	got, revisions := connectionSlugs(t, s)
 	if got["Nia"] != "newco" || got["Sub"] != "newco-labs" || got["Pat"] != nil || got["Out"] != nil || got["Zoë"] != "company/nested" {
 		t.Fatalf("after create %v", got)
 	}
@@ -233,29 +253,36 @@ func TestCompanySaveLinksUnlinkedConnections(t *testing.T) {
 	if revisions["Nia"] == niaRevision || revisions["Out"] != outRevision {
 		t.Fatalf("revisions %v (nia was %s, out was %s)", revisions, niaRevision, outRevision)
 	}
-	if after := sequence(); after != before+4 {
+	if after := changeSequence(t, s); after != before+4 {
 		t.Fatalf("change sequence %d -> %d, want +4", before, after)
 	}
 	create("nobody", "Nobody Here")
-	if after := sequence(); after != before+5 {
+	if after := changeSequence(t, s); after != before+5 {
 		t.Fatalf("change sequence bumped for a company that linked no one: %d -> %d", before, after)
 	}
+}
 
+// checkRenameLinks checks only a real rename links unlinked people, and a
+// deliberate unlink survives a cosmetic rename.
+func checkRenameLinks(t *testing.T, s *Store) {
+	t.Helper()
+	ctx := context.Background()
+	slugs := func() map[string]any { got, _ := connectionSlugs(t, s); return got }
 	// Saving without a rename leaves unlinked people alone; a rename links them.
-	company, _ = s.Detail(ctx, "company", "company/nested")
+	company, _ := s.Detail(ctx, "company", "company/nested")
 	company.Entry["status"] = "applied"
 	saved, err := s.Save(ctx, "company", company.Entry, &company.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got = slugs(); got["Pat"] != nil {
+	if got := slugs(); got["Pat"] != nil {
 		t.Fatalf("linked without rename %v", got)
 	}
 	saved.Entry["title"] = "Renamed"
 	if saved, err = s.Save(ctx, "company", saved.Entry, &saved.Revision); err != nil {
 		t.Fatal(err)
 	}
-	if got = slugs(); got["Pat"] != "company/nested" || got["Out"] != nil {
+	if got := slugs(); got["Pat"] != "company/nested" || got["Out"] != nil {
 		t.Fatalf("after rename %v", got)
 	}
 
@@ -273,7 +300,7 @@ func TestCompanySaveLinksUnlinkedConnections(t *testing.T) {
 	if _, err = s.Save(ctx, "company", saved.Entry, &saved.Revision); err != nil {
 		t.Fatal(err)
 	}
-	if got = slugs(); got["Pat"] != nil {
+	if got := slugs(); got["Pat"] != nil {
 		t.Fatalf("cosmetic rename re-linked %v", got)
 	}
 }
@@ -284,9 +311,7 @@ func TestLinkUnlinkedConnectionsBatch(t *testing.T) {
 	company, _ := s.Detail(ctx, "company", "company/nested")
 	for slug, title := range map[string]string{"alpha": "Alpha", "beta": "Beta", "gamma": "Gamma"} {
 		e := Entity{}
-		for k, v := range company.Entry {
-			e[k] = v
-		}
+		maps.Copy(e, company.Entry)
 		e["slug"], e["title"] = slug, title
 		if _, err := s.Save(ctx, "company", e, nil); err != nil {
 			t.Fatal(err)
@@ -308,11 +333,12 @@ func TestLinkUnlinkedConnectionsBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
-	if n, err := linkUnlinkedConnections(ctx, tx, nil); err != nil || n != 0 {
+	defer rollback(tx)
+	n, err := linkUnlinkedConnections(ctx, tx, nil)
+	if err != nil || n != 0 {
 		t.Fatalf("empty batch %d %v", n, err)
 	}
-	n, err := linkUnlinkedConnections(ctx, tx, []string{"alpha", "beta"})
+	n, err = linkUnlinkedConnections(ctx, tx, []string{"alpha", "beta"})
 	if err != nil || n != 2 {
 		t.Fatalf("batch linked %d %v", n, err)
 	}
@@ -321,8 +347,8 @@ func TestLinkUnlinkedConnectionsBatch(t *testing.T) {
 	}
 	page, _ := s.List(ctx, "connection", Filter{Limit: 100})
 	for _, r := range page.Entries {
-		want := map[string]any{"A": "alpha", "B": "beta", "G": nil}[r.Entry["name"].(string)]
-		if name := r.Entry["name"].(string); (name == "A" || name == "B" || name == "G") && r.Entry["companySlug"] != want {
+		want := map[string]any{"A": "alpha", "B": "beta", "G": nil}[as[string](t, r.Entry["name"])]
+		if name := as[string](t, r.Entry["name"]); (name == "A" || name == "B" || name == "G") && r.Entry["companySlug"] != want {
 			t.Fatalf("%s linked to %v, want %v", name, r.Entry["companySlug"], want)
 		}
 	}
@@ -332,19 +358,7 @@ func TestMigration004RepairsLegacyContacts(t *testing.T) {
 	s := emptyStore(t)
 	ctx := context.Background()
 	// Apply 001-003 by hand so 004 runs against populated company_contacts.
-	if _, err := s.DB.Exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())"); err != nil {
-		t.Fatal(err)
-	}
-	for i, name := range []string{"001_workspace.sql", "002_running_notes.sql", "003_goal_dependencies.sql"} {
-		version := i + 1
-		b, _ := migrations.ReadFile("migrations/" + name)
-		if _, err := s.DB.Exec(string(b)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.DB.Exec("INSERT INTO schema_migrations(version,checksum) VALUES($1,$2)", version, fmt.Sprintf("%x", sha256.Sum256(b))); err != nil {
-			t.Fatal(err)
-		}
-	}
+	migrateThrough(t, s, 3)
 	if _, err := s.DB.Exec(`INSERT INTO companies(slug,title,category,type,url,status,featured,priority,tags,body,revision,position,contacts_present) VALUES
 		('a','Acme','X','company','https://a.co','applied',false,'high','{}','','r1',1,true),('b','Beta','X','company','https://b.co','applied',false,'high','{}','','r2',2,true)`); err != nil {
 		t.Fatal(err)
@@ -359,13 +373,9 @@ func TestMigration004RepairsLegacyContacts(t *testing.T) {
 	if err := s.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	page, err := s.List(ctx, "connection", Filter{Limit: 100})
-	if err != nil || len(page.Entries) != 3 {
-		t.Fatalf("migrated %v %v", page, err)
-	}
-	byName := map[string]Result{}
-	for _, r := range page.Entries {
-		byName[r.Entry["name"].(string)] = r
+	byName := connectionsByName(t, s)
+	if len(byName) != 3 {
+		t.Fatalf("migrated %v", byName)
 	}
 	if byName["Sam"].Entry["id"] != shared || byName["Sam"].Entry["url"] != "https://www.linkedin.com/in/sam" {
 		t.Fatalf("first Sam %v", byName["Sam"].Entry)
@@ -380,7 +390,7 @@ func TestMigration004RepairsLegacyContacts(t *testing.T) {
 	}
 	// Repaired rows stay editable through the normal save path.
 	bad.Entry["queued"] = true
-	if _, err = s.Save(ctx, "connection", bad.Entry, &bad.Revision); err != nil {
+	if _, err := s.Save(ctx, "connection", bad.Entry, &bad.Revision); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -391,13 +401,11 @@ func TestLegacyArchiveRepairsContacts(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
 	var workspace Entity
-	json.Unmarshal(fixture(t), &workspace)
+	mustUnmarshal(t, fixture(t), &workspace)
 	delete(workspace, "connections")
-	company := workspace["companies"].([]any)[0].(map[string]any)
+	company := as[map[string]any](t, as[[]any](t, workspace["companies"])[0])
 	other := map[string]any{}
-	for k, v := range company {
-		other[k] = v
-	}
+	maps.Copy(other, company)
 	other["slug"] = "company/other"
 	shared := "11111111-1111-4111-8111-111111111111"
 	contact := func(name, email, url string) map[string]any {
@@ -406,7 +414,7 @@ func TestLegacyArchiveRepairsContacts(t *testing.T) {
 	company["contacts"] = []any{contact("Zoë", "", "https://www.linkedin.com/in/zoe")}
 	other["contacts"] = []any{contact("Zoë elsewhere", "", "https://www.linkedin.com/in/ZOE")}
 	workspace["companies"] = []any{company, other}
-	raw, _ := json.Marshal(workspace)
+	raw := mustMarshal(t, workspace)
 	counts, err := s.Import(ctx, bytes.NewReader(raw), Source{Store: "fixture", Key: "legacy-dirty", Checksum: uuid.NewString(), Archive: "test"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -460,7 +468,9 @@ func TestClipIsLinear(t *testing.T) {
 		t.Fatalf("clip splits surrogate pair: %q", got)
 	}
 	start := time.Now()
-	clip(strings.Repeat("x", 5<<20), 200)
+	if got := clip(strings.Repeat("x", 5<<20), 200); len(got) != 200 {
+		t.Fatalf("clip kept %d bytes", len(got))
+	}
 	if time.Since(start) > time.Second {
 		t.Fatal("clip is not linear")
 	}

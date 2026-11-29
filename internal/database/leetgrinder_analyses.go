@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -33,7 +34,7 @@ type LeetgrinderAnalysisJob struct {
 // an input.
 const leetgrinderAnalysisColumns = "an.attempt_id,an.status,an.tries,an.actual_time,an.actual_space,an.time_matches,an.space_matches,an.optimal,an.explanation,an.model,an.error,an.updated_at,an.code_sha256=a.input_sha256,an.correctness_feedback,an.code_feedback"
 
-func scanLeetgrinderAnalysis(row interface{ Scan(...any) error }) (leetgrinder.Analysis, error) {
+func scanLeetgrinderAnalysis(row interface{ Scan(dest ...any) error }) (leetgrinder.Analysis, error) {
 	var a leetgrinder.Analysis
 	var timeMatches, spaceMatches, optimal sql.NullBool
 	err := row.Scan(&a.AttemptID, &a.Status, &a.Tries, &a.ActualTime, &a.ActualSpace, &timeMatches, &spaceMatches, &optimal, &a.Explanation, &a.Model, &a.Error, &a.UpdatedAt, &a.Current, &a.CorrectnessFeedback, &a.CodeFeedback)
@@ -117,7 +118,7 @@ func (s *Store) FinishLeetgrinderAnalysis(ctx context.Context, job LeetgrinderAn
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	_, err = tx.ExecContext(ctx, `INSERT INTO leetgrinder_analyses(attempt_id,code_sha256,status,tries,actual_time,actual_space,time_matches,space_matches,optimal,explanation,model,error,updated_at,correctness_feedback,code_feedback)
 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
 ON CONFLICT (attempt_id) DO UPDATE SET code_sha256=EXCLUDED.code_sha256,status=EXCLUDED.status,tries=EXCLUDED.tries,actual_time=EXCLUDED.actual_time,actual_space=EXCLUDED.actual_space,
