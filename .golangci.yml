@@ -130,7 +130,8 @@ linters:
         text: G703
       # Tests repeat literals and build fixtures inline on purpose.
       - path: _test\.go
-        linters: [goconst, dupl, gocognit, cyclop, maintidx, err113, forcetypeassert, gosec, noctx, contextcheck]
+        linters:
+          [goconst, dupl, gocognit, cyclop, gocyclo, maintidx, err113, forcetypeassert, gosec, noctx, contextcheck]
 
 formatters:
   enable:
