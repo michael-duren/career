@@ -205,7 +205,7 @@ void test('alpha steps resolve per theme root and map into Tailwind', () => {
     ['14', '0.14'],
     ['07', '0.07'],
     ['05', '0.05'],
-  ])
+  ] as const)
     assert.equal(steps[`ink-${step}`], `rgba(var(--ink-rgb), ${alpha})`, `--ink-${step}`);
 
   const tailwind = blockFor('@theme inline');

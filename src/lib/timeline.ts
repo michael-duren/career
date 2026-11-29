@@ -194,6 +194,6 @@ export function fitRange(goals: Goal[], fallback: string, minimum = 6): { anchor
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "Aug 2026" for a YYYY-MM-DD date. */
-export const monthLabel = (date: string) => `${MONTH_NAMES[Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`;
+export const monthLabel = (date: string) => `${MONTH_NAMES[Number(date.slice(5, 7)) - 1] ?? ''} ${date.slice(0, 4)}`;
 /** "Aug" for a YYYY-MM-DD date. */
-export const monthName = (date: string) => MONTH_NAMES[Number(date.slice(5, 7)) - 1];
+export const monthName = (date: string) => MONTH_NAMES[Number(date.slice(5, 7)) - 1] ?? '';

@@ -474,7 +474,7 @@ function DocRow({
             W{doc.week} · {shortDate(doc.weekDates)}
           </span>
           <Label className="!text-[9px]">
-            <Hl text={doc.day || SECTION_LABEL[doc.section] || doc.section} query={query} />
+            <Hl text={doc.day || (SECTION_LABEL[doc.section] ?? doc.section)} query={query} />
           </Label>
         </span>
         <span className={`min-w-0 break-words text-[15px] font-light ${open ? '' : 'line-clamp-2'}`}>

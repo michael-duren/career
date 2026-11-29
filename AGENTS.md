@@ -6,12 +6,13 @@ Setup, configuration and the full test suite are in [docs/developer.md](docs/dev
 ## Before you push
 
 `make check` must pass. It runs, in order: templ generate, format checks (gofmt, templ fmt, Prettier), go mod
-tidy checks, strict lint (golangci-lint and ESLint plus `tsc` with Astro's strictest preset), `go vet`, Go tests
-with `-race`, `npm test` and `npm run tc`. CI runs the same checks; a PR with a red check is not reviewed.
+tidy checks, strict lint (golangci-lint, ESLint and `tsc`), `go vet`, Go tests with `-race`, `npm test` and
+`npm run tc`. `tsconfig.json` extends Astro's strictest preset, so ESLint, `tsc` and editors share one config. CI runs the same checks; a PR with a red check is not reviewed.
 
 - `make fmt` fixes formatting. `make lint-go` and `make lint-ts` run one half of the lint.
-- `lint/pending/` lists areas whose existing code is still being cleaned up; `make lint` skips them. New code
-  is never in a pending area. A cleanup PR fixes its area and deletes that area's file.
+- `lint/pending/` lists areas whose existing code does not pass a newly added rule yet; `make lint` skips them
+  and `make lint-all` does not. New code is never in a pending area. A cleanup PR fixes its area and deletes
+  that area's file.
 - Never add `//nolint`, `eslint-disable`, `@ts-ignore`, `@ts-expect-error` or a skipped test to get a change
   through. If a rule is wrong for a real case, change `.golangci.yml` or `eslint.config.mjs` in its own PR with
   the reason written next to the rule.

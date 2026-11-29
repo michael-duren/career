@@ -824,7 +824,7 @@ function QueueDetail({
   onRemove: () => void;
 }) {
   const stage = person.stage ?? 'to_contact';
-  const first = person.name.trim().split(/\s+/)[0];
+  const first = person.name.trim().split(/\s+/)[0] ?? '';
   const link = person.url && /^https?:\/\//i.test(person.url) ? person.url : undefined;
   return (
     <Box as="aside" aria-label={`Catch up with ${person.name}`} className="flex flex-col gap-2.5 px-5 py-[18px]">

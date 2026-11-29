@@ -2,7 +2,7 @@
 // Runs the strict linters, skipping the areas still being cleaned up.
 //
 //   node scripts/lint.mjs go        golangci-lint (.golangci.yml)
-//   node scripts/lint.mjs ts        ESLint (eslint.config.mjs) and tsc with the strictest preset
+//   node scripts/lint.mjs ts        ESLint (eslint.config.mjs) and tsc (tsconfig.json, Astro's strictest preset)
 //   node scripts/lint.mjs all       both
 //   add --all to ignore lint/pending/ and lint everything
 //
@@ -105,8 +105,8 @@ function lintTs() {
     ...globs.flatMap(g => ['--ignore-pattern', g]),
   ]);
 
-  console.log('$ npx tsc -p tsconfig.strictest.json --noEmit');
-  const tsc = spawnSync('npx', ['tsc', '-p', 'tsconfig.strictest.json', '--noEmit', '--pretty', 'false'], {
+  console.log('$ npx tsc --noEmit');
+  const tsc = spawnSync('npx', ['tsc', '--noEmit', '--pretty', 'false'], {
     cwd: root,
     encoding: 'utf8',
   });

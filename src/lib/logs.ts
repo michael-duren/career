@@ -144,7 +144,7 @@ export function buildLogDocs(weeks: WeekEntry[]): LogDoc[] {
   const docs: LogDoc[] = [];
 
   for (const w of weeks) {
-    const activeTracks = Object.keys(w.hours).filter(k => (w.hours[k] || 0) > 0);
+    const activeTracks = Object.keys(w.hours).filter(k => (w.hours[k] ?? 0) > 0);
     const lines = (w.body || '').split('\n');
 
     let section: 'what' | 'blockers' | 'notes' | 'other' = 'other';

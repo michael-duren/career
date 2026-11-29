@@ -67,7 +67,7 @@ function useMedia(query: string): boolean {
 function authorsLine(book: Book): string {
   if (book.authors.length === 0) return '';
   if (book.authors.length <= 2) return book.authors.join(', ');
-  return `${book.authors[0]} et al.`;
+  return `${book.authors[0] ?? ''} et al.`;
 }
 
 // Dates from the API are YYYY-MM-DD or ISO timestamps; log headings are free text, so fall

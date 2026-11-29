@@ -53,7 +53,7 @@ export function waveformPoints(levels: number[], { width = 360, height = 44, ste
   const recent = levels.slice(-count),
     offset = count - recent.length;
   return Array.from({ length: count }, (_, i) => {
-    const level = i < offset ? 0 : Math.max(0, Math.min(1, recent[i - offset] || 0));
+    const level = i < offset ? 0 : Math.max(0, Math.min(1, recent[i - offset] ?? 0));
     const y = mid - (i % 2 ? -1 : 1) * level * amp;
     return `${String(i * step)},${String(Math.round(y * 10) / 10)}`;
   }).join(' ');

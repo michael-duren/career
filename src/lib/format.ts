@@ -84,13 +84,13 @@ function dateFields(
 // formatDate renders "Nov 24".
 export function formatDate(value: DateValue, timeZone?: string): string {
   const { month, day } = dateFields(value, timeZone);
-  return `${MONTHS[month - 1]} ${String(day)}`;
+  return `${MONTHS[month - 1] ?? ''} ${String(day)}`;
 }
 
 // formatWeekdayDate renders "Tue 24 Nov".
 export function formatWeekdayDate(value: DateValue, timeZone?: string): string {
   const { month, day, weekday } = dateFields(value, timeZone);
-  return `${WEEKDAYS[weekday]} ${String(day)} ${MONTHS[month - 1]}`;
+  return `${WEEKDAYS[weekday] ?? ''} ${String(day)} ${MONTHS[month - 1] ?? ''}`;
 }
 
 // formatNumericDate renders "24.11.26"; only for the large Home date.
