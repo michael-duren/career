@@ -43,6 +43,24 @@ export default tseslint.config(
     plugins: { 'react-hooks': reactHooks, 'jsx-a11y': jsxA11y },
     rules: { ...reactHooks.configs.recommended.rules, ...jsxA11y.flatConfigs.strict.rules },
   },
+  {
+    // Audio-only takes show their transcript as adjacent text, the WCAG alternative for audio; browsers do not render caption tracks on <audio>.
+    files: ['src/components/RunningRecorder.tsx'],
+    rules: { 'jsx-a11y/media-has-caption': 'off' },
+  },
+  {
+    // The backdrop click on the session <dialog> is a pointer shortcut; keyboard users close it with Escape via onCancel.
+    files: ['src/components/WeeklyScheduler.tsx'],
+    rules: {
+      'jsx-a11y/click-events-have-key-events': 'off',
+      'jsx-a11y/no-noninteractive-element-interactions': 'off',
+    },
+  },
+  {
+    // Drafts are restored from localStorage after hydration (client:load) and a failed draft write is reported from the effect; state cannot start from localStorage without a hydration mismatch.
+    files: ['src/components/WorkspaceEditor.tsx'],
+    rules: { 'react-hooks/set-state-in-effect': 'off' },
+  },
   ...astro.configs.recommended,
   {
     files: ['extension/**/*.js'],
