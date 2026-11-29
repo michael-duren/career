@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('delete an accidental attempt from problem history', async ({ page }) => {
-  const slug = `delete-check-${Date.now()}`;
+  const slug = `delete-check-${String(Date.now())}`;
   await page.goto(`/leetgrinder/problem/${slug}`);
   for (const notes of ['Keep this attempt', 'Accidental attempt']) {
     await page.getByRole('tab', { name: 'Record an attempt' }).click();
@@ -35,13 +35,13 @@ test('delete an accidental attempt from problem history', async ({ page }) => {
 // approach radios stay radio-sized, and a struggle's flag fits the table
 // without pushing columns out of view.
 test('attempt form and problems table keep their layout with flags', async ({ page }) => {
-  const slug = `layout-check-${Date.now()}`;
+  const slug = `layout-check-${String(Date.now())}`;
   await page.goto(`/leetgrinder/problem/${slug}`);
 
   const form = page.locator('form.attempt-form').first();
   const radio = form.getByRole('radio', { name: 'Took a simpler approach for time' });
   const box = await radio.boundingBox();
-  expect(box && box.width).toBeLessThan(30);
+  expect(box?.width).toBeLessThan(30);
 
   await form.getByLabel('Outcome').selectOption('struggled');
   await form.locator('select[name="timeComplexity"]').selectOption('O(n)');
@@ -64,7 +64,7 @@ test('attempt form and problems table keep their layout with flags', async ({ pa
 // The problem page splits attempts, the attempt form and the optimal panel
 // into tabs instead of squeezing them side by side.
 test('problem page sections are tabs', async ({ page }) => {
-  const slug = `tabs-check-${Date.now()}`;
+  const slug = `tabs-check-${String(Date.now())}`;
   await page.goto(`/leetgrinder/problem/${slug}`);
 
   const record = page.getByRole('tab', { name: 'Record an attempt' });
@@ -107,7 +107,7 @@ test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 
   test('problem page sections stack with no tab bar', async ({ page }) => {
-    await page.goto(`/leetgrinder/problem/no-js-check-${Date.now()}`);
+    await page.goto(`/leetgrinder/problem/no-js-check-${String(Date.now())}`);
     await expect(page.getByRole('tablist')).toBeHidden();
     await expect(page.getByRole('heading', { name: 'Previous attempts' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Record an attempt' })).toBeVisible();

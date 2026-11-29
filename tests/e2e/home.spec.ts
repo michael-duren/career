@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+import { z } from 'zod';
+import { defined } from './helpers.ts';
 
 // Home is today's todo list: the day's planned goal sessions, checked off by hand.
 // The scheduler API is mocked so the list is deterministic at any time of day;
@@ -32,6 +34,8 @@ const session = (id: string, title: string, hour: number, date = today) => ({
   exception: false,
 });
 
+const mutation = z.looseObject({ id: z.string(), action: z.string(), actual: z.unknown() });
+
 async function mockWeek(page: Page) {
   const state = {
     revision: 'r1',
@@ -63,11 +67,11 @@ async function mockWeek(page: Page) {
   const writes: Record<string, unknown>[] = [];
   await page.route('**/api/scheduler/week?*', route => route.fulfill({ json: state }));
   await page.route('**/api/scheduler/mutate', async route => {
-    const body = route.request().postDataJSON();
+    const body = mutation.parse(route.request().postDataJSON());
     writes.push(body);
-    const target = state.sessions.find(item => item.id === body.id)!;
-    target.actual = body.action === 'clearActual' ? null : body.actual;
-    state.revision = `r${writes.length + 1}`;
+    const target = defined(state.sessions.find(item => item.id === body.id));
+    target.actual = body.action === 'clearActual' ? null : z.record(z.string(), z.string()).parse(body.actual);
+    state.revision = `r${String(writes.length + 1)}`;
     await route.fulfill({ json: state });
   });
   return writes;

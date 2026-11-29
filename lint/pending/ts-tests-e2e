@@ -1,4 +1,0 @@
-# End-to-end and visual tests, Playwright configs: ESLint and strictest tsc cleanup.
-tests/e2e/**
-tests/visual/**
-playwright*.ts

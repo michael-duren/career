@@ -13,7 +13,7 @@ const goal = (id: string, status: string, endDate: string, steps: boolean[]) => 
   metadata: {},
   createdAt: '2026-09-01T00:00:00Z',
   updatedAt: '2026-09-01T00:00:00Z',
-  steps: steps.map((done, i) => ({ id: `${id}-${i}`, title: `Step ${i}`, done })),
+  steps: steps.map((done, i) => ({ id: `${id}-${String(i)}`, title: `Step ${String(i)}`, done })),
 });
 const goals = [
   goal('LeetCode Curriculum', 'active', '2026-12-31', [true, false, false]),
@@ -22,7 +22,7 @@ const goals = [
   goal('Old talk', 'done', '2026-10-01', [true]),
 ];
 // Long enough that the preview has to cut it.
-const markdown = `# Agent context\n\n- Rule one\n\n# Current timeline goals\n\n${Array.from({ length: 80 }, (_, i) => `line ${i}`).join('\n')}\nTHE LAST LINE`;
+const markdown = `# Agent context\n\n- Rule one\n\n# Current timeline goals\n\n${Array.from({ length: 80 }, (_, i) => `line ${String(i)}`).join('\n')}\nTHE LAST LINE`;
 const json = {
   rules: ['Rule one'],
   goals,

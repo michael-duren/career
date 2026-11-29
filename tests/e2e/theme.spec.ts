@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { defined } from './helpers.ts';
 
 // Theme tokens: data-theme on <html> picks the palette, the saved choice is applied
 // before first paint, and fonts come from the app itself.
@@ -66,7 +67,9 @@ test('defaults to dark and re-themes every token when data-theme changes', async
     document.documentElement.dataset.theme = 'neon';
   });
   expect(await paint(page)).toMatchObject(PALETTE.dark);
-  await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+  await page.evaluate(() => {
+    document.documentElement.removeAttribute('data-theme');
+  });
   expect(await paint(page)).toMatchObject(PALETTE.dark);
 });
 
@@ -84,12 +87,16 @@ for (const path of ['/books', '/login'])
   });
 
 test('a saved theme is applied before <body> exists', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('career-theme', 'cobalt'));
+  await page.addInitScript(() => {
+    localStorage.setItem('career-theme', 'cobalt');
+  });
   // Record whether <body> had been parsed when data-theme first became cobalt. Set from <head>,
   // nothing in the body has been parsed yet, so it cannot have painted in the default theme.
   await page.addInitScript(() => {
     const observer = new MutationObserver(() => {
-      if (document.documentElement?.dataset.theme !== 'cobalt') return;
+      // An init script runs before <html> exists, which the documentElement type does not allow for.
+      const root = document.querySelector('html');
+      if (root?.dataset.theme !== 'cobalt') return;
       (window as unknown as { bodyAtSwitch?: boolean }).bodyAtSwitch = !!document.body;
       observer.disconnect();
     });
@@ -114,13 +121,17 @@ test('a nested data-theme re-resolves the tokens', async ({ page }) => {
 });
 
 test('a saved theme is honored', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('career-theme', 'vellum'));
+  await page.addInitScript(() => {
+    localStorage.setItem('career-theme', 'vellum');
+  });
   await page.goto('/books');
   expect(await paint(page)).toMatchObject({ theme: 'vellum', paper: PALETTE.vellum.paper });
 });
 
 test('an unknown saved theme falls back to dark', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('career-theme', 'neon'));
+  await page.addInitScript(() => {
+    localStorage.setItem('career-theme', 'neon');
+  });
   await page.goto('/books');
   expect(await paint(page)).toMatchObject({ theme: 'dark', paper: PALETTE.dark.paper });
 });
@@ -157,6 +168,6 @@ test.describe('without service worker', () => {
     );
     for (const count of loaded) expect(count).toBeGreaterThan(0);
     expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(/^"Inter Tight Variable"/);
-    expect([...fontHosts]).toEqual([new URL(baseURL!).origin]);
+    expect([...fontHosts]).toEqual([new URL(defined(baseURL, 'baseURL')).origin]);
   });
 });

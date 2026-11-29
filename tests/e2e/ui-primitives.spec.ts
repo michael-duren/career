@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
+import { boxOf } from './helpers.ts';
 
 // Drawing primitives on the dev-only gallery (/dev/ui): keyboard and screen-reader behavior
 // from docs/redesign/design-system.md (Accessibility), and values from the reference .bx/.dim/.lbl/.btn.
@@ -20,10 +21,10 @@ test('switch is a real role=switch button toggled by Space, Enter and click', as
   await expect(leet).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('switch', { name: 'Locked on' })).toBeDisabled();
 
-  const hit = await leet.boundingBox();
-  const track = await leet.locator('.ui-switch__track').boundingBox();
-  expect(hit!.height).toBeGreaterThanOrEqual(44);
-  expect([track!.width, track!.height]).toEqual([42, 22]);
+  const hit = await boxOf(leet);
+  const track = await boxOf(leet.locator('.ui-switch__track'));
+  expect(hit.height).toBeGreaterThanOrEqual(44);
+  expect([track.width, track.height]).toEqual([42, 22]);
   await expect(page.getByRole('switch', { name: 'Locked off' }).locator('.ui-switch__track')).toHaveCSS(
     'border-top-style',
     'dashed',
@@ -40,8 +41,8 @@ test('checkbox is native: Space and its label toggle it, the ring marks the next
   await expect(ring.locator('xpath=ancestor::label')).toHaveText('Alloy model check');
   await page.getByText('DDIA chapter 5').click();
   await expect(ddia).not.toBeChecked();
-  const hit = await ddia.boundingBox();
-  expect([hit!.width, hit!.height]).toEqual([44, 44]);
+  const hit = await boxOf(ddia);
+  expect([hit.width, hit.height]).toEqual([44, 44]);
   await expect(page.getByRole('checkbox', { name: 'Checked', exact: true }).locator('~ .ui-check__x')).toBeVisible();
   const unchecked = page.getByRole('checkbox', { name: 'Unchecked', exact: true }).locator('~ .ui-check__x');
   await expect(unchecked).toHaveCount(1);
@@ -86,8 +87,10 @@ test('search field is a labelled searchbox; icon buttons have names', async ({ p
 test('primitive values are pinned to the reference screens (.bx, .dim, .lbl, .btn)', async ({ page }) => {
   const style = (selector: string, pseudo?: string) =>
     page.evaluate(
-      ([s, p]) => {
-        const cs = getComputedStyle(document.querySelector(s!)!, p ?? null);
+      ({ s, p }) => {
+        const el = document.querySelector(s);
+        if (!el) throw new Error(`No element matches ${s}`);
+        const cs = getComputedStyle(el, p ?? null);
         return {
           left: cs.left,
           right: cs.right,
@@ -101,7 +104,7 @@ test('primitive values are pinned to the reference screens (.bx, .dim, .lbl, .bt
           transform: cs.transform,
         };
       },
-      [selector, pseudo],
+      { s: selector, p: pseudo },
     );
   expect(await style('.ui-box:not(.ui-box--sm)', '::before')).toMatchObject({ left: '-3px', right: '-3px' });
   expect(await style('.ui-box:not(.ui-box--sm)', '::after')).toMatchObject({ top: '-3px', bottom: '-3px' });
@@ -154,7 +157,7 @@ test('logo spot shows the ink-masked logo once loaded, else a monogram', async (
   await expect(logo).toHaveText('');
   const mark = await logo.locator('.ui-logo__mark').evaluate(el => {
     const cs = getComputedStyle(el);
-    return { mask: cs.maskImage || cs.webkitMaskImage, color: cs.backgroundColor };
+    return { mask: cs.maskImage || cs.getPropertyValue('-webkit-mask-image'), color: cs.backgroundColor };
   });
   expect(mark.mask).toMatch(/^url\("data:image\/svg\+xml/);
   expect(mark.color).toBe(INK); // the orange sample logo is painted in ink
@@ -169,7 +172,7 @@ test('logo spot shows the ink-masked logo once loaded, else a monogram', async (
 
 // The app-wide :focus-visible ring is unlayered; the primitives' own focus rules must still win.
 test('primitive focus rings replace the app-wide ring', async ({ page }) => {
-  const outline = (locator: import('@playwright/test').Locator) =>
+  const outline = (locator: Locator) =>
     locator.evaluate(el => {
       const cs = getComputedStyle(el);
       return { style: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset, color: cs.outlineColor };

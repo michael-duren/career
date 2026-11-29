@@ -1,19 +1,28 @@
 import { test, expect, type Page } from '@playwright/test';
+import { z } from 'zod';
+import { settingsSchema } from '../../src/lib/modules.ts';
+import { defined } from './helpers.ts';
 
 // First-run setup (docs/redesign/pages/setup.md): focus → modules → connect → theme → first goal,
 // Skip with defaults, and re-running it from Settings → General. Each test sets the real
 // setupCompletedAt it needs (CI's fresh database starts with none) and restores every setting afterwards.
 
-type Saved = {
-  modules: Record<string, boolean>;
-  moduleOrder: string[];
-  theme: string;
-  setupCompletedAt: string | null;
-  effective: Record<string, boolean>;
-};
+const savedSchema = settingsSchema.extend({ effective: z.record(z.string(), z.boolean()) });
+type Saved = z.infer<typeof savedSchema>;
 
-const readSettings = (page: Page): Promise<Saved> =>
-  page.evaluate(async () => (await fetch('/api/settings', { cache: 'no-store' })).json());
+const readSettings = async (page: Page): Promise<Saved> =>
+  savedSchema.parse(
+    await page.evaluate(async (): Promise<unknown> => (await fetch('/api/settings', { cache: 'no-store' })).json()),
+  );
+
+const goalsSchema = z.object({
+  goals: z.array(z.object({ id: z.string(), title: z.string(), startDate: z.string(), endDate: z.string() })),
+  revisions: z.record(z.string(), z.string()),
+});
+const readGoals = async (page: Page) =>
+  goalsSchema.parse(
+    await page.evaluate(async (): Promise<unknown> => (await fetch('/api/goals', { cache: 'no-store' })).json()),
+  );
 
 const patch = (page: Page, body: object) =>
   page.evaluate(async value => {
@@ -22,7 +31,7 @@ const patch = (page: Page, body: object) =>
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(value),
     });
-    if (!response.ok) throw new Error(`PATCH /api/settings: ${response.status} ${await response.text()}`);
+    if (!response.ok) throw new Error(`PATCH /api/settings: ${String(response.status)} ${await response.text()}`);
   }, body);
 
 async function restore(page: Page, original: Saved) {
@@ -32,7 +41,9 @@ async function restore(page: Page, original: Saved) {
     theme: original.theme,
     setupCompletedAt: original.setupCompletedAt,
   });
-  await page.evaluate(() => localStorage.removeItem('career-theme'));
+  await page.evaluate(() => {
+    localStorage.removeItem('career-theme');
+  });
 }
 
 /** Opens /setup as a new install would see it and returns the settings to restore. */
@@ -169,22 +180,23 @@ test('the five steps save the picked modules, theme and first goal', async ({ pa
         .map(([id]) => id)
         .sort(),
     ).toEqual(['agents', 'journal', 'timeline']);
-    const goals = (await page.evaluate(async () => (await fetch('/api/goals', { cache: 'no-store' })).json())) as {
-      goals: { id: string; title: string; startDate: string; endDate: string }[];
-    };
+    const goals = await readGoals(page);
     const goal = goals.goals.find(g => g.title === 'Playwright setup goal');
     expect(goal).toMatchObject({ startDate: '2026-12-01', endDate: '2027-01-31' });
-    goalId = goal!.id;
+    goalId = defined(goal, 'the setup goal').id;
   } finally {
     if (goalId) {
-      await page.evaluate(async id => {
-        const { revisions } = await (await fetch('/api/goals', { cache: 'no-store' })).json();
-        await fetch('/api/goals', {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id, revision: revisions[id] }),
-        });
-      }, goalId);
+      const { revisions } = await readGoals(page);
+      await page.evaluate(
+        async ({ id, revision }) => {
+          await fetch('/api/goals', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, revision }),
+          });
+        },
+        { id: goalId, revision: revisions[goalId] },
+      );
     }
     await restore(page, original);
   }
@@ -292,12 +304,10 @@ test('a failed save keeps setup open; a goal whose response was lost is saved on
     await page.getByRole('button', { name: /FINISH/ }).click();
     await expect(page).toHaveURL(/\/$/);
     expect(posts).toBe(2);
-    const goals = (await page.evaluate(async () => (await fetch('/api/goals', { cache: 'no-store' })).json())) as {
-      goals: { id: string; title: string }[];
-      revisions: Record<string, string>;
-    };
+    const goals = await readGoals(page);
     const matches = goals.goals.filter(g => g.title === 'Playwright lost goal');
     expect(matches).toHaveLength(1);
+    const lost = defined(matches[0], 'the lost goal');
     await page.evaluate(
       async ({ id, revision }) => {
         await fetch('/api/goals', {
@@ -306,7 +316,7 @@ test('a failed save keeps setup open; a goal whose response was lost is saved on
           body: JSON.stringify({ id, revision }),
         });
       },
-      { id: matches[0].id, revision: goals.revisions[matches[0].id] },
+      { id: lost.id, revision: goals.revisions[lost.id] },
     );
   } finally {
     await restore(page, original);
@@ -331,8 +341,8 @@ test.describe('phone', () => {
       const [first, second, third] = await Promise.all(
         [0, 1, 2].map(i => main(page).locator('label').nth(i).boundingBox()),
       );
-      expect(Math.round(first!.y)).toBe(Math.round(second!.y));
-      expect(third!.y).toBeGreaterThan(first!.y);
+      expect(Math.round(defined(first).y)).toBe(Math.round(defined(second).y));
+      expect(defined(third).y).toBeGreaterThan(defined(first).y);
       await next(page).tap();
       await expect(page.getByRole('button', { name: 'FINISH →' })).toBeInViewport();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

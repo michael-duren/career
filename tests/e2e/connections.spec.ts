@@ -1,5 +1,20 @@
 import { expect, test, type Page } from '@playwright/test';
+import { z } from 'zod';
+import { defined, nth } from './helpers.ts';
 
+// Request bodies the mocks read. Loose objects keep the other fields for the recorded calls.
+const queueBody = z.looseObject({
+  id: z.string().optional(),
+  weeklyTarget: z.unknown(),
+  until: z.string().optional(),
+  stage: z.string().optional(),
+});
+const goalSave = z.object({ goal: z.looseObject({ id: z.string() }) });
+const entrySave = z.object({ entry: z.record(z.string(), z.unknown()) });
+const settingsBody = z.looseObject({
+  modules: z.record(z.string(), z.unknown()).optional(),
+  effective: z.record(z.string(), z.unknown()).nullish(),
+});
 // The People page (docs/redesign/pages/people.md) against mocked connections and companies.
 
 const person = (
@@ -95,13 +110,13 @@ async function mockQueue(page: Page) {
       return route.fulfill({
         json: { today: '2026-11-26', week, connections: queuePeople.filter(p => p.stage), revisions: {} },
       });
-    const body = request.postDataJSON();
+    const body = queueBody.parse(request.postDataJSON());
     calls.push({ method: request.method(), path, body });
     if (path === '/settings') {
-      week.target = body.weeklyTarget;
+      week.target = z.number().parse(body.weeklyTarget);
       return route.fulfill({ json: { week } });
     }
-    const current = queuePeople.find(p => p.id === body.id)!;
+    const current = defined(queuePeople.find(p => p.id === body.id));
     const stages = ['to_contact', 'messaged', 'follow_up', 'referral_ask'];
     let entry: Record<string, unknown> = { ...current };
     if (path === '/sent') {
@@ -109,17 +124,17 @@ async function mockQueue(page: Page) {
       entry = { ...entry, stage: stages[stages.indexOf(String(current.stage)) + 1], lastContactedOn: '2026-11-26' };
     } else if (path === '/snooze') entry = { ...entry, snoozedUntil: body.until };
     else if (request.method() === 'DELETE') {
-      const { stage: _s, snoozedUntil: _u, ...rest } = entry;
-      entry = rest;
+      delete entry.stage;
+      delete entry.snoozedUntil;
     } else {
-      const { snoozedUntil: _u, ...rest } = entry;
-      entry = { ...rest, stage: body.stage };
+      delete entry.snoozedUntil;
+      entry.stage = body.stage;
     }
     return route.fulfill({ json: { entry, revision: 'rev-queue', ...(path === '/sent' ? { week } : {}) } });
   });
   await page.route('**/api/goals', route => {
     if (route.request().method() === 'POST') {
-      const { goal: saved } = route.request().postDataJSON();
+      const { goal: saved } = goalSave.parse(route.request().postDataJSON());
       goalSaves.push(saved);
       return route.fulfill({ json: { goal: saved, revision: `rev-${saved.id}` } });
     }
@@ -148,7 +163,7 @@ async function mockPeople(page: Page, { companiesOn = true, list = people } = {}
   await page.route('**/api/settings', async route => {
     if (route.request().method() !== 'GET' || companiesOn) return route.fallback();
     const response = await route.fetch();
-    const body = await response.json();
+    const body = settingsBody.parse(await response.json());
     body.modules = { ...body.modules, companies: false };
     if (body.effective) body.effective = { ...body.effective, companies: false };
     return route.fulfill({ response, json: body });
@@ -168,13 +183,13 @@ async function mockPeople(page: Page, { companiesOn = true, list = people } = {}
     }),
   );
   await page.route('**/api/entries/connection', route => {
-    const { entry } = route.request().postDataJSON();
+    const { entry } = entrySave.parse(route.request().postDataJSON());
     saves.push(entry);
     return route.fulfill({ json: { entry, revision: 'rev-new' } });
   });
   await page.route('**/api/entries/company**', route => {
     if (route.request().method() === 'POST') {
-      const { entry } = route.request().postDataJSON();
+      const { entry } = entrySave.parse(route.request().postDataJSON());
       created.push(entry);
       return route.fulfill({ json: { entry, revision: 'rev-company' } });
     }
@@ -219,7 +234,7 @@ test('people tab lists everyone and opens a person in the detail panel', async (
   expect(saves.length).toBe(before + 1);
   const today = await page.evaluate(() => {
     const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return `${String(d.getFullYear())}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   });
   expect(saves.at(-1)?.lastContactedOn).toBe(today);
   expect(saves.at(-1)?.notes).toBe('Follow up in January');
@@ -367,7 +382,7 @@ test('catch-up board shows stages, hides snoozed people and drives the queue API
   expect(calls.at(-1)).toEqual({
     method: 'POST',
     path: '/sent',
-    body: { id: queuePeople[1].id, revision: 'rev-' + queuePeople[1].id },
+    body: { id: nth(queuePeople, 1).id, revision: 'rev-' + nth(queuePeople, 1).id },
   });
   await expect(main.getByText('Messages this week: 1 / 2')).toBeVisible();
   await expect(lane('Follow up').getByRole('button', { name: /Paige North/ })).toBeVisible();
@@ -378,8 +393,11 @@ test('catch-up board shows stages, hides snoozed people and drives the queue API
       .getByRole('textbox', { name: 'Message draft' }),
   ).toHaveValue('');
 
-  const [, paige, nicolas, sam, joey] = queuePeople;
-  const tab = (n: number) => main.getByRole('tab', { name: `Catch-up queue · ${n}` });
+  const paige = nth(queuePeople, 1);
+  const nicolas = nth(queuePeople, 2);
+  const sam = nth(queuePeople, 3);
+  const joey = nth(queuePeople, 4);
+  const tab = (n: number) => main.getByRole('tab', { name: `Catch-up queue · ${String(n)}` });
   await main.getByRole('complementary').getByRole('button', { name: 'Snooze 1 wk' }).click();
   await expect(main.getByRole('status')).toHaveText('Paige North snoozed until Dec 3.');
   expect(calls.at(-1)).toEqual({
@@ -472,7 +490,9 @@ test('a message draft survives a reload and a failed send keeps it', async ({ pa
   await main.getByRole('button', { name: 'Remove from queue' }).click();
   await expect(main.getByRole('status')).toHaveText('Hayden Kotelman removed from the queue.');
   expect(calls.at(-1)?.method).toBe('DELETE');
-  expect(await page.evaluate(id => localStorage.getItem(`career-catch-up-draft:${id}`), queuePeople[0].id)).toBeNull();
+  expect(
+    await page.evaluate(id => localStorage.getItem(`career-catch-up-draft:${id}`), nth(queuePeople, 0).id),
+  ).toBeNull();
 });
 
 test('the weekly target only accepts 1 to 50', async ({ page }) => {
@@ -511,9 +531,9 @@ test('people due by cadence or flagged are listed under the board with their act
   await expect(main.getByRole('status')).toHaveText('Logged a conversation with Kayla Altepeter.');
   const today = await page.evaluate(() => {
     const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return `${String(d.getFullYear())}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   });
-  expect(saves.at(-1)).toMatchObject({ id: people[4].id, queued: false, lastContactedOn: today });
+  expect(saves.at(-1)).toMatchObject({ id: nth(people, 4).id, queued: false, lastContactedOn: today });
   // Caught up clears the flag, so she leaves the list.
   await expect(due).toHaveCount(0);
 });
@@ -524,7 +544,7 @@ test('clearing the flag or queueing someone from the cadence list', async ({ pag
   const queueCalls: { method: string; body: Record<string, unknown> }[] = [];
   await page.route('**/api/connections/queue', route => {
     if (route.request().method() === 'GET') return route.fallback();
-    const body = route.request().postDataJSON();
+    const body = queueBody.parse(route.request().postDataJSON());
     queueCalls.push({ method: route.request().method(), body });
     return route.fulfill({
       json: { entry: { ...people.find(p => p.id === body.id), stage: body.stage }, revision: 'rev-queue' },
@@ -535,7 +555,7 @@ test('clearing the flag or queueing someone from the cadence list', async ({ pag
   const due = main.getByRole('region', { name: 'Due for a catch-up' });
   await due.getByRole('button', { name: 'Clear the flag for Kayla Altepeter' }).click();
   await expect(main.getByRole('status')).toHaveText('Kayla Altepeter is no longer flagged.');
-  expect(saves.at(-1)).toMatchObject({ id: people[4].id, queued: false });
+  expect(saves.at(-1)).toMatchObject({ id: nth(people, 4).id, queued: false });
   await expect(due).toHaveCount(0);
 
   await page.reload();
@@ -545,7 +565,7 @@ test('clearing the flag or queueing someone from the cadence list', async ({ pag
     .click();
   await expect(main.getByRole('status')).toHaveText('Kayla Altepeter added to the queue.');
   expect(queueCalls).toEqual([
-    { method: 'POST', body: { id: people[4].id, revision: `rev-${people[4].id}`, stage: 'to_contact' } },
+    { method: 'POST', body: { id: nth(people, 4).id, revision: `rev-${nth(people, 4).id}`, stage: 'to_contact' } },
   ]);
   // On the board now, so the cadence list leaves her out.
   await expect(
@@ -598,7 +618,7 @@ test('people tab queue button adds someone to the stage queue', async ({ page })
   expect(calls.at(-1)).toMatchObject({
     method: 'POST',
     path: '/',
-    body: { id: queuePeople[4].id, stage: 'to_contact' },
+    body: { id: nth(queuePeople, 4).id, stage: 'to_contact' },
   });
   await expect(main.getByRole('complementary', { name: 'About Joey Brown' })).toContainText(
     'In catch-up queue · To contact',

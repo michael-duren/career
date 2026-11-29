@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { defined } from './helpers.ts';
 
 // The Audio thoughts recorder with Chromium's fake microphone (a tone), so the live waveform has input.
 // launchOptions starts its own browser, so this lives apart from audio-thoughts.spec.ts.
@@ -31,7 +32,11 @@ test('the waveform follows the live input, and the take is queued and uploaded',
   const record = main.getByRole('button', { name: 'Record', exact: true });
   const wave = main.getByRole('meter', { name: 'Microphone level' }).locator('polyline');
   const heights = async () =>
-    new Set((await wave.getAttribute('points'))!.split(' ').map(point => point.split(',')[1])).size;
+    new Set(
+      defined(await wave.getAttribute('points'), 'the waveform points')
+        .split(' ')
+        .map(point => point.split(',')[1]),
+    ).size;
   expect(await heights()).toBe(1);
   await record.click();
   await expect(record).toHaveAttribute('aria-pressed', 'true');

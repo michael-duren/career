@@ -4,7 +4,8 @@ import { defineConfig, devices } from '@playwright/test';
 // running, disposable authenticated workspace via env vars. This config does
 // not spin up the app itself - see scripts/start-local.sh (local) or the
 // "e2e" CI job (throwaway Postgres + built binary) for that.
-const baseURL = process.env.TEST_BASE_URL || 'http://127.0.0.1:4337';
+const fromEnv = process.env.TEST_BASE_URL;
+const baseURL = fromEnv !== undefined && fromEnv !== '' ? fromEnv : 'http://127.0.0.1:4337';
 
 export default defineConfig({
   testDir: './tests/e2e',

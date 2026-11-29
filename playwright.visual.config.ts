@@ -8,7 +8,8 @@ import { defineConfig, devices } from '@playwright/test';
 // tests/visual/workspace.json, and the script recreates exactly that (CI runs the
 // same script). Rendering on another OS or font setup would not match.
 // `npm run test:e2e` uses playwright.config.ts and never runs these.
-const baseURL = process.env.TEST_BASE_URL || 'http://127.0.0.1:18999';
+const fromEnv = process.env.TEST_BASE_URL;
+const baseURL = fromEnv !== undefined && fromEnv !== '' ? fromEnv : 'http://127.0.0.1:18999';
 
 export default defineConfig({
   testDir: './tests/visual',

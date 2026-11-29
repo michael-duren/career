@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+import { settingsSchema } from '../../src/lib/modules.ts';
+import { boxOf, defined } from './helpers.ts';
 
 // The app header (docs/redesign/shell.md): Home plus every enabled module in the user's
 // order, the current page marked, overflow in MORE +, search, settings and a 12-hour clock.
@@ -10,14 +12,17 @@ test.use({ viewport: { width: 1920, height: 900 } });
 const menu = (page: Page) => page.getByRole('navigation', { name: 'Main' });
 const inlineLinks = (page: Page) => page.locator('[data-app-menu] > li[data-module-id]:visible > a');
 
+const readSettings = async (page: Page) =>
+  settingsSchema.parse(await page.evaluate(async (): Promise<unknown> => (await fetch('/api/settings')).json()));
+
 async function patchSettings(page: Page, patch: object) {
-  return page.evaluate(async body => {
+  return page.evaluate(async (body): Promise<unknown> => {
     const response = await fetch('/api/settings', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    if (!response.ok) throw new Error(`PATCH /api/settings: ${response.status}`);
+    if (!response.ok) throw new Error(`PATCH /api/settings: ${String(response.status)}`);
     return response.json();
   }, patch);
 }
@@ -63,7 +68,7 @@ test('the menu follows module changes without a reload, in this tab and others',
   await page.evaluate(() => {
     (window as unknown as { sameDocument: boolean }).sameDocument = true;
   });
-  const original = await page.evaluate(async () => (await fetch('/api/settings')).json());
+  const original = await readSettings(page);
   try {
     // Simulates what saveSettings() announces (tests/shell.test.ts covers that it does):
     // career:settings on this window...
@@ -322,11 +327,10 @@ test.describe('phone (< 768px)', () => {
     await expect(visibleTabs(page)).toHaveText(['HOME', 'TIMELINE', 'SCHEDULE', 'LEET', 'MORE']);
     await expect(tabBar(page).locator('[aria-current="page"]')).toHaveText('SCHEDULE');
     // 62px + 16px bottom padding (no safe-area inset in the test browser); the page is padded to match.
-    expect((await tabBar(page).boundingBox())!.height).toBe(78);
+    expect((await boxOf(tabBar(page))).height).toBe(78);
     expect(await page.evaluate(() => getComputedStyle(document.body).paddingBottom)).toBe('78px');
-    for (const tab of await visibleTabs(page).all())
-      expect((await tab.boundingBox())!.width).toBeGreaterThanOrEqual(44);
-    const toggle = (await page.getByRole('button', { name: 'Search everything' }).boundingBox())!;
+    for (const tab of await visibleTabs(page).all()) expect((await boxOf(tab)).width).toBeGreaterThanOrEqual(44);
+    const toggle = await boxOf(page.getByRole('button', { name: 'Search everything' }));
     expect([toggle.width, toggle.height]).toEqual([44, 44]);
     // A module not in the bar marks More, which lists it.
     await page.goto('/companies');
@@ -343,8 +347,12 @@ test.describe('phone (< 768px)', () => {
   test('the search button opens the full-screen search; Cancel and Escape close it', async ({ page }) => {
     await mockSearch(page);
     await page.goto('/books');
-    await page.evaluate(() => localStorage.setItem('career-recent-searches', JSON.stringify(['kth largest', 'raft'])));
-    await page.evaluate(() => window.scrollTo(0, 300));
+    await page.evaluate(() => {
+      localStorage.setItem('career-recent-searches', JSON.stringify(['kth largest', 'raft']));
+    });
+    await page.evaluate(() => {
+      window.scrollTo(0, 300);
+    });
     const toggle = page.getByRole('button', { name: 'Search everything' });
     const search = page.getByRole('searchbox', { name: 'Search everything' });
     await expect(search).toBeHidden();
@@ -352,12 +360,12 @@ test.describe('phone (< 768px)', () => {
     await expect(search).toBeFocused();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     // It covers the page from under the top bar (scrolled back into view) to the tab bar.
-    const box = (await page.locator('.site-search').boundingBox())!;
-    const bar = (await page.locator('.app-header-row').boundingBox())!;
-    const tabBar = (await page.locator('[data-app-tabbar]').boundingBox())!;
+    const box = await boxOf(page.locator('.site-search'));
+    const bar = await boxOf(page.locator('.app-header-row'));
+    const tabBar = await boxOf(page.locator('[data-app-tabbar]'));
     expect(Math.abs(box.y - (bar.y + bar.height))).toBeLessThanOrEqual(1);
     expect(Math.abs(box.y + box.height - tabBar.y)).toBeLessThanOrEqual(1);
-    expect([box.x, box.width]).toEqual([0, page.viewportSize()!.width]);
+    expect([box.x, box.width]).toEqual([0, defined(page.viewportSize(), 'the viewport').width]);
     await expect(page.getByRole('group', { name: 'Recent' }).getByRole('button')).toHaveText(['kth largest', 'raft']);
     await search.fill('alloy');
     await expect(page.locator('.search-group h2')).toHaveText([
@@ -388,7 +396,7 @@ test.describe('phone (< 768px)', () => {
 
   test('turning a tab module off fills its slot, and More lists the rest', async ({ page }) => {
     await page.goto('/more');
-    const original = await page.evaluate(async () => (await fetch('/api/settings')).json());
+    const original = await readSettings(page);
     const more = page.getByRole('navigation', { name: 'More pages' });
     await expect(more.getByRole('link')).toHaveCount(7);
     await expect(more.getByRole('link').first()).toContainText('Companies');
@@ -411,19 +419,19 @@ test.describe('phone (< 768px)', () => {
 
   test('the More page picks a theme', async ({ page }) => {
     await page.goto('/more');
-    const original = await page.evaluate(async () => (await fetch('/api/settings')).json());
+    const original = await readSettings(page);
     try {
       await page.getByText('VELLUM', { exact: true }).tap();
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'vellum');
       await expect(page.getByRole('radio', { name: 'VELLUM' })).toBeChecked();
-      await expect
-        .poll(async () => (await page.evaluate(async () => (await fetch('/api/settings')).json())).theme)
-        .toBe('vellum');
+      await expect.poll(async () => (await readSettings(page)).theme).toBe('vellum');
       await page.reload();
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'vellum');
     } finally {
       await patchSettings(page, { theme: original.theme });
-      await page.evaluate(() => localStorage.removeItem('career-theme'));
+      await page.evaluate(() => {
+        localStorage.removeItem('career-theme');
+      });
     }
   });
 
@@ -434,11 +442,10 @@ test.describe('phone (< 768px)', () => {
       .poll(() => page.evaluate(() => localStorage.getItem('career-shell-settings')))
       .toContain('moduleOrder');
     const cached = { modules: { timeline: true }, moduleOrder: ['notes', 'audio', 'bookshelf'], effective: {} };
-    await page.evaluate(value => localStorage.setItem('career-shell-settings', JSON.stringify(value)), cached);
-    let release = () => {};
-    const held = new Promise<void>(resolve => {
-      release = resolve;
-    });
+    await page.evaluate(value => {
+      localStorage.setItem('career-shell-settings', JSON.stringify(value));
+    }, cached);
+    const { promise: held, resolve: release } = Promise.withResolvers<undefined>();
     await page.route('**/api/settings', async route => {
       await held;
       await route.continue();
@@ -448,14 +455,16 @@ test.describe('phone (< 768px)', () => {
       await expect(visibleTabs(page)).toHaveText(['HOME', 'NOTES', 'AUDIO', 'BOOKS', 'MORE']);
       await expect(tabBar(page).locator('[aria-current="page"]')).toHaveText('BOOKS');
     } finally {
-      release();
+      release(undefined);
       await page.unrouteAll({ behavior: 'wait' });
     }
     // Once the request answers, the saved settings win and replace the cache.
     await expect(visibleTabs(page)).toHaveText(['HOME', 'TIMELINE', 'SCHEDULE', 'LEET', 'MORE']);
 
     // A corrupt cache is ignored (the rendered tabs show) and replaced once settings load.
-    await page.evaluate(() => localStorage.setItem('career-shell-settings', '{not json'));
+    await page.evaluate(() => {
+      localStorage.setItem('career-shell-settings', '{not json');
+    });
     await page.goto('/books');
     await expect(visibleTabs(page)).toHaveText(['HOME', 'TIMELINE', 'SCHEDULE', 'LEET', 'MORE']);
     await expect

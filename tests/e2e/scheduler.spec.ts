@@ -1,5 +1,8 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { z } from 'zod';
 import { formatWeekdayDate } from '../../src/lib/format.ts';
+import { weekSchema, type SchedulerSession } from '../../src/lib/scheduler.ts';
+import { boxOf, defined, nth } from './helpers.ts';
 
 const ownedGoals = new Set<string>();
 
@@ -21,7 +24,7 @@ async function createGoal(request: APIRequestContext, origin: string, overrides:
     title: `Playwright goal ${id}`,
     status: 'planned',
     startDate,
-    endDate: `${Number(startDate.slice(0, 4)) + 1}-12-31`,
+    endDate: `${String(Number(startDate.slice(0, 4)) + 1)}-12-31`,
     dailyHours: 1,
     selectedWeekdays: [1, 2, 3, 4, 5, 6, 7],
     color: '#67e8f9',
@@ -52,8 +55,15 @@ async function goToNextWeek(page: Page) {
   await page.getByRole('button', { name: 'Next week' }).click();
   await expect(firstDay).not.toHaveAttribute('data-scheduler-date', before ?? '');
   await expect(page.locator('.weekly-scheduler')).toHaveAttribute('aria-busy', 'false');
-  return firstDay.getAttribute('data-scheduler-date');
+  return defined(await firstDay.getAttribute('data-scheduler-date'), 'the first scheduling date');
 }
+async function readWeek(request: APIRequestContext, week: string) {
+  return weekSchema.parse(await (await request.get(`/api/scheduler/week?week=${week}`)).json());
+}
+function planOf(session: SchedulerSession | undefined) {
+  return defined(defined(session, 'the session').plan, 'the session plan');
+}
+const jsonObject = z.record(z.string(), z.unknown());
 async function visibleBox(locator: Locator) {
   await locator.scrollIntoViewIfNeeded();
   const box = await locator.boundingBox();
@@ -94,12 +104,17 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('.weekly-scheduler')).toHaveAttribute('aria-busy', 'false');
 });
 
-test.afterEach(async ({ request, baseURL }) => {
+test.afterEach(async ({ page, request, baseURL }) => {
+  // Route handlers that forward to the API with request.get can still be running when a test ends;
+  // they must not outlive the request context (issue #251).
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
   if (!ownedGoals.size) return;
-  const { revisions } = await (await request.get('/api/goals')).json();
+  const { revisions } = z
+    .object({ revisions: z.record(z.string(), z.string()) })
+    .parse(await (await request.get('/api/goals')).json());
   for (const id of ownedGoals) {
     const response = await request.delete('/api/goals', {
-      headers: { origin: baseURL! },
+      headers: { origin: defined(baseURL, 'baseURL') },
       data: { id, revision: revisions[id] },
     });
     expect(response.ok(), `Could not remove test goal ${id}: ${await response.text()}`).toBeTruthy();
@@ -112,29 +127,29 @@ test('held assignment shows its snapped destination before the matching interval
   request,
   baseURL,
 }) => {
-  const goal = await createGoal(request, baseURL!, { dailyHours: 0 });
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
   const date = await goToNextWeek(page);
   const source = await visibleBox(page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`));
   const day = page.locator(`[data-scheduler-date="${date}"]`);
-  const target = (await day.boundingBox())!;
+  const target = await boxOf(day);
   await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
   await page.mouse.down();
   await page.mouse.move(target.x + target.width / 2, target.y + 60, { steps: 8 });
   const preview = day.locator('.scheduler-drop-preview');
   await expect(preview).toBeVisible();
-  await expect(preview).toContainText(formatWeekdayDate(date!));
+  await expect(preview).toContainText(formatWeekdayDate(date));
   await expect(preview).toContainText('6:00 AM – 7:00 AM');
   await expect(preview).toHaveAttribute('data-start', '06:00');
   await expect(preview).toHaveAttribute('data-end', '07:00');
   await expect(preview).toHaveAttribute('data-duration-minutes', '60');
   expect((await preview.boundingBox())?.height).toBe(60);
-  expect(Math.abs((await preview.boundingBox())!.y - (target.y + 60))).toBeLessThan(2);
+  expect(Math.abs((await boxOf(preview)).y - (target.y + 60))).toBeLessThan(2);
   await page.mouse.up();
   await expect(page.locator('.scheduler-status')).toContainText('Saved.');
-  const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
-  const session = state.sessions.find((s: { assignment: { goalId: string } }) => s.assignment.goalId === goal.id);
-  expect(localTimeOf(session.plan.start)).toBe('06:00');
-  expect(localTimeOf(session.plan.end)).toBe('07:00');
+  const state = await readWeek(request, date);
+  const session = state.sessions.find(s => s.assignment.goalId === goal.id);
+  expect(localTimeOf(planOf(session).start)).toBe('06:00');
+  expect(localTimeOf(planOf(session).end)).toBe('07:00');
 });
 
 test('dragging a goal or subgoal with many uncovered hours places a one-hour block', async ({
@@ -143,7 +158,7 @@ test('dragging a goal or subgoal with many uncovered hours places a one-hour blo
   baseURL,
 }) => {
   const stepId = crypto.randomUUID();
-  const goal = await createGoal(request, baseURL!, {
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), {
     dailyHours: 8,
     steps: [{ id: stepId, title: 'One-hour subgoal', done: false }],
   });
@@ -159,7 +174,7 @@ test('dragging a goal or subgoal with many uncovered hours places a one-hour blo
     [card.locator('.scheduler-step'), 180, '8:00 AM', '9:00 AM'],
   ] as const) {
     const from = await visibleBox(source);
-    const target = (await day.boundingBox())!;
+    const target = await boxOf(day);
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await page.mouse.down();
     await page.mouse.move(target.x + target.width / 2, target.y + offset, { steps: 8 });
@@ -169,16 +184,10 @@ test('dragging a goal or subgoal with many uncovered hours places a one-hour blo
     await expect(page.locator('.scheduler-status')).toContainText('Saved.');
   }
 
-  const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
-  const sessions = state.sessions.filter((s: { assignment: { goalId: string } }) => s.assignment.goalId === goal.id);
+  const state = await readWeek(request, date);
+  const sessions = state.sessions.filter(s => s.assignment.goalId === goal.id);
   expect(
-    sessions
-      .map((s: { assignment: { stepId?: string }; plan: { start: string; end: string } }) => [
-        s.assignment.stepId ?? null,
-        localTimeOf(s.plan.start),
-        localTimeOf(s.plan.end),
-      ])
-      .sort(),
+    sessions.map(s => [s.assignment.stepId ?? null, localTimeOf(planOf(s).start), localTimeOf(planOf(s).end)]).sort(),
   ).toEqual(
     [
       [null, '06:00', '07:00'],
@@ -192,12 +201,12 @@ test('dragging a session to another day saves without flashing the editor or err
   request,
   baseURL,
 }) => {
-  const goal = await createGoal(request, baseURL!);
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'));
   const date = await goToNextWeek(page);
   const dialog = page.locator('.scheduler-editor-dialog');
 
   await page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`).click();
-  await dialog.getByLabel('Scheduling date').fill(date!);
+  await dialog.getByLabel('Scheduling date').fill(date);
   await dialog.getByLabel('Start time').fill('09:00');
   await dialog.getByLabel('End time').fill('10:00');
   await dialog.getByRole('button', { name: 'Save session' }).click();
@@ -209,11 +218,11 @@ test('dragging a session to another day saves without flashing the editor or err
   // page" - the suite doesn't clean up between specs and CI retries failed
   // tests, so an unscoped selector can end up dragging an unrelated session
   // left over from an earlier run.
-  const sessionId = await session.getAttribute('data-session-id');
+  const sessionId = defined(await session.getAttribute('data-session-id'), 'the session id');
   const handleSelector = `[data-session-id="${sessionId}"] .scheduler-block-main`;
-  const source = (await page.locator(handleSelector).boundingBox())!;
+  const source = await boxOf(page.locator(handleSelector));
   const targetDate = await page.locator('[data-scheduler-date]').nth(1).getAttribute('data-scheduler-date');
-  const target = (await page.locator('[data-scheduler-date]').nth(1).boundingBox())!;
+  const target = await boxOf(page.locator('[data-scheduler-date]').nth(1));
 
   // Checking dialog.toBeHidden() only *after* the drag settles wouldn't catch
   // a flash regression - it's a retrying assertion, and the dialog reliably
@@ -225,7 +234,8 @@ test('dragging a session to another day saves without flashing the editor or err
   await page.evaluate(() => {
     const w = window as unknown as { __dialogFlashed?: boolean };
     w.__dialogFlashed = false;
-    const el = document.querySelector('.scheduler-editor-dialog')!;
+    const el = document.querySelector('.scheduler-editor-dialog');
+    if (!el) throw new Error('The session editor dialog is missing.');
     new MutationObserver(() => {
       if (el.hasAttribute('open')) w.__dialogFlashed = true;
     }).observe(el, { attributes: true, attributeFilter: ['open'] });
@@ -246,9 +256,11 @@ test('dragging a session to another day saves without flashing the editor or err
 
   await expect
     .poll(async () => {
-      const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
-      const moved = state.sessions.find((s: { assignment: { goalId: string } }) => s.assignment.goalId === goal.id);
-      return moved && { date: moved.date, start: localTimeOf(moved.plan.start), end: localTimeOf(moved.plan.end) };
+      const state = await readWeek(request, date);
+      const moved = state.sessions.find(s => s.assignment.goalId === goal.id);
+      return (
+        moved && { date: moved.date, start: localTimeOf(planOf(moved).start), end: localTimeOf(planOf(moved).end) }
+      );
     })
     .toEqual({ date: targetDate, start: '05:45', end: '06:45' });
 });
@@ -258,12 +270,12 @@ test('deleting a recurring occurrence with "future" scope removes it from later 
   request,
   baseURL,
 }) => {
-  const goal = await createGoal(request, baseURL!);
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'));
   const date = await goToNextWeek(page);
   const dialog = page.locator('.scheduler-editor-dialog');
 
   await page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`).click();
-  await dialog.getByLabel('Scheduling date').fill(date!);
+  await dialog.getByLabel('Scheduling date').fill(date);
   await dialog.getByLabel('Start time').fill('11:00');
   await dialog.getByLabel('End time').fill('12:00');
   await dialog.getByLabel('Repeat weekly from this date').check();
@@ -280,28 +292,26 @@ test('deleting a recurring occurrence with "future" scope removes it from later 
   await expect(dialog).toBeHidden();
   await expect(page.locator('[role="alert"]')).toHaveCount(0);
 
-  const stillFurtherOut = await (await request.get(`/api/scheduler/week?week=${laterWeek}`)).json();
+  const stillFurtherOut = await readWeek(request, laterWeek);
   // The API keeps ended rules around (for history) rather than deleting them,
   // so check it was actually ended before this week - not that it vanished -
   // and that no session got generated from it for this week either way.
-  const rule = stillFurtherOut.rules.find((r: { assignment: { goalId: string } }) => r.assignment.goalId === goal.id);
+  const rule = stillFurtherOut.rules.find(r => r.assignment.goalId === goal.id);
   expect(rule?.effectiveTo).toBeDefined();
-  expect(rule.effectiveTo < laterWeek!).toBe(true);
-  expect(
-    stillFurtherOut.sessions.some((s: { assignment: { goalId: string } }) => s.assignment.goalId === goal.id),
-  ).toBe(false);
+  expect(defined(rule?.effectiveTo) < laterWeek).toBe(true);
+  expect(stillFurtherOut.sessions.some(s => s.assignment.goalId === goal.id)).toBe(false);
 });
 
 test('editing an existing planned session can assign it to a subgoal', async ({ page, request, baseURL }) => {
   const stepId = crypto.randomUUID();
-  const goal = await createGoal(request, baseURL!, {
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), {
     steps: [{ id: stepId, title: 'Playwright subgoal', done: false }],
   });
   const date = await goToNextWeek(page);
   const dialog = page.locator('.scheduler-editor-dialog');
 
   await page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`).click();
-  await dialog.getByLabel('Scheduling date').fill(date!);
+  await dialog.getByLabel('Scheduling date').fill(date);
   await dialog.getByLabel('Start time').fill('13:00');
   await dialog.getByLabel('End time').fill('14:00');
   await dialog.getByRole('button', { name: 'Save session' }).click();
@@ -313,28 +323,34 @@ test('editing an existing planned session can assign it to a subgoal', async ({ 
   await dialog.getByRole('button', { name: 'Save session' }).click();
   await expect(page.locator('[role="alert"]')).toHaveCount(0);
 
-  const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
-  const session = state.sessions.find((s: { assignment: { goalId: string } }) => s.assignment.goalId === goal.id);
+  const state = await readWeek(request, date);
+  const session = state.sessions.find(s => s.assignment.goalId === goal.id);
   expect(session?.assignment.stepId).toBe(stepId);
 });
 
 test('the session editor creates a new subgoal only when the session saves', async ({ page, request, baseURL }) => {
-  const goal = await createGoal(request, baseURL!, { dailyHours: 0 });
-  const blocker = await createGoal(request, baseURL!, { dailyHours: 0 });
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
+  const blocker = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
   const monday = await goToNextWeek(page);
   // Thursday keeps clear of the sessions other tests leave on next Monday.
   const date = new Date(Date.parse(`${monday}T00:00:00Z`) + 3 * 86400000).toISOString().slice(0, 10);
   const dialog = page.locator('.scheduler-editor-dialog');
-  const goalSteps = async () =>
-    (
-      (await (await request.get('/api/goals')).json()).goals.find((g: { id: string }) => g.id === goal.id).steps as {
-        id: string;
-        title: string;
-      }[]
-    ).map(step => step.title);
+  const goalSteps = async () => {
+    const { goals } = z
+      .object({ goals: z.array(z.looseObject({ id: z.string(), steps: z.unknown() })) })
+      .parse(await (await request.get('/api/goals')).json());
+    const steps = defined(
+      goals.find(g => g.id === goal.id),
+      'the goal',
+    ).steps;
+    return z
+      .array(z.object({ title: z.string() }))
+      .parse(steps)
+      .map(step => step.title);
+  };
   const draftNewSubgoal = async (start: string, end: string, title: string) => {
     await page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`).click();
-    await dialog.getByLabel('Scheduling date').fill(date!);
+    await dialog.getByLabel('Scheduling date').fill(date);
     await dialog.getByLabel('Start time').fill(start);
     await dialog.getByLabel('End time').fill(end);
     await dialog.getByRole('combobox', { name: 'Subgoal', exact: true }).selectOption({ label: '+ New subgoal…' });
@@ -363,7 +379,7 @@ test('the session editor creates a new subgoal only when the session saves', asy
 
     // A save rejected for a conflict keeps the typed title and creates no step.
     await page.locator(`#scheduler-goal-${blocker.id} .scheduler-goal-title`).click();
-    await dialog.getByLabel('Scheduling date').fill(date!);
+    await dialog.getByLabel('Scheduling date').fill(date);
     await dialog.getByLabel('Start time').fill('15:00');
     await dialog.getByLabel('End time').fill('16:00');
     await dialog.getByRole('button', { name: 'Save session' }).click();
@@ -387,16 +403,16 @@ test('the session editor creates a new subgoal only when the session saves', asy
     await card.locator('summary', { hasText: 'Subgoals' }).click();
     await expect(card.locator('.scheduler-step')).toContainText(['Write cover letter']);
     await expect(sessionFor(page, 'Write cover letter')).toHaveCount(1);
-    const state = await (await request.get(`/api/scheduler/week?week=${monday}`)).json();
-    const session = state.sessions.find((s: { assignment: { goalId?: string } }) => s.assignment.goalId === goal.id);
+    const state = await readWeek(request, monday);
+    const session = defined(state.sessions.find(s => s.assignment.goalId === goal.id));
     expect([session.assignment.title, session.assignment.goalTitle, Boolean(session.assignment.stepId)]).toEqual([
       'Write cover letter',
       goal.title,
       true,
     ]);
   } finally {
-    await cancelGoalSessions(request, baseURL!, monday!, goal.id);
-    await cancelGoalSessions(request, baseURL!, monday!, blocker.id);
+    await cancelGoalSessions(request, defined(baseURL, 'baseURL'), monday, goal.id);
+    await cancelGoalSessions(request, defined(baseURL, 'baseURL'), monday, blocker.id);
   }
 });
 
@@ -413,7 +429,7 @@ test('creating a non-goal entry saves it as a plain reservation', async ({ page,
 
   await page.getByRole('button', { name: 'Add non-goal entry' }).click();
   await dialog.getByLabel('Title', { exact: true }).fill(title);
-  await dialog.getByLabel('Scheduling date').fill(date!);
+  await dialog.getByLabel('Scheduling date').fill(date);
   await dialog.getByLabel('Start time').fill('15:00');
   await dialog.getByLabel('End time').fill('16:00');
   await dialog.getByRole('button', { name: 'Save session' }).click();
@@ -421,24 +437,24 @@ test('creating a non-goal entry saves it as a plain reservation', async ({ page,
   await expect(page.locator('[role="alert"]')).toHaveCount(0);
   await expect(sessionFor(page, title)).toContainText('Non-goal');
 
-  const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
-  const session = state.sessions.find((s: { assignment: { title: string } }) => s.assignment.title === title);
+  const state = await readWeek(request, date);
+  const session = state.sessions.find(s => s.assignment.title === title);
   expect(session?.assignment.goalId).toBeUndefined();
   expect(session?.plan).toBeTruthy();
   const cleanup = await request.post('/api/scheduler/mutate', {
-    headers: { origin: baseURL! },
-    data: { action: 'cancel', week: date, revision: state.revision, id: session.id },
+    headers: { origin: defined(baseURL, 'baseURL') },
+    data: { action: 'cancel', week: date, revision: state.revision, id: defined(session).id },
   });
   expect(cleanup.ok(), await cleanup.text()).toBeTruthy();
 });
 
 test('editing an existing planned session updates its time', async ({ page, request, baseURL }) => {
-  const goal = await createGoal(request, baseURL!);
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'));
   const date = await goToNextWeek(page);
   const dialog = page.locator('.scheduler-editor-dialog');
 
   await page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`).click();
-  await dialog.getByLabel('Scheduling date').fill(date!);
+  await dialog.getByLabel('Scheduling date').fill(date);
   await dialog.getByLabel('Start time').fill('17:00');
   await dialog.getByLabel('End time').fill('18:00');
   await dialog.getByRole('button', { name: 'Save session' }).click();
@@ -451,18 +467,18 @@ test('editing an existing planned session updates its time', async ({ page, requ
   await expect(dialog).toBeHidden();
   await expect(page.locator('[role="alert"]')).toHaveCount(0);
 
-  const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
-  const session = state.sessions.find((s: { assignment: { goalId: string } }) => s.assignment.goalId === goal.id);
-  expect(localTimeOf(session.plan.start)).toBe('07:00');
+  const state = await readWeek(request, date);
+  const session = state.sessions.find(s => s.assignment.goalId === goal.id);
+  expect(localTimeOf(planOf(session).start)).toBe('07:00');
 });
 
 test('deleting a single planned session removes it', async ({ page, request, baseURL }) => {
-  const goal = await createGoal(request, baseURL!);
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'));
   const date = await goToNextWeek(page);
   const dialog = page.locator('.scheduler-editor-dialog');
 
   await page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`).click();
-  await dialog.getByLabel('Scheduling date').fill(date!);
+  await dialog.getByLabel('Scheduling date').fill(date);
   await dialog.getByLabel('Start time').fill('06:00');
   await dialog.getByLabel('End time').fill('06:30');
   await dialog.getByRole('button', { name: 'Save session' }).click();
@@ -476,8 +492,8 @@ test('deleting a single planned session removes it', async ({ page, request, bas
   // but still returned by the API as a tombstone, not deleted outright.
   await expect(sessionFor(page, goal.title)).toHaveCount(0);
 
-  const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
-  const session = state.sessions.find((s: { assignment: { goalId: string } }) => s.assignment.goalId === goal.id);
+  const state = await readWeek(request, date);
+  const session = state.sessions.find(s => s.assignment.goalId === goal.id);
   expect(session?.state).toBe('canceled');
 });
 
@@ -492,12 +508,12 @@ test("the block's delete icon on a recurring session cascades to future occurren
   // coverage since it builds the mutation differently (see deleteSession in
   // WeeklyScheduler.tsx, which always sends scope: 'future' for a recurring
   // session from this icon, with no "this date only" option here).
-  const goal = await createGoal(request, baseURL!);
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'));
   const date = await goToNextWeek(page);
   const dialog = page.locator('.scheduler-editor-dialog');
 
   await page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`).click();
-  await dialog.getByLabel('Scheduling date').fill(date!);
+  await dialog.getByLabel('Scheduling date').fill(date);
   await dialog.getByLabel('Start time').fill('16:00');
   await dialog.getByLabel('End time').fill('17:00');
   await dialog.getByLabel('Repeat weekly from this date').check();
@@ -521,15 +537,15 @@ test("the block's delete icon on a recurring session cascades to future occurren
   await expect(page.locator('[role="alert"]')).toHaveCount(0);
   await expect(sessionFor(page, goal.title)).toHaveCount(0);
 
-  const state = await (await request.get(`/api/scheduler/week?week=${laterWeek}`)).json();
-  expect(state.sessions.some((s: { assignment: { goalId: string } }) => s.assignment.goalId === goal.id)).toBe(false);
-  const rule = state.rules.find((r: { assignment: { goalId: string } }) => r.assignment.goalId === goal.id);
+  const state = await readWeek(request, laterWeek);
+  expect(state.sessions.some(s => s.assignment.goalId === goal.id)).toBe(false);
+  const rule = state.rules.find(r => r.assignment.goalId === goal.id);
   expect(rule?.effectiveTo).toBeDefined();
-  expect(rule.effectiveTo < laterWeek!).toBe(true);
+  expect(defined(rule?.effectiveTo) < laterWeek).toBe(true);
 });
 
 test('resizing a session by its bottom edge extends its duration', async ({ page, request, baseURL }) => {
-  const goal = await createGoal(request, baseURL!);
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'));
   const date = await goToNextWeek(page);
   // CI retries share the same disposable app, so use another day if an
   // earlier attempt already reserved this slot.
@@ -548,9 +564,9 @@ test('resizing a session by its bottom edge extends its duration', async ({ page
   await expect(dialog).toBeHidden();
 
   // Resolve this goal's session rather than an unrelated session left by a retry.
-  const sessionId = await sessionFor(page, goal.title).getAttribute('data-session-id');
+  const sessionId = defined(await sessionFor(page, goal.title).getAttribute('data-session-id'), 'the session id');
   const edgeSelector = `[data-session-id="${sessionId}"] .scheduler-edge-bottom`;
-  const box = (await page.locator(edgeSelector).boundingBox())!;
+  const box = await boxOf(page.locator(edgeSelector));
   await mouseDrag(
     page,
     { x: box.x + box.width / 2, y: box.y + box.height / 2 },
@@ -561,12 +577,12 @@ test('resizing a session by its bottom edge extends its duration', async ({ page
 
   await expect
     .poll(async () => {
-      const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
-      const session = state.sessions.find((s: { assignment: { goalId: string } }) => s.assignment.goalId === goal.id);
+      const state = await readWeek(request, date);
+      const session = state.sessions.find(s => s.assignment.goalId === goal.id);
       return (
         session && {
-          end: localTimeOf(session.plan.end),
-          minutes: (Date.parse(session.plan.end) - Date.parse(session.plan.start)) / 60000,
+          end: localTimeOf(planOf(session).end),
+          minutes: (Date.parse(planOf(session).end) - Date.parse(planOf(session).start)) / 60000,
         }
       );
     })
@@ -578,20 +594,20 @@ test('overlapping sessions are flagged as a conflict and the failed draft is kep
   request,
   baseURL,
 }) => {
-  const goalA = await createGoal(request, baseURL!);
-  const goalB = await createGoal(request, baseURL!);
+  const goalA = await createGoal(request, defined(baseURL, 'baseURL'));
+  const goalB = await createGoal(request, defined(baseURL, 'baseURL'));
   const date = await goToNextWeek(page);
   const dialog = page.locator('.scheduler-editor-dialog');
 
   await page.locator(`#scheduler-goal-${goalA.id} .scheduler-goal-title`).click();
-  await dialog.getByLabel('Scheduling date').fill(date!);
+  await dialog.getByLabel('Scheduling date').fill(date);
   await dialog.getByLabel('Start time').fill('05:00');
   await dialog.getByLabel('End time').fill('06:00');
   await dialog.getByRole('button', { name: 'Save session' }).click();
   await expect(dialog).toBeHidden();
 
   await page.locator(`#scheduler-goal-${goalB.id} .scheduler-goal-title`).click();
-  await dialog.getByLabel('Scheduling date').fill(date!);
+  await dialog.getByLabel('Scheduling date').fill(date);
   await dialog.getByLabel('Start time').fill('05:30');
   await dialog.getByLabel('End time').fill('06:30');
   await dialog.getByRole('button', { name: 'Save session' }).click();
@@ -605,8 +621,8 @@ test('overlapping sessions are flagged as a conflict and the failed draft is kep
   await dialog.getByRole('button', { name: 'Discard draft' }).click();
   await expect(dialog).toBeHidden();
 
-  const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
-  expect(state.sessions.some((s: { assignment: { goalId: string } }) => s.assignment.goalId === goalB.id)).toBe(false);
+  const state = await readWeek(request, date);
+  expect(state.sessions.some(s => s.assignment.goalId === goalB.id)).toBe(false);
 });
 
 test('editing a single occurrence with "This date" leaves the rule and other occurrences unchanged', async ({
@@ -614,12 +630,12 @@ test('editing a single occurrence with "This date" leaves the rule and other occ
   request,
   baseURL,
 }) => {
-  const goal = await createGoal(request, baseURL!);
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'));
   const date = await goToNextWeek(page);
   const dialog = page.locator('.scheduler-editor-dialog');
 
   await page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`).click();
-  await dialog.getByLabel('Scheduling date').fill(date!);
+  await dialog.getByLabel('Scheduling date').fill(date);
   await dialog.getByLabel('Start time').fill('08:00');
   await dialog.getByLabel('End time').fill('09:00');
   await dialog.getByLabel('Repeat weekly from this date').check();
@@ -635,21 +651,15 @@ test('editing a single occurrence with "This date" leaves the rule and other occ
   await expect(dialog).toBeHidden();
   await expect(page.locator('[role="alert"]')).toHaveCount(0);
 
-  const changedWeek = await (await request.get(`/api/scheduler/week?week=${laterWeek}`)).json();
-  const changedSession = changedWeek.sessions.find(
-    (s: { assignment: { goalId: string } }) => s.assignment.goalId === goal.id,
-  );
-  expect(localTimeOf(changedSession.plan.start)).toBe('10:00');
-  expect(
-    changedWeek.rules.find((r: { assignment: { goalId: string } }) => r.assignment.goalId === goal.id)?.localStart,
-  ).toBe('08:00');
+  const changedWeek = await readWeek(request, laterWeek);
+  const changedSession = changedWeek.sessions.find(s => s.assignment.goalId === goal.id);
+  expect(localTimeOf(planOf(changedSession).start)).toBe('10:00');
+  expect(changedWeek.rules.find(r => r.assignment.goalId === goal.id)?.localStart).toBe('08:00');
 
   const evenLaterWeek = await goToNextWeek(page);
-  const untouchedWeek = await (await request.get(`/api/scheduler/week?week=${evenLaterWeek}`)).json();
-  const untouchedSession = untouchedWeek.sessions.find(
-    (s: { assignment: { goalId: string } }) => s.assignment.goalId === goal.id,
-  );
-  expect(localTimeOf(untouchedSession.plan.start)).toBe('08:00');
+  const untouchedWeek = await readWeek(request, evenLaterWeek);
+  const untouchedSession = untouchedWeek.sessions.find(s => s.assignment.goalId === goal.id);
+  expect(localTimeOf(planOf(untouchedSession).start)).toBe('08:00');
 });
 
 test('a narrow viewport shows only the selected day and never scrolls horizontally', async ({
@@ -657,12 +667,12 @@ test('a narrow viewport shows only the selected day and never scrolls horizontal
   request,
   baseURL,
 }) => {
-  const goal = await createGoal(request, baseURL!);
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'));
   const date = await goToNextWeek(page);
   const dialog = page.locator('.scheduler-editor-dialog');
 
   await page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`).click();
-  await dialog.getByLabel('Scheduling date').fill(date!);
+  await dialog.getByLabel('Scheduling date').fill(date);
   await dialog.getByLabel('Start time').fill('14:00');
   await dialog.getByLabel('End time').fill('15:00');
   await dialog.getByRole('button', { name: 'Save session' }).click();
@@ -697,17 +707,17 @@ async function createPlannedSession(
 
 test('held move and both resize edges preview the interval that the API stores', async ({ page, request, baseURL }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const goal = await createGoal(request, baseURL!, { dailyHours: 0 });
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
   const date = await goToNextWeek(page);
-  const session = await createPlannedSession(page, goal, date!, '06:00', '07:00');
+  const session = await createPlannedSession(page, goal, date, '06:00', '07:00');
   const nextDay = page.locator('[data-scheduler-date]').nth(1);
-  const targetDate = (await nextDay.getAttribute('data-scheduler-date'))!;
+  const targetDate = defined(await nextDay.getAttribute('data-scheduler-date'), 'the next scheduling date');
   await session.locator('.scheduler-block-main').scrollIntoViewIfNeeded();
-  await session
-    .locator('.scheduler-block-main')
-    .evaluate(element => window.scrollBy(0, element.getBoundingClientRect().top - 370));
+  await session.locator('.scheduler-block-main').evaluate(element => {
+    window.scrollBy(0, element.getBoundingClientRect().top - 370);
+  });
   const source = await visibleBox(session.locator('.scheduler-block-main'));
-  const target = (await nextDay.boundingBox())!;
+  const target = await boxOf(nextDay);
   expect(target.y + 90).toBeLessThan(840);
   await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
   await page.mouse.down();
@@ -718,10 +728,10 @@ test('held move and both resize edges preview the interval that the API stores',
   await page.mouse.up();
   await expect(page.locator('.scheduler-status')).toContainText('Saved.');
   await expect(session).toHaveCount(1);
-  let block = (await session.boundingBox())!;
+  let block = await boxOf(session);
   expect(Math.abs(block.y - (target.y + 60))).toBeLessThan(2);
 
-  const topEdge = (await session.locator('.scheduler-edge-top').boundingBox())!;
+  const topEdge = await boxOf(session.locator('.scheduler-edge-top'));
   await page.mouse.move(topEdge.x + topEdge.width / 2, topEdge.y + topEdge.height / 2);
   await page.mouse.down();
   await page.mouse.move(topEdge.x + topEdge.width / 2, topEdge.y + topEdge.height / 2 + 15, { steps: 4 });
@@ -731,7 +741,7 @@ test('held move and both resize edges preview the interval that the API stores',
   await page.mouse.up();
   await expect(page.locator('.scheduler-status')).toContainText('Saved.');
 
-  const bottomEdge = (await session.locator('.scheduler-edge-bottom').boundingBox())!;
+  const bottomEdge = await boxOf(session.locator('.scheduler-edge-bottom'));
   await page.mouse.move(bottomEdge.x + bottomEdge.width / 2, bottomEdge.y + bottomEdge.height / 2);
   await page.mouse.down();
   await page.mouse.move(bottomEdge.x + bottomEdge.width / 2, bottomEdge.y + bottomEdge.height / 2 + 30, { steps: 4 });
@@ -740,15 +750,15 @@ test('held move and both resize edges preview the interval that the API stores',
   await expect(preview).toHaveAttribute('data-duration-minutes', '75');
   await page.mouse.up();
   await expect(page.locator('.scheduler-status')).toContainText('Saved.');
-  const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
-  const saved = state.sessions.find((value: { assignment: { goalId: string } }) => value.assignment.goalId === goal.id);
+  const state = await readWeek(request, date);
+  const saved = defined(state.sessions.find(value => value.assignment.goalId === goal.id));
   expect([
     saved.date,
-    localTimeOf(saved.plan.start),
-    localTimeOf(saved.plan.end),
-    (Date.parse(saved.plan.end) - Date.parse(saved.plan.start)) / 60000,
+    localTimeOf(planOf(saved).start),
+    localTimeOf(planOf(saved).end),
+    (Date.parse(planOf(saved).end) - Date.parse(planOf(saved).start)) / 60000,
   ]).toEqual([targetDate, '06:15', '07:30', 75]);
-  block = (await session.boundingBox())!;
+  block = await boxOf(session);
   expect(Math.abs(block.height - 75)).toBeLessThan(2);
 });
 
@@ -757,13 +767,13 @@ test('known overlap appears during the held drag and a rejected drop retains its
   request,
   baseURL,
 }) => {
-  const goalA = await createGoal(request, baseURL!, { dailyHours: 0 });
-  const goalB = await createGoal(request, baseURL!, { dailyHours: 0 });
+  const goalA = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
+  const goalB = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
   const date = await goToNextWeek(page);
-  await createPlannedSession(page, goalA, date!, '05:00', '06:00');
+  await createPlannedSession(page, goalA, date, '05:00', '06:00');
   const source = await visibleBox(page.locator(`#scheduler-goal-${goalB.id} .scheduler-goal-title`));
   const day = page.locator(`[data-scheduler-date="${date}"]`);
-  const target = (await day.boundingBox())!;
+  const target = await boxOf(day);
   await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
   await page.mouse.down();
   await page.mouse.move(target.x + target.width / 2, target.y + 30, { steps: 6 });
@@ -773,26 +783,24 @@ test('known overlap appears during the held drag and a rejected drop retains its
   await page.mouse.up();
   await expect(page.locator('.scheduler-editor-dialog')).toBeVisible();
   await expect(page.locator('.scheduler-editor-dialog [role="alert"]')).toContainText('draft');
-  const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
-  expect(state.sessions.some((value: { assignment: { goalId: string } }) => value.assignment.goalId === goalB.id)).toBe(
-    false,
-  );
+  const state = await readWeek(request, date);
+  expect(state.sessions.some(value => value.assignment.goalId === goalB.id)).toBe(false);
 });
 
 test('a conflict added after the preview keeps the released draft editable', async ({ page, request, baseURL }) => {
-  const goalA = await createGoal(request, baseURL!, { dailyHours: 0 });
-  const goalB = await createGoal(request, baseURL!, { dailyHours: 0 });
+  const goalA = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
+  const goalB = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
   const date = await goToNextWeek(page);
   const source = await visibleBox(page.locator(`#scheduler-goal-${goalA.id} .scheduler-goal-title`));
   const day = page.locator(`[data-scheduler-date="${date}"]`);
-  const target = (await day.boundingBox())!;
+  const target = await boxOf(day);
   await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
   await page.mouse.down();
   await page.mouse.move(target.x + target.width / 2, target.y + 60, { steps: 8 });
   await expect(day.locator('.scheduler-drop-preview')).toHaveClass(/is-valid/);
-  const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
+  const state = await readWeek(request, date);
   const competing = await request.post('/api/scheduler/mutate', {
-    headers: { origin: baseURL! },
+    headers: { origin: defined(baseURL, 'baseURL') },
     data: {
       action: 'session',
       week: date,
@@ -815,17 +823,14 @@ test('a conflict added after the preview keeps the released draft editable', asy
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Start time')).toHaveValue('06:00');
   await expect(dialog.locator('[role="alert"]')).toContainText('draft');
-  const updated = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
-  expect(
-    updated.sessions.some(
-      (value: { assignment: { goalId: string }; state: string }) =>
-        value.assignment.goalId === goalA.id && value.state === 'accepted',
-    ),
-  ).toBe(false);
+  const updated = await readWeek(request, date);
+  expect(updated.sessions.some(value => value.assignment.goalId === goalA.id && value.state === 'accepted')).toBe(
+    false,
+  );
 });
 
 test('Escape and lost pointer capture clear the preview without writing', async ({ page, request, baseURL }) => {
-  const goal = await createGoal(request, baseURL!, { dailyHours: 0 });
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
   const date = await goToNextWeek(page);
   let writes = 0;
   await page.route('**/api/scheduler/mutate', async route => {
@@ -835,7 +840,7 @@ test('Escape and lost pointer capture clear the preview without writing', async 
   const source = page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`);
   const from = await visibleBox(source);
   const day = page.locator(`[data-scheduler-date="${date}"]`);
-  const to = (await day.boundingBox())!;
+  const to = await boxOf(day);
   for (const cancel of ['escape', 'capture'] as const) {
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await page.mouse.down();
@@ -871,23 +876,25 @@ test('Escape and lost pointer capture clear the preview without writing', async 
   await page.mouse.down();
   await page.mouse.move(to.x + to.width / 2, to.y + 60, { steps: 5 });
   await expect(day.locator('.scheduler-drop-preview')).toBeVisible();
-  await page.evaluate(() => (document.querySelector('button[aria-label="Next week"]') as HTMLButtonElement).click());
+  await page.evaluate(() => {
+    const next = document.querySelector<HTMLButtonElement>('button[aria-label="Next week"]');
+    if (!next) throw new Error('The Next week button is missing.');
+    next.click();
+  });
   await expect(day.locator('.scheduler-drop-preview')).toHaveCount(0);
   await page.mouse.up();
-  const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
-  expect(state.sessions.some((value: { assignment: { goalId: string } }) => value.assignment.goalId === goal.id)).toBe(
-    false,
-  );
+  const state = await readWeek(request, date);
+  expect(state.sessions.some(value => value.assignment.goalId === goal.id)).toBe(false);
   expect(writes).toBe(0);
 });
 
 test('viewport edge scrolling reaches a target below a 1280 by 900 screen', async ({ page, request, baseURL }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const goal = await createGoal(request, baseURL!, { dailyHours: 0 });
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
   const date = await goToNextWeek(page);
   const source = await visibleBox(page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`));
   const day = page.locator(`[data-scheduler-date="${date}"]`);
-  const dayBox = (await day.boundingBox())!;
+  const dayBox = await boxOf(day);
   const initialScroll = await page.evaluate(() => scrollY);
   await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
   await page.mouse.down();
@@ -911,9 +918,8 @@ async function setDateOverride(page: Page, date: string, start: string, end: str
   await expect(settings).toBeHidden();
 }
 async function clearDateOverride(request: APIRequestContext, origin: string, weekDate: string, overrideDate: string) {
-  const state = await (await request.get(`/api/scheduler/week?week=${weekDate}`)).json();
-  const dates = { ...state.settings.dates };
-  delete dates[overrideDate];
+  const state = await readWeek(request, weekDate);
+  const dates = Object.fromEntries(Object.entries(state.settings.dates).filter(([day]) => day !== overrideDate));
   const response = await request.post('/api/scheduler/mutate', {
     headers: { origin },
     data: { action: 'settings', week: weekDate, revision: state.revision, settings: { ...state.settings, dates } },
@@ -939,26 +945,26 @@ test('unavailable hours and ineligible dates show invalid previews and save noth
   request,
   baseURL,
 }) => {
-  const available = await createGoal(request, baseURL!, { dailyHours: 0 });
+  const available = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
   let date = await goToNextWeek(page);
   // The ineligible goal starts the day after the target date, so it is listed
   // for the week but cannot be placed on its first day.
   const startDate = new Date(Date.parse(`${date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
-  const ineligible = await createGoal(request, baseURL!, { dailyHours: 0, startDate });
+  const ineligible = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0, startDate });
   // Reload so the sidebar lists the new goal; next week is still the same date.
   await page.reload();
   await expect(page.locator('.weekly-scheduler')).toHaveAttribute('aria-busy', 'false');
   date = await goToNextWeek(page);
   // Clear the override even on failure; a leftover one invalidates later tests' drops on this date.
   try {
-    await setDateOverride(page, date!, '09:00', '12:00');
+    await setDateOverride(page, date, '09:00', '12:00');
     const day = page.locator(`[data-scheduler-date="${date}"]`);
     for (const [goal, minute, explanation] of [
       [available, 60, 'fit inside one scheduling day'],
       [ineligible, 270, 'not eligible'],
     ] as const) {
       const source = await visibleBox(page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`));
-      const currentTarget = (await day.boundingBox())!;
+      const currentTarget = await boxOf(day);
       await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
       await page.mouse.down();
       await page.mouse.move(currentTarget.x + currentTarget.width / 2, currentTarget.y + minute, { steps: 8 });
@@ -967,25 +973,24 @@ test('unavailable hours and ineligible dates show invalid previews and save noth
       await expect(preview).toContainText(explanation);
       await page.mouse.up();
     }
-    const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
+    const state = await readWeek(request, date);
     expect(
-      state.sessions.some((value: { assignment: { goalId: string } }) =>
-        new Set<string>([available.id, ineligible.id]).has(value.assignment.goalId),
+      state.sessions.some(
+        value =>
+          value.assignment.goalId !== undefined &&
+          new Set<string>([available.id, ineligible.id]).has(value.assignment.goalId),
       ),
     ).toBe(false);
   } finally {
-    await clearDateOverride(request, baseURL!, date!, date!);
+    await clearDateOverride(request, defined(baseURL, 'baseURL'), date, date);
   }
 });
 
 // Cancels a goal's remaining sessions in a week so a retried test starts from an empty column.
 async function cancelGoalSessions(request: APIRequestContext, origin: string, week: string, goalId: string) {
   for (;;) {
-    const state = await (await request.get(`/api/scheduler/week?week=${week}`)).json();
-    const session = state.sessions.find(
-      (s: { state: string; assignment: { goalId?: string } }) =>
-        s.state !== 'canceled' && s.assignment.goalId === goalId,
-    );
+    const state = await readWeek(request, week);
+    const session = state.sessions.find(s => s.state !== 'canceled' && s.assignment.goalId === goalId);
     if (!session) return;
     const response = await request.post('/api/scheduler/mutate', {
       headers: { origin },
@@ -996,10 +1001,13 @@ async function cancelGoalSessions(request: APIRequestContext, origin: string, we
 }
 // Double-clicks a day column at a local clock time, using the axis's first label as its origin.
 async function doubleClickerFor(page: Page, date: string) {
-  const label = (await page.locator('.scheduler-axis span').first().textContent())!.match(
-    /^(\d+)(?::(\d+))? (AM|PM)$/,
-  )!;
-  const axisStart = ((Number(label[1]) % 12) + (label[3] === 'PM' ? 12 : 0)) * 60 + Number(label[2] ?? 0);
+  const label = defined(
+    /^(\d+)(?::(\d+))? (AM|PM)$/.exec(
+      defined(await page.locator('.scheduler-axis span').first().textContent(), 'the first axis label'),
+    ),
+    'an axis time',
+  );
+  const axisStart = ((Number(label[1]) % 12) + (label[3] === 'PM' ? 12 : 0)) * 60 + Number(label.at(2) ?? 0);
   const day = page.locator(`[data-scheduler-date="${date}"]`);
   return async (clock: string) => {
     const box = await visibleBox(day);
@@ -1015,7 +1023,7 @@ test('double-clicking empty grid space drafts an entry that fills the gap up to 
   request,
   baseURL,
 }) => {
-  const goal = await createGoal(request, baseURL!, { dailyHours: 0 });
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
   const monday = await goToNextWeek(page);
   const date = new Date(Date.parse(`${monday}T00:00:00Z`) + 2 * 86400000).toISOString().slice(0, 10);
   const dialog = page.locator('.scheduler-editor-dialog');
@@ -1065,21 +1073,14 @@ test('double-clicking empty grid space drafts an entry that fills the gap up to 
     await doubleClickAt('08:00');
     await page.waitForTimeout(300);
     await expect(dialog).toBeHidden();
-    const state = await (await request.get(`/api/scheduler/week?week=${monday}`)).json();
-    const sessions = state.sessions.filter(
-      (s: { state: string; assignment: { goalId?: string } }) =>
-        s.state !== 'canceled' && s.assignment.goalId === goal.id,
-    );
-    expect(
-      sessions.map((s: { date: string; plan: { start: string; end: string } }) => [
-        s.date,
-        localTimeOf(s.plan.start),
-        localTimeOf(s.plan.end),
-      ]),
-    ).toEqual([[date, '10:30', '11:30']]);
+    const state = await readWeek(request, monday);
+    const sessions = state.sessions.filter(s => s.state !== 'canceled' && s.assignment.goalId === goal.id);
+    expect(sessions.map(s => [s.date, localTimeOf(planOf(s).start), localTimeOf(planOf(s).end)])).toEqual([
+      [date, '10:30', '11:30'],
+    ]);
   } finally {
-    await cancelGoalSessions(request, baseURL!, monday!, goal.id);
-    await clearDateOverride(request, baseURL!, monday!, date);
+    await cancelGoalSessions(request, defined(baseURL, 'baseURL'), monday, goal.id);
+    await clearDateOverride(request, defined(baseURL, 'baseURL'), monday, date);
   }
 });
 
@@ -1089,7 +1090,11 @@ test('double-clicking today splits the gap at now into recorded work or a future
   baseURL,
 }) => {
   // Recorded work needs a goal to assign; without one a past double-click opens nothing.
-  const goal = await createGoal(request, baseURL!, { startDate: '2030-01-07', endDate: '2030-12-31', dailyHours: 0 });
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), {
+    startDate: '2030-01-07',
+    endDate: '2030-12-31',
+    dailyHours: 0,
+  });
   await controlledWeek(page, request);
   await page.clock.pauseAt(new Date('2030-01-07T16:40:30Z'));
   await expect(page.locator('.weekly-scheduler')).toHaveAttribute('aria-busy', 'false');
@@ -1116,17 +1121,12 @@ test('double-clicking today splits the gap at now into recorded work or a future
     await dialog.getByLabel('Assignment').selectOption(goal.id);
     await dialog.getByRole('button', { name: 'Save session' }).click();
     await expect(dialog).toBeHidden();
-    const state = await (await request.get('/api/scheduler/week?week=2030-01-07')).json();
-    const saved = state.sessions.filter(
-      (s: { state: string; assignment: { goalId?: string } }) =>
-        s.state !== 'canceled' && s.assignment.goalId === goal.id,
-    );
-    expect(
-      saved.map((s: { plan: { start: string; end: string } }) => [localTimeOf(s.plan.start), localTimeOf(s.plan.end)]),
-    ).toEqual([['10:41', '11:41']]);
+    const state = await readWeek(request, '2030-01-07');
+    const saved = state.sessions.filter(s => s.state !== 'canceled' && s.assignment.goalId === goal.id);
+    expect(saved.map(s => [localTimeOf(planOf(s).start), localTimeOf(planOf(s).end)])).toEqual([['10:41', '11:41']]);
   } finally {
-    await cancelGoalSessions(request, baseURL!, '2030-01-07', goal.id);
-    await clearDateOverride(request, baseURL!, '2030-01-07', '2030-01-07');
+    await cancelGoalSessions(request, defined(baseURL, 'baseURL'), '2030-01-07', goal.id);
+    await clearDateOverride(request, defined(baseURL, 'baseURL'), '2030-01-07', '2030-01-07');
   }
 });
 
@@ -1134,14 +1134,14 @@ test('double-clicking a past gap in a week without goals opens nothing', async (
   await controlledWeek(page, request);
   await page.route('**/api/scheduler/week?*', async route => {
     const response = await request.get(
-      `/api/scheduler/week?week=${new URL(route.request().url()).searchParams.get('week')}`,
+      `/api/scheduler/week?week=${String(new URL(route.request().url()).searchParams.get('week'))}`,
     );
-    await route.fulfill({ json: { ...(await response.json()), goals: [] } });
+    await route.fulfill({ json: { ...jsonObject.parse(await response.json()), goals: [] } });
   });
   // Settings saves return the week too; keep it goal-free.
   await page.route('**/api/scheduler/mutate', async route => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), goals: [] } });
+    await route.fulfill({ response, json: { ...jsonObject.parse(await response.json()), goals: [] } });
   });
   await page.reload();
   await expect(page.locator('.weekly-scheduler')).toHaveAttribute('aria-busy', 'false');
@@ -1160,14 +1160,14 @@ test('double-clicking a past gap in a week without goals opens nothing', async (
     await expect(dialog.getByLabel('Start time')).toHaveValue('10:45');
     await expect(page.locator('.scheduler-status')).not.toContainText('Add a goal');
   } finally {
-    await clearDateOverride(request, baseURL!, '2030-01-07', '2030-01-07');
+    await clearDateOverride(request, defined(baseURL, 'baseURL'), '2030-01-07', '2030-01-07');
   }
 });
 
 test('spring daylight gap shows a specific invalid preview and saves nothing', async ({ page, request, baseURL }) => {
   // Reaching next March can take up to ~52 week navigations.
   test.setTimeout(120_000);
-  const goal = await createGoal(request, baseURL!, { dailyHours: 0, startDate: '2026-01-01' });
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0, startDate: '2026-01-01' });
   await page.reload();
   await expect(page.locator('.weekly-scheduler')).toHaveAttribute('aria-busy', 'false');
   const { gapDate, targetWeek } = nextSpringForward();
@@ -1175,7 +1175,11 @@ test('spring daylight gap shows a specific invalid preview and saves nothing', a
     await setDateOverride(page, gapDate, '00:00', '04:00');
     for (
       let i = 0;
-      i < 80 && (await page.locator('[data-scheduler-date]').first().getAttribute('data-scheduler-date'))! < targetWeek;
+      i < 80 &&
+      defined(
+        await page.locator('[data-scheduler-date]').first().getAttribute('data-scheduler-date'),
+        'the first scheduling date',
+      ) < targetWeek;
       i++
     )
       await goToNextWeek(page);
@@ -1183,7 +1187,7 @@ test('spring daylight gap shows a specific invalid preview and saves nothing', a
     await expect(page.locator('.weekly-scheduler')).toHaveAttribute('aria-busy', 'false');
     const day = page.locator(`[data-scheduler-date="${gapDate}"]`);
     const source = await visibleBox(page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`));
-    const target = (await day.boundingBox())!;
+    const target = await boxOf(day);
     await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
     await page.mouse.down();
     await page.mouse.move(target.x + target.width / 2, target.y + 150, { steps: 8 });
@@ -1191,12 +1195,10 @@ test('spring daylight gap shows a specific invalid preview and saves nothing', a
     await expect(preview).toHaveClass(/is-invalid/);
     await expect(preview).toContainText('does not exist');
     await page.mouse.up();
-    const state = await (await request.get(`/api/scheduler/week?week=${targetWeek}`)).json();
-    expect(
-      state.sessions.some((value: { assignment: { goalId: string } }) => value.assignment.goalId === goal.id),
-    ).toBe(false);
+    const state = await readWeek(request, targetWeek);
+    expect(state.sessions.some(value => value.assignment.goalId === goal.id)).toBe(false);
   } finally {
-    await clearDateOverride(request, baseURL!, targetWeek, gapDate);
+    await clearDateOverride(request, defined(baseURL, 'baseURL'), targetWeek, gapDate);
   }
 });
 
@@ -1204,7 +1206,7 @@ test('mobile touch scrolls the requirement list and drags only from its handle',
   await page.setViewportSize({ width: 390, height: 844 });
   const client = await page.context().newCDPSession(page);
   await client.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  const goal = await createGoal(request, baseURL!, { dailyHours: 0 });
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
   const date = await goToNextWeek(page);
   let writes = 0;
   await page.route('**/api/scheduler/mutate', async route => {
@@ -1226,11 +1228,13 @@ test('mobile touch scrolls the requirement list and drags only from its handle',
     .poll(() => page.evaluate(() => scrollY + (document.querySelector('.scheduler-goals')?.scrollTop ?? 0)))
     .toBeLessThan(initialScroll - 50);
   await page.waitForTimeout(300);
-  await page.evaluate(() => scrollTo(0, 0));
+  await page.evaluate(() => {
+    scrollTo(0, 0);
+  });
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
   const handle = await visibleBox(page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-handle`));
   const day = page.locator(`[data-scheduler-date="${date}"]`);
-  const target = (await day.boundingBox())!;
+  const target = await boxOf(day);
   await client.send('Input.dispatchTouchEvent', {
     type: 'touchStart',
     touchPoints: [{ x: handle.x + handle.width / 2, y: handle.y + handle.height / 2, id: 2 }],
@@ -1250,7 +1254,7 @@ test('mobile touch scrolls the requirement list and drags only from its handle',
   await expect.poll(async () => (await day.boundingBox())?.y).toBeGreaterThan(150);
   await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 220, y: 500, id: 2 }] });
   await page.waitForTimeout(80);
-  const visibleDay = (await day.boundingBox())!;
+  const visibleDay = await boxOf(day);
   await client.send('Input.dispatchTouchEvent', {
     type: 'touchMove',
     touchPoints: [{ x: visibleDay.x + visibleDay.width / 2, y: visibleDay.y + 60, id: 2 }],
@@ -1261,12 +1265,14 @@ test('mobile touch scrolls the requirement list and drags only from its handle',
   const previewEnd = await preview.getAttribute('data-end');
   await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect(page.locator('.scheduler-status')).toContainText('Saved.');
-  const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
-  const saved = state.sessions.find((value: { assignment: { goalId: string } }) => value.assignment.goalId === goal.id);
-  expect([localTimeOf(saved.plan.start), localTimeOf(saved.plan.end)]).toEqual([previewStart, previewEnd]);
+  const state = await readWeek(request, date);
+  const saved = state.sessions.find(value => value.assignment.goalId === goal.id);
+  expect([localTimeOf(planOf(saved).start), localTimeOf(planOf(saved).end)]).toEqual([previewStart, previewEnd]);
   expect(writes).toBe(1);
 
-  await page.evaluate(() => scrollTo(0, 0));
+  await page.evaluate(() => {
+    scrollTo(0, 0);
+  });
   const title = await visibleBox(page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`));
   await client.send('Input.dispatchTouchEvent', {
     type: 'touchStart',
@@ -1276,7 +1282,9 @@ test('mobile touch scrolls the requirement list and drags only from its handle',
   await expect(page.locator('.scheduler-editor-dialog')).toBeVisible();
   await page.locator('.scheduler-editor-dialog').getByRole('button', { name: 'Discard draft' }).click();
 
-  await page.evaluate(() => scrollTo(0, 0));
+  await page.evaluate(() => {
+    scrollTo(0, 0);
+  });
   const cancelHandle = await visibleBox(page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-handle`));
   await client.send('Input.dispatchTouchEvent', {
     type: 'touchStart',
@@ -1286,7 +1294,7 @@ test('mobile touch scrolls the requirement list and drags only from its handle',
   await expect.poll(async () => (await day.boundingBox())?.y).toBeGreaterThan(150);
   await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 220, y: 500, id: 4 }] });
   await page.waitForTimeout(80);
-  const cancelDay = (await day.boundingBox())!;
+  const cancelDay = await boxOf(day);
   await client.send('Input.dispatchTouchEvent', {
     type: 'touchMove',
     touchPoints: [{ x: cancelDay.x + cancelDay.width / 2, y: cancelDay.y + 120, id: 4 }],
@@ -1295,7 +1303,9 @@ test('mobile touch scrolls the requirement list and drags only from its handle',
   await client.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
   await expect(day.locator('.scheduler-drop-preview')).toHaveCount(0);
   expect(writes).toBe(1);
-  await page.evaluate(() => scrollTo(0, 0));
+  await page.evaluate(() => {
+    scrollTo(0, 0);
+  });
   const titleAfterCancel = await visibleBox(page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`));
   await client.send('Input.dispatchTouchEvent', {
     type: 'touchStart',
@@ -1316,7 +1326,7 @@ test('tablet touch can start a visible drag handle', async ({ page, request, bas
   await page.setViewportSize({ width: 820, height: 1112 });
   const client = await page.context().newCDPSession(page);
   await client.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  const goal = await createGoal(request, baseURL!, { dailyHours: 0 });
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
   const date = await goToNextWeek(page);
   const handle = page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-handle`);
   await expect(handle).toBeVisible();
@@ -1334,7 +1344,7 @@ test('tablet touch can start a visible drag handle', async ({ page, request, bas
   await expect.poll(async () => (await day.boundingBox())?.y).toBeGreaterThan(150);
   await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 400, y: 700, id: 1 }] });
   await page.waitForTimeout(80);
-  const target = (await day.boundingBox())!;
+  const target = await boxOf(day);
   await client.send('Input.dispatchTouchEvent', {
     type: 'touchMove',
     touchPoints: [{ x: target.x + target.width / 2, y: target.y + 60, id: 1 }],
@@ -1345,8 +1355,11 @@ test('tablet touch can start a visible drag handle', async ({ page, request, bas
 });
 
 test('future actual work shows an invalid preview and sends no mutation', async ({ page, request, baseURL }) => {
-  const goal = await createGoal(request, baseURL!, { dailyHours: 0 });
-  const first = (await page.locator('[data-scheduler-date]').first().getAttribute('data-scheduler-date'))!;
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 0 });
+  const first = defined(
+    await page.locator('[data-scheduler-date]').first().getAttribute('data-scheduler-date'),
+    'the first scheduling date',
+  );
   const targetWeek = new Date(`${first}T12:00:00Z`);
   targetWeek.setUTCDate(targetWeek.getUTCDate() + 7);
   const date = targetWeek.toISOString().slice(0, 10);
@@ -1357,7 +1370,7 @@ test('future actual work shows an invalid preview and sends no mutation', async 
   });
   await page.route('**/api/scheduler/week?**', async route => {
     const response = await route.fetch();
-    const state = await response.json();
+    const state = weekSchema.parse(await response.json());
     if (state.week === date)
       state.sessions.push({
         id: 'future-actual-preview-fixture',
@@ -1376,7 +1389,7 @@ test('future actual work shows an invalid preview and sends no mutation', async 
   await expect(block).toBeVisible();
   const source = await visibleBox(block.locator('.scheduler-block-main'));
   const nextDay = page.locator('[data-scheduler-date]').nth(1);
-  const target = (await nextDay.boundingBox())!;
+  const target = await boxOf(nextDay);
   await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
   await page.mouse.down();
   await page.mouse.move(target.x + target.width / 2, target.y + 90, { steps: 8 });
@@ -1389,11 +1402,12 @@ test('future actual work shows an invalid preview and sends no mutation', async 
 
 async function controlledWeek(page: Page, request: APIRequestContext, date = '2030-01-07') {
   await page.clock.install({ time: new Date(`${date}T08:00:00Z`) });
-  const state = await (await request.get(`/api/scheduler/week?week=${date}`)).json();
+  const state = await readWeek(request, date);
   await page.route('**/api/scheduler/week?*', async route => {
     const requested = new URL(route.request().url()).searchParams.get('week');
-    const response = await request.get(`/api/scheduler/week?week=${requested}`);
-    await route.fulfill({ json: await response.json() });
+    const response = await request.get(`/api/scheduler/week?week=${String(requested)}`);
+    const json: unknown = await response.json();
+    await route.fulfill({ json });
   });
   await page.goto('/weekly-scheduler');
   await expect(page.locator('[data-scheduler-date]').first()).toHaveAttribute('data-scheduler-date', date);
@@ -1412,10 +1426,7 @@ async function pendingCommitment(page: Page) {
 
 test('request coordination keeps Jan 14 visible when a delayed Jan 7 save completes', async ({ page, request }) => {
   const jan7 = await controlledWeek(page, request);
-  let finish: () => void = () => {};
-  const gate = new Promise<void>(resolve => {
-    finish = resolve;
-  });
+  const { promise: gate, resolve: finish } = Promise.withResolvers<undefined>();
   let writes = 0;
   await page.route('**/api/scheduler/mutate', async route => {
     writes++;
@@ -1427,7 +1438,7 @@ test('request coordination keeps Jan 14 visible when a delayed Jan 7 save comple
   await expect.poll(() => writes).toBe(1);
   await page.evaluate(() => document.querySelector<HTMLButtonElement>('[aria-label="Next week"]')?.click());
   await expect(page.locator('[data-scheduler-date]').first()).toHaveAttribute('data-scheduler-date', '2030-01-14');
-  finish();
+  finish(undefined);
   await expect(page.locator('.weekly-scheduler')).toHaveAttribute('aria-busy', 'false');
   await expect(page.locator('.scheduler-toolbar h1')).toContainText('14 — 20 January');
   await expect(page.locator('[data-scheduler-date]').first()).toHaveAttribute('data-scheduler-date', '2030-01-14');
@@ -1438,11 +1449,8 @@ test('request coordination retains failed proposal ownership after navigation an
   request,
 }) => {
   const jan7 = await controlledWeek(page, request);
-  let finish: () => void = () => {};
-  const gate = new Promise<void>(resolve => {
-    finish = resolve;
-  });
-  const writes: { week: string; revision: string; session: { plan: { start: string } } }[] = [];
+  const { promise: gate, resolve: finish } = Promise.withResolvers<undefined>();
+  const writes: unknown[] = [];
   await page.route('**/api/scheduler/mutate', async route => {
     writes.push(route.request().postDataJSON());
     if (writes.length === 1) {
@@ -1459,14 +1467,15 @@ test('request coordination retains failed proposal ownership after navigation an
   });
   const dialog = await pendingCommitment(page);
   await dialog.evaluate(formDialog => {
-    const form = formDialog.querySelector('form')!;
+    const form = formDialog.querySelector('form');
+    if (!form) throw new Error('The session editor form is missing.');
     form.requestSubmit();
     form.requestSubmit();
   });
   await expect.poll(() => writes.length).toBe(1);
   await page.evaluate(() => document.querySelector<HTMLButtonElement>('[aria-label="Next week"]')?.click());
   await expect(page.locator('[data-scheduler-date]').first()).toHaveAttribute('data-scheduler-date', '2030-01-14');
-  finish();
+  finish(undefined);
   await expect(dialog.getByRole('alert')).toContainText('Review and retry');
   expect(writes).toHaveLength(1);
   await expect(dialog.getByLabel('Scheduling date', { exact: true })).toHaveValue('2030-01-07');
@@ -1486,14 +1495,8 @@ test('request coordination rejects a delayed read after a newer save and clears 
   request,
 }) => {
   const state = await controlledWeek(page, request);
-  let finishSave: () => void = () => {};
-  let finishRead: () => void = () => {};
-  const saveGate = new Promise<void>(resolve => {
-    finishSave = resolve;
-  });
-  const readGate = new Promise<void>(resolve => {
-    finishRead = resolve;
-  });
+  const { promise: saveGate, resolve: finishSave } = Promise.withResolvers<undefined>();
+  const { promise: readGate, resolve: finishRead } = Promise.withResolvers<undefined>();
   let saving = false,
     reading = false;
   await page.route('**/api/scheduler/mutate', async route => {
@@ -1511,9 +1514,9 @@ test('request coordination rejects a delayed read after a newer save and clears 
   });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect.poll(() => reading).toBe(true);
-  finishSave();
+  finishSave(undefined);
   await expect(page.locator('.scheduler-warnings')).toContainText('Newly saved state');
-  finishRead();
+  finishRead(undefined);
   await expect(page.locator('.weekly-scheduler')).toHaveAttribute('aria-busy', 'false');
   await expect(page.locator('.scheduler-warnings')).toContainText('Newly saved state');
 });
@@ -1523,7 +1526,7 @@ test('visible local refresh updates worker actuals and reconnect health without 
   request,
   baseURL,
 }) => {
-  const goal = await createGoal(request, baseURL!, {
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), {
     title: 'Clock commitment',
     startDate: '2030-01-07',
     endDate: '2030-12-31',
@@ -1557,7 +1560,7 @@ test('visible local refresh updates worker actuals and reconnect health without 
     return route.fulfill({
       json: {
         ...state,
-        goals: state.goals.map((summary: { actualHours: number }) => ({
+        goals: state.goals.map(summary => ({
           ...summary,
           actualHours: reads > 1 ? 1 / 120 : 0,
         })),
@@ -1589,7 +1592,7 @@ test('Google selection conflict retains choices and reloads current revision for
 }) => {
   await controlledWeek(page, request);
   let calendarReads = 0;
-  const submitted: { revision: string; calendarIds: string[] }[] = [];
+  const submitted: unknown[] = [];
   await page.route('**/api/scheduler/google/status', route =>
     route.fulfill({
       json: { configured: true, connected: true, reconnectRequired: false, revision: 'status-revision' },
@@ -1674,9 +1677,13 @@ test('failed drag after ordinary navigation opens its original week draft and sa
   request,
   baseURL,
 }) => {
-  const goal = await createGoal(request, baseURL!, { startDate: '2030-01-07', endDate: '2030-12-31', dailyHours: 0 });
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), {
+    startDate: '2030-01-07',
+    endDate: '2030-12-31',
+    dailyHours: 0,
+  });
   const state = await controlledWeek(page, request);
-  const next = await (await request.get('/api/scheduler/week?week=2030-01-14')).json();
+  const next = await readWeek(request, '2030-01-14');
   await page.route('**/api/scheduler/week?*', route =>
     route.fulfill({
       json:
@@ -1685,11 +1692,8 @@ test('failed drag after ordinary navigation opens its original week draft and sa
           : { ...next, settings: { ...next.settings, timeZone: 'UTC' } },
     }),
   );
-  let finish: () => void = () => {};
-  const gate = new Promise<void>(resolve => {
-    finish = resolve;
-  });
-  const writes: { week: string; revision: string; session: { plan: { start: string } } }[] = [];
+  const { promise: gate, resolve: finish } = Promise.withResolvers<undefined>();
+  const writes: unknown[] = [];
   await page.route('**/api/scheduler/mutate', async route => {
     writes.push(route.request().postDataJSON());
     if (writes.length === 1) {
@@ -1698,7 +1702,7 @@ test('failed drag after ordinary navigation opens its original week draft and sa
     } else await route.fulfill({ json: state });
   });
   const source = await visibleBox(page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`));
-  const day = (await page.locator('[data-scheduler-date]').first().boundingBox())!;
+  const day = await boxOf(page.locator('[data-scheduler-date]').first());
   await mouseDrag(
     page,
     { x: source.x + source.width / 2, y: source.y + source.height / 2 },
@@ -1709,7 +1713,7 @@ test('failed drag after ordinary navigation opens its original week draft and sa
   await expect(page.locator('.scheduler-edge').first()).toHaveCount(0);
   await page.getByRole('button', { name: 'Next week' }).click();
   await expect(page.locator('[data-scheduler-date]').first()).toHaveAttribute('data-scheduler-date', '2030-01-14');
-  finish();
+  finish(undefined);
   const dialog = page.getByRole('dialog', { name: 'Session editor' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('alert')).toContainText('Save temporarily unavailable');
@@ -1731,7 +1735,7 @@ test('an open plan draft stays editable past its start boundary and offers actua
   baseURL,
 }) => {
   const stepId = crypto.randomUUID();
-  const goal = await createGoal(request, baseURL!, {
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), {
     steps: [{ id: stepId, title: 'Unsaved subgoal', done: false }],
     startDate: '2030-01-07',
     endDate: '2030-12-31',
@@ -1757,15 +1761,13 @@ test('an open plan draft stays editable past its start boundary and offers actua
   await dialog.getByLabel('Subgoal').selectOption(stepId);
   await dialog.getByLabel('Start time', { exact: true }).fill('05:10');
   await dialog.getByLabel('End time', { exact: true }).fill('05:40');
-  const writes: {
-    week: string;
-    revision: string;
-    action: string;
-    session: { assignment: { goalId: string; title: string } };
-    actual: { start: string; end: string };
-  }[] = [];
+  const actualWrite = z.looseObject({
+    session: z.looseObject({ assignment: z.unknown() }).optional(),
+    actual: z.unknown(),
+  });
+  const writes: z.infer<typeof actualWrite>[] = [];
   await page.route('**/api/scheduler/mutate', async route => {
-    const mutation = route.request().postDataJSON();
+    const mutation = actualWrite.parse(route.request().postDataJSON());
     writes.push(mutation);
     await route.fulfill({ json: { ...state, sessions: [{ ...session, actual: mutation.actual }] } });
   });
@@ -1795,7 +1797,7 @@ test('an open plan draft stays editable past its start boundary and offers actua
       actual: expect.objectContaining({ start: '2030-01-07T11:10:00.000Z', end: '2030-01-07T11:40:00.000Z' }),
     }),
   ]);
-  expect(writes[0].session.assignment).toEqual(session.assignment);
+  expect(nth(writes, 0).session?.assignment).toEqual(session.assignment);
   await sessionFor(page, goal.title).locator('.scheduler-block-main').click();
   await expect(dialog).toContainText('Original plan: 5:00 AM – 5:30 AM');
   await expect(dialog.getByLabel('Start time', { exact: true })).toHaveValue('05:10');
@@ -1807,7 +1809,11 @@ test('a past planned session can be moved, checked off and undone from the edito
   request,
   baseURL,
 }) => {
-  const goal = await createGoal(request, baseURL!, { startDate: '2030-01-07', endDate: '2030-12-31', dailyHours: 0 });
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), {
+    startDate: '2030-01-07',
+    endDate: '2030-12-31',
+    dailyHours: 0,
+  });
   const state = await controlledWeek(page, request);
   await page.clock.setSystemTime(new Date('2030-01-07T18:00:00Z'));
   let session: Record<string, unknown> = {
@@ -1819,12 +1825,17 @@ test('a past planned session can be moved, checked off and undone from the edito
     actual: null,
     exception: false,
   };
-  const writes: Record<string, any>[] = [];
+  const mutationBody = z.looseObject({
+    action: z.string(),
+    session: z.looseObject({ plan: z.unknown() }).optional(),
+    actual: z.unknown(),
+  });
+  const writes: z.infer<typeof mutationBody>[] = [];
   await page.route('**/api/scheduler/week?*', route => route.fulfill({ json: { ...state, sessions: [session] } }));
   await page.route('**/api/scheduler/mutate', async route => {
-    const mutation = route.request().postDataJSON();
+    const mutation = mutationBody.parse(route.request().postDataJSON());
     writes.push(mutation);
-    if (mutation.action === 'session') session = { ...session, plan: mutation.session.plan };
+    if (mutation.action === 'session') session = { ...session, plan: defined(mutation.session).plan };
     if (mutation.action === 'actual') session = { ...session, actual: mutation.actual };
     if (mutation.action === 'clearActual') session = { ...session, actual: null };
     await route.fulfill({ json: { ...state, sessions: [session] } });
@@ -1855,10 +1866,7 @@ test('a past planned session can be moved, checked off and undone from the edito
 
 test('obsolete Google health errors cannot replace a newer successful status', async ({ page, request }) => {
   await controlledWeek(page, request);
-  let finish: () => void = () => {};
-  const gate = new Promise<void>(resolve => {
-    finish = resolve;
-  });
+  const { promise: gate, resolve: finish } = Promise.withResolvers<undefined>();
   let reads = 0;
   await page.route('**/api/scheduler/google/status', async route => {
     reads++;
@@ -1876,10 +1884,17 @@ test('obsolete Google health errors cannot replace a newer successful status', a
   const obsolete = page.waitForResponse(
     response => response.url().endsWith('/google/status') && response.status() === 503,
   );
-  finish();
+  finish(undefined);
   await obsolete;
   await page.evaluate(
-    () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    () =>
+      new Promise<void>(resolve =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            resolve();
+          }),
+        ),
+      ),
   );
   await expect(page.locator('.scheduler-google [role="alert"]')).toHaveCount(0);
 });
@@ -1927,8 +1942,8 @@ test('geometry keeps adjacent short blocks selectable and outside-hours actuals 
     const block = page.locator(`[data-session-id="${id}"]`);
     const box = await visibleBox(block);
     expect(box.height).toBe(15);
-    const topEdge = (await block.locator('.scheduler-edge-top').boundingBox())!,
-      bottomEdge = (await block.locator('.scheduler-edge-bottom').boundingBox())!;
+    const topEdge = await boxOf(block.locator('.scheduler-edge-top')),
+      bottomEdge = await boxOf(block.locator('.scheduler-edge-bottom'));
     expect(topEdge.height).toBe(2);
     expect(bottomEdge.height).toBe(2);
     expect(topEdge.y + topEdge.height).toBeLessThan(bottomEdge.y);
@@ -1946,7 +1961,7 @@ test('geometry keeps adjacent short blocks selectable and outside-hours actuals 
     const block = page.locator(`[data-session-id="${id}"]`);
     await block.scrollIntoViewIfNeeded();
     await expect(block).toBeInViewport();
-    expect((await block.boundingBox())!.height).toBe(60);
+    expect((await boxOf(block)).height).toBe(60);
   }
 });
 test('invalid dated column remains visible and warning opens its affected editable session', async ({
@@ -1971,7 +1986,7 @@ test('invalid dated column remains visible and warning opens its affected editab
       json: {
         ...state,
         settings: { ...state.settings, timeZone: 'UTC' },
-        days: state.days.map((day: Record<string, unknown>, i: number) =>
+        days: state.days.map((day, i) =>
           i === 6 ? { ...day, valid: false, reason: '02:30 does not exist because clocks change' } : day,
         ),
         sessions: [session],
@@ -2019,11 +2034,11 @@ test('fold actual shows elapsed minutes and both UTC offsets', async ({ page, re
   await page.getByRole('button', { name: 'Refresh schedule', exact: true }).first().click();
   const block = page.locator('[data-session-id="fold"]');
   await block.scrollIntoViewIfNeeded();
-  expect((await block.boundingBox())!.height).toBe(60);
+  expect((await boxOf(block)).height).toBe(60);
   await expect(block).toContainText('60 min · GMT-5–GMT-6');
   const second = page.locator('[data-session-id="fold-second"]');
-  const a = (await block.boundingBox())!,
-    b = (await second.boundingBox())!;
+  const a = await boxOf(block),
+    b = await boxOf(second);
   expect(a.x + a.width).toBeLessThanOrEqual(b.x);
   for (const item of [block, second]) {
     await item.locator('.scheduler-block-main').click();
@@ -2039,7 +2054,7 @@ test('quick add opens a fitting selected-day draft or a no-slot explanation', as
       json: {
         ...state,
         settings: { ...state.settings, timeZone: 'UTC' },
-        days: state.days.map((day: Record<string, unknown>, i: number) => ({
+        days: state.days.map(day => ({
           ...day,
           valid: true,
           start: `${day.date}T08:00:00Z`,
@@ -2068,37 +2083,40 @@ test('copy and paste preserves a subgoal and duration, rejects conflicts, and sa
   baseURL,
 }) => {
   const stepId = crypto.randomUUID();
-  const goal = await createGoal(request, baseURL!, {
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), {
     steps: [{ id: stepId, title: `Copy study ${stepId}`, done: false }],
   });
   const monday = await goToNextWeek(page);
-  const thursday = await page.locator('[data-scheduler-date]').nth(3).getAttribute('data-scheduler-date');
+  const thursday = defined(
+    await page.locator('[data-scheduler-date]').nth(3).getAttribute('data-scheduler-date'),
+    'the fourth scheduling date',
+  );
   const dialog = page.locator('.scheduler-editor-dialog');
   await page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`).click();
   await dialog.getByRole('combobox', { name: 'Subgoal', exact: true }).selectOption(stepId);
-  await dialog.getByLabel('Scheduling date').fill(monday!);
+  await dialog.getByLabel('Scheduling date').fill(monday);
   await dialog.getByLabel('Start time', { exact: true }).fill('09:00');
   await dialog.getByLabel('End time', { exact: true }).fill('10:15');
   await dialog.getByLabel('Repeat weekly from this date').check();
   await dialog.getByRole('button', { name: 'Save session' }).click();
   await expect(dialog).toBeHidden();
   const original = sessionFor(page, `Copy study ${stepId}`);
-  const originalId = await original.getAttribute('data-session-id');
+  const originalId = defined(await original.getAttribute('data-session-id'), 'the original session id');
   await original.hover();
   await original.getByRole('button', { name: `Copy Copy study ${stepId}`, exact: true }).click();
   await page.getByRole('button', { name: `Select ${thursday}`, exact: true }).click();
   await page.locator('.scheduler-paste button').click();
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel('Scheduling date')).toHaveValue(thursday!);
+  await expect(dialog.getByLabel('Scheduling date')).toHaveValue(thursday);
   await expect(dialog.getByRole('combobox', { name: 'Subgoal', exact: true })).toHaveValue(stepId);
   await expect(dialog.getByLabel('Repeat weekly from this date')).not.toBeChecked();
-  await dialog.getByLabel('Scheduling date').fill(monday!);
+  await dialog.getByLabel('Scheduling date').fill(monday);
   await dialog.getByLabel('Start time', { exact: true }).fill('09:00');
   await dialog.getByLabel('End time', { exact: true }).fill('10:15');
   await dialog.getByRole('button', { name: 'Save session' }).click();
   await expect(dialog.getByRole('alert')).toBeVisible();
   await expect(dialog).toBeVisible();
-  await dialog.getByLabel('Scheduling date').fill(thursday!);
+  await dialog.getByLabel('Scheduling date').fill(thursday);
   await dialog.getByRole('button', { name: 'Save session' }).click();
   await expect(dialog).toBeHidden();
   await page.reload();
@@ -2127,7 +2145,7 @@ test('a compact non-goal item can be copied and pasted on mobile', async ({ page
   const dialog = page.locator('.scheduler-editor-dialog');
   await page.getByRole('button', { name: 'Add non-goal entry', exact: true }).click();
   await dialog.getByLabel('Title', { exact: true }).fill(title);
-  await dialog.getByLabel('Scheduling date').fill(monday!);
+  await dialog.getByLabel('Scheduling date').fill(monday);
   await dialog.getByLabel('Start time', { exact: true }).fill('09:00');
   await dialog.getByLabel('End time', { exact: true }).fill('09:20');
   await dialog.getByRole('button', { name: 'Save session' }).click();
@@ -2136,7 +2154,10 @@ test('a compact non-goal item can be copied and pasted on mobile', async ({ page
     .locator('.scheduler-short-details')
     .getByRole('button', { name: `Copy ${title}`, exact: true })
     .click();
-  const thursday = await page.locator('[data-scheduler-date]').nth(3).getAttribute('data-scheduler-date');
+  const thursday = defined(
+    await page.locator('[data-scheduler-date]').nth(3).getAttribute('data-scheduler-date'),
+    'the fourth scheduling date',
+  );
   await page.getByRole('group', { name: 'Selected day' }).getByRole('button').nth(3).click();
   await expect(page.getByRole('group', { name: 'Selected day' }).getByRole('button').nth(3)).toHaveAttribute(
     'aria-pressed',
@@ -2144,7 +2165,7 @@ test('a compact non-goal item can be copied and pasted on mobile', async ({ page
   );
   await page.locator('.scheduler-paste button').click();
   await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue(title);
-  await expect(dialog.getByLabel('Scheduling date')).toHaveValue(thursday!);
+  await expect(dialog.getByLabel('Scheduling date')).toHaveValue(thursday);
   await expect(dialog.getByLabel('Start time', { exact: true })).toHaveValue('05:00');
   await expect(dialog.getByLabel('End time', { exact: true })).toHaveValue('05:20');
   await dialog.getByRole('button', { name: 'Save session' }).click();
@@ -2155,7 +2176,7 @@ test('a compact non-goal item can be copied and pasted on mobile', async ({ page
 });
 
 test('clicking outside the session editor closes it, clicking inside does not', async ({ page, request, baseURL }) => {
-  const goal = await createGoal(request, baseURL!);
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'));
   await goToNextWeek(page);
   const dialog = page.locator('.scheduler-editor-dialog');
 
@@ -2165,7 +2186,7 @@ test('clicking outside the session editor closes it, clicking inside does not', 
   await dialog.click({ position: { x: 4, y: 4 } });
   await expect(dialog).toBeVisible();
   // A selection dragged from the form out to the backdrop keeps the draft.
-  const box = (await dialog.boundingBox())!;
+  const box = await boxOf(dialog);
   await page.mouse.move(box.x + box.width / 2, box.y + 20);
   await page.mouse.down();
   await page.mouse.move(5, 5);
@@ -2185,7 +2206,7 @@ test("now line follows the schedule time zone, only in today's column and within
   await page.clock.pauseAt(new Date('2030-01-09T17:20:00Z'));
   await page.route('**/api/scheduler/week?*', async route => {
     const requested = new URL(route.request().url()).searchParams.get('week');
-    const state = await (await request.get(`/api/scheduler/week?week=${requested}`)).json();
+    const state = await readWeek(request, String(requested));
     await route.fulfill({ json: { ...state, settings: { ...state.settings, timeZone: 'UTC' } } });
   });
   await page.goto('/weekly-scheduler');
@@ -2193,8 +2214,11 @@ test("now line follows the schedule time zone, only in today's column and within
   await expect(page.locator('.weekly-scheduler')).toHaveAttribute('aria-busy', 'false');
   const axis = page.locator('.scheduler-axis span');
   await expect(axis.first()).toHaveText(/^\d+(:\d\d)? (AM|PM)$/);
-  const label = (await axis.first().textContent())!.match(/^(\d+)(?::(\d+))? (AM|PM)$/)!;
-  const axisStart = ((Number(label[1]) % 12) + (label[3] === 'PM' ? 12 : 0)) * 60 + Number(label[2] ?? 0);
+  const label = defined(
+    /^(\d+)(?::(\d+))? (AM|PM)$/.exec(defined(await axis.first().textContent(), 'the first axis label')),
+    'an axis time',
+  );
+  const axisStart = ((Number(label[1]) % 12) + (label[3] === 'PM' ? 12 : 0)) * 60 + Number(label.at(2) ?? 0);
   const now = page.locator('.scheduler-now');
   await expect(now).toHaveCount(1);
   await expect(now).toHaveText('now 5:20 PM');
@@ -2217,7 +2241,7 @@ test("now line follows the schedule time zone, only in today's column and within
 });
 
 test('goal hours table shows required, planned and the shortfall for a goal', async ({ page, request, baseURL }) => {
-  const goal = await createGoal(request, baseURL!, { dailyHours: 1 });
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'), { dailyHours: 1 });
   await goToNextWeek(page);
   const row = page.locator(`#scheduler-goal-${goal.id} tr`).first();
   await expect(row.locator('td')).toHaveText(['7.0', '0.0', '−7.0']);

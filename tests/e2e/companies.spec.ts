@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { z } from 'zod';
+import { defined } from './helpers.ts';
 
 // The Companies page (docs/redesign/pages/companies.md) against mocked companies, plus the
 // edit and detail flows against the real API.
@@ -41,7 +43,7 @@ async function mockCompanies(page: Page) {
   const deletes: unknown[] = [];
   const logos: string[] = [];
   await page.route('**/api/companies/logo?**', route => {
-    const domain = new URL(route.request().url()).searchParams.get('domain')!;
+    const domain = defined(new URL(route.request().url()).searchParams.get('domain'), 'the domain parameter');
     logos.push(domain);
     return domain === 'keep.example'
       ? route.fulfill({ status: 200, contentType: 'image/png', body: LOGO_PNG })
@@ -120,7 +122,7 @@ test('logos come from the company domain in ink, with a monogram when there is n
   await expect(keep).toHaveAttribute('data-logo-state', 'logo');
   const mark = await keep.locator('.ui-logo__mark').evaluate(el => ({
     color: getComputedStyle(el).backgroundColor,
-    mask: getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage,
+    mask: getComputedStyle(el).maskImage || getComputedStyle(el).getPropertyValue('-webkit-mask-image'),
   }));
   const ink = await page.evaluate(() => {
     const probe = document.createElement('span');
@@ -195,7 +197,7 @@ test('+ Add company opens a blank company in the editor', async ({ page }) => {
 });
 
 async function createCompany(page: Page, baseURL: string, name: string) {
-  const slug = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const slug = `e2e-${String(Date.now())}-${Math.random().toString(36).slice(2, 8)}`;
   // Unique titles keep retries and reruns against a reused workspace from colliding.
   const title = `${name} ${slug}`;
   const entry = { ...common, slug, title, body: '## Why\n\nE2E fixture.\n' };
@@ -204,11 +206,11 @@ async function createCompany(page: Page, baseURL: string, name: string) {
     data: { entry, revision: null },
   });
   expect(response.ok()).toBe(true);
-  return { slug, title, revision: (await response.json()).revision as string };
+  return { slug, title, revision: z.object({ revision: z.string() }).parse(await response.json()).revision };
 }
 
 test('the edit link opens that company in the editor', async ({ page, baseURL }) => {
-  const { slug, title, revision } = await createCompany(page, baseURL!, 'Editable Co');
+  const { slug, title, revision } = await createCompany(page, defined(baseURL, 'baseURL'), 'Editable Co');
   try {
     await page.goto('/companies');
     await page.getByRole('link', { name: `Edit ${title}` }).click();
@@ -216,12 +218,15 @@ test('the edit link opens that company in the editor', async ({ page, baseURL })
     await expect(page).toHaveURL(`/manage/companies?id=${slug}`);
     await expect(page.getByRole('heading', { name: title })).toBeVisible();
   } finally {
-    await page.request.delete('/api/entries/company', { headers: { Origin: baseURL! }, data: { id: slug, revision } });
+    await page.request.delete('/api/entries/company', {
+      headers: { Origin: defined(baseURL, 'baseURL') },
+      data: { id: slug, revision },
+    });
   }
 });
 
 test('deleting from the company detail page returns to the companies list', async ({ page, baseURL }) => {
-  const { slug, title } = await createCompany(page, baseURL!, 'Detail Co');
+  const { slug, title } = await createCompany(page, defined(baseURL, 'baseURL'), 'Detail Co');
   await page.goto(`/companies/${slug}`);
 
   page.once('dialog', dialog => dialog.accept());

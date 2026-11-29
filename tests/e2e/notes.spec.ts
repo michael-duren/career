@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { z } from 'zod';
+import { defined } from './helpers.ts';
 
 // The Notes page (docs/redesign/pages/notes.md) against mocked notes, plus a real note page.
 const note = (id: string, title: string, topic: string, updatedAt: string, extra: Record<string, unknown> = {}) => ({
@@ -34,13 +36,15 @@ const raftDetail = {
   ],
 };
 
+const noteSave = z.looseObject({ entry: z.record(z.string(), z.unknown()), revision: z.string().nullable() });
+
 /** Serves the mocked list and details; returns the POST bodies the page sends. */
 async function mockNotes(page: Page) {
-  const saves: { entry: Record<string, unknown>; revision: string | null }[] = [];
+  const saves: z.infer<typeof noteSave>[] = [];
   await page.route('**/api/entries/note**', async route => {
     const request = route.request();
     if (request.method() === 'POST') {
-      const body = request.postDataJSON();
+      const body = noteSave.parse(request.postDataJSON());
       saves.push(body);
       return route.fulfill({
         status: 200,
@@ -148,8 +152,14 @@ test('a card opens the note in place; the reader keeps the editor and todos', as
   await main.getByRole('checkbox', { name: 'Mark Log replication done' }).click();
   await expect(main.getByRole('status').filter({ hasText: 'Saved.' })).toHaveCount(1);
   expect(saves).toHaveLength(1);
-  expect(saves[0].revision).toBe('r1');
-  expect((saves[0].entry.todos as { done: boolean }[]).map(todo => todo.done)).toEqual([true, true, true]);
+  const save = defined(saves[0]);
+  expect(save.revision).toBe('r1');
+  expect(
+    z
+      .array(z.object({ done: z.boolean() }))
+      .parse(save.entry.todos)
+      .map(todo => todo.done),
+  ).toEqual([true, true, true]);
 
   // Edit and save the summary.
   await main.getByRole('button', { name: 'Edit' }).click();
@@ -210,7 +220,7 @@ test('+ New note starts in the chosen topic and saves a new note', async ({ page
     revision: null,
     entry: { title: 'Index types', topic: 'Databases', body: 'B-tree, hash, GIN.', tags: [] },
   });
-  expect(saves[0].entry.id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(defined(saves[0]).entry.id).toMatch(/^[0-9a-f-]{36}$/);
 });
 
 test.describe('phone', () => {
@@ -246,16 +256,16 @@ test.describe('phone', () => {
 
 test('a note page opens the reader and Back shows that note’s topic', async ({ page, baseURL }) => {
   // Unique per run so retries against a reused workspace don't collide.
-  const id = `e2e/notes-page-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const id = `e2e/notes-page-${String(Date.now())}-${Math.random().toString(36).slice(2, 8)}`;
   const created = await page.request.post('/api/entries/note', {
-    headers: { Origin: baseURL! },
+    headers: { Origin: defined(baseURL, 'baseURL') },
     data: {
       revision: null,
       entry: { id, title: 'Playwright note page', topic: 'E2E Topic', description: '', tags: [], body: 'Read me.' },
     },
   });
   expect(created.status()).toBe(200);
-  const { revision } = await created.json();
+  const { revision } = z.object({ revision: z.string() }).parse(await created.json());
   try {
     await page.goto(`/notes/${id}`);
     const main = page.locator('main');
@@ -267,7 +277,10 @@ test('a note page opens the reader and Back shows that note’s topic', async ({
     await expect(topics.getByRole('button', { name: /^E2E Topic/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(cardTitles(page)).toHaveText(['Playwright note page']);
   } finally {
-    await page.request.delete('/api/entries/note', { headers: { Origin: baseURL! }, data: { id, revision } });
+    await page.request.delete('/api/entries/note', {
+      headers: { Origin: defined(baseURL, 'baseURL') },
+      data: { id, revision },
+    });
   }
 });
 

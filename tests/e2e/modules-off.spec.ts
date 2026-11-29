@@ -1,5 +1,7 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
+import { z } from 'zod';
 import { MODULES, isEnabled, type ModuleId } from '../../src/lib/modules.ts';
+import { defined } from './helpers.ts';
 
 // A turned-off module is gone, not just hidden: every page route it owns (legacy redirects
 // included) and its API answer 404, and so do the modules that depend on it. Each probe is
@@ -19,10 +21,10 @@ const API_PROBES: Record<ModuleId, string[]> = {
   agents: ['/api/agent-context'],
 };
 
-type Settings = { modules: Record<string, boolean> };
+const settingsSchema = z.object({ modules: z.record(z.string(), z.boolean()) });
 
 const probes = (id: ModuleId) => {
-  const def = MODULES.find(m => m.id === id)!;
+  const def = defined(MODULES.find(m => m.id === id));
   return [...def.routes, ...def.kinds.map(kind => `/api/entries/${kind}`), ...API_PROBES[id]];
 };
 
@@ -35,18 +37,18 @@ async function patchModules(request: APIRequestContext, baseURL: string, modules
   expect(response.status(), await response.text()).toBe(200);
 }
 
-let original: Settings;
+let original: z.infer<typeof settingsSchema>;
 test.beforeAll(async ({ request }) => {
-  original = await (await request.get('/api/settings')).json();
+  original = settingsSchema.parse(await (await request.get('/api/settings')).json());
 });
 test.afterEach(async ({ request, baseURL }) => {
-  await patchModules(request, baseURL!, original.modules);
+  await patchModules(request, defined(baseURL, 'baseURL'), original.modules);
 });
 
 for (const module of MODULES) {
   test(`${module.label} off: its routes and dependents 404`, async ({ request, baseURL }) => {
     const allOn = Object.fromEntries(MODULES.map(m => [m.id, true]));
-    await patchModules(request, baseURL!, allOn);
+    await patchModules(request, defined(baseURL, 'baseURL'), allOn);
     const off = { ...allOn, [module.id]: false };
     // The module plus everything that needs it (Timeline off takes Schedule and Agents with it).
     const gone = MODULES.filter(m => !isEnabled({ modules: off }, m.id)).map(m => m.id);
@@ -55,11 +57,12 @@ for (const module of MODULES) {
 
     for (const path of paths) expect(await status(request, path), `${path} with every module on`).not.toBe(404);
 
-    await patchModules(request, baseURL!, off);
+    await patchModules(request, defined(baseURL, 'baseURL'), off);
     for (const path of paths) expect(await status(request, path), `${path} with ${module.id} off`).toBe(404);
     // The other modules keep working.
     for (const other of MODULES.filter(m => !gone.includes(m.id))) {
-      expect(await status(request, other.routes[0]), `${other.routes[0]} with ${module.id} off`).not.toBe(404);
+      const route = defined(other.routes[0], `a route for ${other.id}`);
+      expect(await status(request, route), `${route} with ${module.id} off`).not.toBe(404);
     }
   });
 }

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { boxOf, defined } from './helpers.ts';
 
 // The Audio thoughts page (docs/redesign/pages/audio-thoughts.md) against mocked thoughts.
 // Times are UTC; the browser runs in America/Chicago (playwright.config.ts), six hours behind in November.
@@ -25,9 +26,9 @@ const thoughts = [
   thought('t-pending', '2026-11-26T09:12:00Z', ''),
   ...Array.from({ length: 8 }, (_, i) =>
     thought(
-      `t-old-${i}`,
+      `t-old-${String(i)}`,
       `2026-11-${String(20 - i).padStart(2, '0')}T15:00:00Z`,
-      `Older idea number ${i + 1} about the portfolio project.`,
+      `Older idea number ${String(i + 1)} about the portfolio project.`,
     ),
   ),
   thought('t-last-year', '2025-12-30T23:30:00Z', 'An idea from last year.'),
@@ -56,7 +57,7 @@ async function mockThoughts(page: Page) {
     });
   });
   await page.route('**/api/running/*/status', async route => {
-    const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/')[3]);
+    const id = decodeURIComponent(defined(new URL(route.request().url()).pathname.split('/')[3], 'a clip id'));
     statusRequests.push(id);
     if (id === 't-graphs')
       return route.fulfill({
@@ -226,11 +227,11 @@ test('phone: smaller target, queue line, search under the recorder, stacked rows
   await expect(main.getByText(/^12 recordings/)).toBeVisible();
   await expect(main.getByText('0 waiting to upload · works offline')).toBeVisible();
   await expect(main.getByText('Transcriber', { exact: true })).toBeHidden();
-  const target = await main.getByRole('button', { name: 'Record', exact: true }).boundingBox();
-  expect(Math.round(target!.width)).toBe(88);
+  const target = await boxOf(main.getByRole('button', { name: 'Record', exact: true }));
+  expect(Math.round(target.width)).toBe(88);
   const search = main.getByRole('searchbox', { name: 'Search transcripts' }).filter({ visible: true });
   await expect(search).toHaveCount(1);
-  expect((await search.boundingBox())!.y).toBeGreaterThan(target!.y);
+  expect((await boxOf(search)).y).toBeGreaterThan(target.y);
   await expect(rows(page).first()).toContainText('NOV 26· 10:24 AM');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
@@ -288,8 +289,9 @@ test('play: takes play in order, pressing again stops, one row at a time, no-aud
     page.evaluate(() => (window as unknown as { played: string[] }).played.map(src => new URL(src).pathname));
   const endCurrent = () =>
     page.evaluate(() => {
-      const media = (window as unknown as { media: HTMLMediaElement[] }).media;
-      media[media.length - 1].dispatchEvent(new Event('ended'));
+      const current = (window as unknown as { media: HTMLMediaElement[] }).media.at(-1);
+      if (!current) throw new Error('No media element has played.');
+      current.dispatchEvent(new Event('ended'));
     });
   const clip = (note: string, id: string) => `/api/running/clips/${note}/${id}/audio`;
 

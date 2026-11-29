@@ -11,7 +11,7 @@ const common = {
   body: '',
 };
 const chapters = (done: number, total: number) =>
-  `## Chapters\n${Array.from({ length: total }, (_, i) => `- [${i < done ? 'x' : ' '}] Chapter ${i + 1}`).join('\n')}\n`;
+  `## Chapters\n${Array.from({ length: total }, (_, i) => `- [${i < done ? 'x' : ' '}] Chapter ${String(i + 1)}`).join('\n')}\n`;
 const items = [
   {
     ...common,
@@ -92,8 +92,8 @@ async function mockBooks(page: Page, entries: unknown[] = items) {
 test('papers remain visible after the first page of bookshelf items', async ({ page }) => {
   const books = Array.from({ length: 100 }, (_, index) => ({
     ...common,
-    slug: `book-${index}`,
-    title: `Book ${index}`,
+    slug: `book-${String(index)}`,
+    title: `Book ${String(index)}`,
     type: 'book',
   }));
   const paper = {

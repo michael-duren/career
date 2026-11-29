@@ -1,7 +1,14 @@
 import { test, expect, type Page } from '@playwright/test';
+import { z } from 'zod';
+import { boxOf, defined } from './helpers.ts';
 
 // The timeline page draws goals from GET /api/goals. Goals are mocked relative to today so the
 // late/active split is deterministic; saving goals is covered by the Go goal tests.
+
+const goalSave = z.looseObject({
+  goal: z.looseObject({ startDate: z.string(), endDate: z.string() }),
+  revision: z.string().nullable(),
+});
 
 const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 const goal = (
@@ -37,12 +44,12 @@ const goals = [
 ];
 
 async function mockGoals(page: Page, list = goals) {
-  const saved: Record<string, unknown>[] = [];
+  const saved: z.infer<typeof goalSave>[] = [];
   await page.route('**/api/scheduler/goal-hours', route => route.fulfill({ json: { goals: {} } }));
   await page.route('**/api/goals', async route => {
     if (route.request().method() === 'GET')
       return route.fulfill({ json: { goals: list, revisions: Object.fromEntries(list.map(g => [g.id, 'r1'])) } });
-    const body = route.request().postDataJSON();
+    const body = goalSave.parse(route.request().postDataJSON());
     saved.push(body);
     await route.fulfill({ json: { goal: body.goal, revision: 'r2' } });
   });
@@ -92,24 +99,25 @@ test.describe('desktop', () => {
     await expect(main.getByRole('tab', { name: '2Y' })).toHaveAttribute('aria-selected', 'true');
     await main.getByRole('tab', { name: 'Fit' }).click();
     const label = main.locator('.tl-header .ui-label').first();
-    const fit = await label.textContent();
+    const fit = defined(await label.textContent(), 'the Fit label');
     await main.getByRole('tab', { name: '2Y' }).click();
-    await expect(label).not.toHaveText(fit!);
+    await expect(label).not.toHaveText(fit);
     await main.getByRole('tab', { name: 'Fit' }).click();
-    await expect(label).toHaveText(fit!);
+    await expect(label).toHaveText(fit);
 
     const span = main.getByRole('button', { name: /^Apply to companies: / });
-    const box = (await span.boundingBox())!;
+    const box = await boxOf(span);
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2, { steps: 5 });
     await page.mouse.up();
     await expect.poll(() => saved.length).toBe(1);
-    const moved = (saved[0] as { goal: { startDate: string; endDate: string } }).goal;
+    const save = defined(saved[0]);
+    const moved = save.goal;
     const length = (g: { startDate: string; endDate: string }) => Date.parse(g.endDate) - Date.parse(g.startDate);
     expect(moved.startDate > day(20)).toBe(true);
     expect(length(moved)).toBe(length({ startDate: day(20), endDate: day(120) }));
-    expect((saved[0] as { revision: string }).revision).toBe('r1');
+    expect(save.revision).toBe('r1');
     await page.waitForTimeout(300);
     expect(saved.length).toBe(1);
   });
@@ -119,8 +127,8 @@ test.describe('desktop', () => {
       goal('all', 'Whole year', 'active', day(-150), day(150), [{ id: 'x', title: 'X', done: false }]),
     ]);
     await page.goto('/timeline');
-    const track = (await page.locator('main .tl-desktop .tl-track').first().boundingBox())!;
-    const tag = (await page.locator('main .tl-desktop .tl-tag').boundingBox())!;
+    const track = await boxOf(page.locator('main .tl-desktop .tl-track').first());
+    const tag = await boxOf(page.locator('main .tl-desktop .tl-tag'));
     expect(tag.x).toBeGreaterThanOrEqual(track.x);
     expect(tag.x + tag.width).toBeLessThanOrEqual(track.x + track.width);
   });
@@ -158,7 +166,7 @@ test.describe('phone', () => {
     await page.goto('/timeline');
     const empty = page.locator('main .tl-empty:visible');
     await expect(empty).toHaveText(/Space for your next goal/);
-    const box = (await empty.boundingBox())!;
+    const box = await boxOf(empty);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(360);
     expect(await overflow(page, 360)).toBeLessThanOrEqual(0);

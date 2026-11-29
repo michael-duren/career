@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { THEMES } from '../../src/lib/theme.ts';
+import { defined } from '../e2e/helpers.ts';
 
 // Every page at desktop and phone size in every theme, against tests/visual/workspace.json.
 // Run with scripts/visual-tests.sh (see playwright.visual.config.ts and docs/developer.md).
@@ -72,13 +73,14 @@ async function settle(page: Page) {
     // Lazy images below the first screen would never start loading.
     for (const img of document.images) img.loading = 'eager';
     await Promise.all(
-      [...document.images].map(img =>
-        img.complete
-          ? null
-          : new Promise(done => {
+      [...document.images]
+        .filter(img => !img.complete)
+        .map(
+          img =>
+            new Promise(done => {
               img.onload = img.onerror = done;
             }),
-      ),
+        ),
     );
   });
 }
@@ -92,13 +94,15 @@ for (const theme of THEMES) {
         test(shot.name, async ({ page, baseURL, context }) => {
           if (shot.signedOut) await context.clearCookies();
           await context.route(
-            url => url.origin !== new URL(baseURL!).origin,
+            url => url.origin !== new URL(defined(baseURL, 'baseURL')).origin,
             route => route.abort(),
           );
           // No logos: they come from an outside favicon service; every company shows its initials.
           await context.route('**/api/companies/logo?**', route => route.fulfill({ status: 404, body: '' }));
           await page.clock.setFixedTime(NOW);
-          await page.addInitScript(name => localStorage.setItem('career-theme', name), theme);
+          await page.addInitScript(name => {
+            localStorage.setItem('career-theme', name);
+          }, theme);
 
           await page.goto(shot.path);
           await settle(page);

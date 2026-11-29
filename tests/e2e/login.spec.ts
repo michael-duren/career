@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { envOr } from './helpers.ts';
 
 // Login page, logged out. The failed attempt is followed by a good one, which resets the
 // server's per-IP attempt counter (10 per 15 minutes).
@@ -6,8 +7,8 @@ import { test, expect, type Page } from '@playwright/test';
 // Service workers are blocked so page.route sees the settings check.
 test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' });
 
-const username = process.env.AUTH_USERNAME || 'pwa-test';
-const password = process.env.TEST_AUTH_PASSWORD || 'local-dev-password';
+const username = envOr('AUTH_USERNAME', 'pwa-test');
+const password = envOr('TEST_AUTH_PASSWORD', 'local-dev-password');
 
 const tokenColor = (page: Page, token: string) =>
   page.evaluate(name => {

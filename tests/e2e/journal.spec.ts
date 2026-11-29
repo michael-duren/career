@@ -1,17 +1,32 @@
 import { expect, test, type Page } from '@playwright/test';
+import { z } from 'zod';
 
 // The Journal page (docs/redesign/pages/journal.md): Work weeks, the private Personal journal and
 // the Logs explorer, against mocked entries, goals and goal hours.
-type Week = {
-  slug: string;
-  week: number;
-  year: number;
-  dates: string;
-  hours: Record<string, number>;
-  tags: string[];
-  targets: Record<string, number>;
-  body: string;
-};
+// Loose objects keep any other field the page saves, as the API would.
+const weekSchema = z.looseObject({
+  slug: z.string(),
+  week: z.number(),
+  year: z.number(),
+  dates: z.string(),
+  hours: z.record(z.string(), z.number()),
+  tags: z.array(z.string()),
+  targets: z.record(z.string(), z.number()).optional(),
+  body: z.string(),
+});
+type Week = z.infer<typeof weekSchema>;
+const personalSchema = z.looseObject({
+  id: z.string(),
+  title: z.string(),
+  date: z.string(),
+  description: z.string(),
+  tags: z.array(z.string()),
+  body: z.string(),
+});
+const settingsBody = z.looseObject({
+  modules: z.record(z.string(), z.unknown()).optional(),
+  effective: z.record(z.string(), z.unknown()).nullish(),
+});
 const recent: Week = {
   slug: '2026/week-48',
   week: 48,
@@ -71,7 +86,7 @@ async function mockJournal(
   await page.route('**/api/settings', async route => {
     if (route.request().method() !== 'GET' || scheduleOn) return route.fallback();
     const response = await route.fetch();
-    const body = await response.json();
+    const body = settingsBody.parse(await response.json());
     body.modules = { ...body.modules, schedule: false };
     if (body.effective) body.effective = { ...body.effective, schedule: false };
     return route.fulfill({ response, json: body });
@@ -89,7 +104,7 @@ async function mockJournal(
   await page.route('**/api/entries/week**', route => {
     const request = route.request();
     if (request.method() === 'POST') {
-      const input = request.postDataJSON();
+      const input = z.object({ entry: weekSchema }).parse(request.postDataJSON());
       saves.push(input);
       if (conflictsLeft-- > 0)
         return route.fulfill({
@@ -100,7 +115,7 @@ async function mockJournal(
       return route.fulfill({ json: { entry: input.entry, revision: 'rev-saved' } });
     }
     const revision = (entry: { week: number }) =>
-      entry === recent || entry === older ? `rev-${entry.week}` : 'rev-saved';
+      entry === recent || entry === older ? `rev-${String(entry.week)}` : 'rev-saved';
     const id = new URL(request.url()).searchParams.get('id');
     if (id) {
       calls.push(`week:${id}`);
@@ -119,13 +134,13 @@ async function mockJournal(
   await page.route('**/api/entries/personal**', route => {
     const request = route.request();
     if (request.method() === 'POST') {
-      const input = request.postDataJSON();
+      const input = z.object({ entry: personalSchema }).parse(request.postDataJSON());
       personalSaves.push(input);
       list.push(input.entry);
       return route.fulfill({ json: { entry: input.entry, revision: 'rev-new' } });
     }
     if (request.method() === 'DELETE') {
-      const input = request.postDataJSON();
+      const input = z.looseObject({ id: z.string() }).parse(request.postDataJSON());
       deletes.push(input);
       list.splice(
         list.findIndex(item => item.id === input.id),
@@ -144,7 +159,10 @@ async function mockJournal(
     // Lists carry no body.
     return route.fulfill({
       json: {
-        entries: list.map(({ body: _body, ...entry }) => ({ entry, revision: `rev-${entry.id}` })),
+        entries: list.map(item => ({
+          entry: Object.fromEntries(Object.entries(item).filter(([key]) => key !== 'body')),
+          revision: `rev-${item.id}`,
+        })),
         nextOffset: null,
       },
     });
@@ -363,7 +381,8 @@ test('an unsaved draft from an earlier visit reopens in the editor', async ({ pa
   await mockJournal(page);
   await page.addInitScript(
     entry => {
-      const user = localStorage.getItem('auth_username') || 'user';
+      const stored = localStorage.getItem('auth_username');
+      const user = stored !== null && stored !== '' ? stored : 'user';
       localStorage.setItem(`career-workspace:v1:${user}:week`, JSON.stringify({ entry, revision: 'rev-48' }));
     },
     { ...recent, body: 'Draft I never saved' },
