@@ -49,8 +49,13 @@ export default tseslint.config(
     rules: { 'jsx-a11y/media-has-caption': 'off' },
   },
   {
-    // The backdrop click on the session <dialog> is a pointer shortcut; keyboard users close it with Escape via onCancel.
-    files: ['src/components/WeeklyScheduler.tsx'],
+    // The hidden-textarea copy is the fallback when the Clipboard API refuses (plain-HTTP LAN origin, denied permission, older iOS); it has no non-deprecated replacement.
+    files: ['src/components/AgentContextView.tsx'],
+    rules: { '@typescript-eslint/no-deprecated': ['error', { allow: [{ from: 'lib', name: 'execCommand' }] }] },
+  },
+  {
+    // The backdrop click on the session and book <dialog>s is a pointer shortcut; keyboard users close them with Escape via onCancel.
+    files: ['src/components/WeeklyScheduler.tsx', 'src/components/BookShelf.tsx'],
     rules: {
       'jsx-a11y/click-events-have-key-events': 'off',
       'jsx-a11y/no-noninteractive-element-interactions': 'off',
