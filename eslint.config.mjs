@@ -44,7 +44,7 @@ export default tseslint.config(
     rules: { ...reactHooks.configs.recommended.rules, ...jsxA11y.flatConfigs.strict.rules },
   },
   {
-    // Audio-only takes show their transcript as adjacent text, the WCAG alternative for audio; browsers do not render caption tracks on <audio>.
+    // Audio-only takes have their transcript in the adjacent disclosure once transcribed, the WCAG alternative for audio; browsers do not render caption tracks on <audio>.
     files: ['src/components/RunningRecorder.tsx'],
     rules: { 'jsx-a11y/media-has-caption': 'off' },
   },

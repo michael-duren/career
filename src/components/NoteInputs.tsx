@@ -58,6 +58,7 @@ function useSuggestions(matches: string[], onPick: (option: string) => void, clo
             pick(option);
             setActive(-1);
           }}
+          // Focus stays in the input (arrow keys and Enter are handled there); this only gives the option pointer-free activation, not keyboard selection.
           onKeyDown={event => {
             if (event.key !== 'Enter') return;
             event.preventDefault();
