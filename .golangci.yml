@@ -128,6 +128,31 @@ linters:
       - path: ^cmd/api/main\.go$
         linters: [gosec]
         text: G703
+      # G120: ParseMultipartForm runs behind http.MaxBytesReader; the analyzer has no sanitizer for it.
+      - path: ^internal/server/(connections|running)\.go$
+        linters: [gosec]
+        text: G120
+      # G124: the session cookie's Secure follows PUBLIC_ORIGIN, so sign-in works over local http.
+      - path: ^internal/server/auth\.go$
+        linters: [gosec]
+        text: G124
+      # G704: the logo upstream comes from config; only the normalized, query-escaped host varies.
+      - path: ^internal/server/company_logos\.go$
+        linters: [gosec]
+        text: G704
+      # G705: the response is our own re-encoded PNG mask, sent with nosniff and CSP default-src 'none'.
+      - path: ^internal/server/company_logos\.go$
+        linters: [gosec]
+        text: G705
+      # G117: the Google token is marshaled only to be sealed with SealGoogleSecret.
+      - path: ^internal/server/scheduler_google\.go$
+        linters: [gosec]
+        text: G117
+      # G710: redirects to fixed local paths (legacy routes, the todos pages); the taint analysis
+      # ignores the fixed prefix and sanitizers inside helpers such as todoListURL.
+      - path: ^internal/server/(leetgrinder|leetgrinder_todos|static)\.go$
+        linters: [gosec]
+        text: G710
       # Tests repeat literals and build fixtures inline on purpose.
       - path: _test\.go
         linters:
