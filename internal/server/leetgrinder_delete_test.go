@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
 func TestLeetgrinderDeleteAttempt(t *testing.T) {
 	_, db, request := leetgrinderTestServer(t)
 	ctx := context.Background()
-	var ids []string
+	ids := make([]string, 0, 2)
 	for _, notes := range []string{"Keep this attempt", "Accidental attempt"} {
 		a, err := db.SaveLeetgrinderAttempt(ctx, leetgrinder.Attempt{ID: uuid.NewString(), ProblemSlug: "two-sum", Outcome: "unfinished", Minutes: 5, Notes: notes}, "")
 		if err != nil {

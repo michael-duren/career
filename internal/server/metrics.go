@@ -41,7 +41,7 @@ func httpAttributes(r *http.Request) []attribute.KeyValue {
 	if !ok {
 		method = semconv.HTTPRequestMethodOther
 	}
-	scheme := "http"
+	scheme := schemeHTTP
 	if r.TLS != nil {
 		scheme = "https"
 	}

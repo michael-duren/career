@@ -1,19 +1,24 @@
+// Package server serves the career app: the JSON API, the MCP endpoint, the
+// server-rendered Leetgrinder pages and the static frontend.
 package server
 
 import (
 	"context"
-	"github.com/michael-duren/career-strategy/internal/config"
-	"github.com/michael-duren/career-strategy/internal/database"
-	"github.com/michael-duren/career-strategy/internal/scheduler"
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/michael-duren/career-strategy/internal/config"
+	"github.com/michael-duren/career-strategy/internal/database"
+	"github.com/michael-duren/career-strategy/internal/scheduler"
 )
 
 type attempt struct {
 	count int
 	until time.Time
 }
+
+// Server holds the dependencies shared by every HTTP handler.
 type Server struct {
 	db       *database.Store
 	config   config.Config
@@ -35,6 +40,7 @@ type Server struct {
 	logoClient   *http.Client
 }
 
+// NewServer returns an http.Server that serves the app with configuration c and store db.
 func NewServer(c config.Config, db *database.Store) *http.Server {
 	s := &Server{db: db, config: c, attempts: map[string]attempt{}}
 	return &http.Server{Addr: c.ListenAddr, Handler: s.RegisterRoutes(), IdleTimeout: time.Minute, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 3 * time.Minute, MaxHeaderBytes: 32 << 10}

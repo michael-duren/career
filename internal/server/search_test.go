@@ -82,7 +82,7 @@ func TestGlobalSearch(t *testing.T) {
 	handler := s.RegisterRoutes()
 	search := func(query string) (int, searchView) {
 		t.Helper()
-		r := httptest.NewRequest("GET", "/api/search?"+query, nil)
+		r := httptest.NewRequest(http.MethodGet, "/api/search?"+query, nil)
 		r.AddCookie(&http.Cookie{Name: "session", Value: s.token()})
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -112,7 +112,7 @@ func TestGlobalSearch(t *testing.T) {
 	}
 	// The next planned, not canceled, not yet ended session of each title, soonest first, in the
 	// scheduler's zone.
-	contexts := []string{}
+	contexts := make([]string, 0, len(byKind["session"]))
 	for _, i := range byKind["session"] {
 		r := got.Results[i]
 		if r.Module != "schedule" {
@@ -197,7 +197,7 @@ func TestSearchExcerpt(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 	// Whole words only at the start: every word is from the body's vocabulary.
-	for _, word := range strings.Fields(strings.Trim(got, "…")) {
+	for word := range strings.FieldsSeq(strings.Trim(got, "…")) {
 		if !slices.Contains([]string{"alpha", "beta", "the", "zephyr", "match", "gamma", "delta"}, word) {
 			t.Errorf("partial word %q in %q", word, got)
 		}

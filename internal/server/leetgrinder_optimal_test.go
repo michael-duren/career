@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
@@ -167,7 +168,7 @@ func TestLeetgrinderEditOptimal(t *testing.T) {
 	// Same-origin, form-encoded, signed-in requests only.
 	for _, target := range []string{edit, re} {
 		raw := func(origin, contentType string, session bool) (int, string) {
-			r := httptest.NewRequest("POST", target, strings.NewReader("timeComplexity=O(1)&spaceComplexity=O(1)&revision="+revision()))
+			r := httptest.NewRequest(http.MethodPost, target, strings.NewReader("timeComplexity=O(1)&spaceComplexity=O(1)&revision="+revision()))
 			r.Header.Set("Content-Type", contentType)
 			if origin != "" {
 				r.Header.Set("Origin", origin)
@@ -175,9 +176,9 @@ func TestLeetgrinderEditOptimal(t *testing.T) {
 			if session {
 				r.AddCookie(&http.Cookie{Name: "session", Value: s.token()})
 			}
-			w := httptest.NewRecorder()
-			s.RegisterRoutes().ServeHTTP(w, r)
-			return w.Code, w.Header().Get("Location")
+			rec := httptest.NewRecorder()
+			s.RegisterRoutes().ServeHTTP(rec, r)
+			return rec.Code, rec.Header().Get("Location")
 		}
 		form := "application/x-www-form-urlencoded"
 		if code, _ := raw("https://evil.example", form, true); code != 403 {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"log"
 	"mime/multipart"
 	"net/http"
 	"time"
@@ -14,26 +15,29 @@ import (
 
 const maxPhotoBytes = 2 << 20
 
+var errPhotoSize = errors.New("photo size")
+
 // readConnections returns every matching connection in one response; the
 // connections page filters and queues client-side.
 func (s *Server) readConnections(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	company := q.Get("company")
-	if company != "" && !database.ValidID("company", company) {
+	company := q.Get(kindCompany)
+	if company != "" && !database.ValidID(kindCompany, company) {
 		failure(w, database.ErrInvalid)
 		return
 	}
 	connections := []database.Entity{}
 	revisions := map[string]string{}
 	for offset := 0; ; {
-		page, err := s.db.List(r.Context(), "connection", database.Filter{Limit: 100, Offset: offset, Company: company, Linked: q.Get("linked") == "1"})
+		page, err := s.db.List(r.Context(), kindConnection, database.Filter{Limit: 100, Offset: offset, Company: company, Linked: q.Get("linked") == "1"})
 		if err != nil {
 			failure(w, err)
 			return
 		}
 		for _, item := range page.Entries {
 			connections = append(connections, item.Entry)
-			revisions[item.Entry["id"].(string)] = item.Revision
+			id, _ := item.Entry["id"].(string) // stored entries always have a string id
+			revisions[id] = item.Revision
 		}
 		if page.NextOffset == nil {
 			break
@@ -46,9 +50,8 @@ func (s *Server) readConnections(w http.ResponseWriter, r *http.Request) {
 func multipartForm(w http.ResponseWriter, r *http.Request, limit int64) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
-		var large *http.MaxBytesError
-		if errors.As(err, &large) {
-			respond(w, 413, map[string]string{"error": "Upload too large"})
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			respondError(w, 413, "Upload too large")
 		} else {
 			failure(w, database.ErrInvalid)
 		}
@@ -57,30 +60,37 @@ func multipartForm(w http.ResponseWriter, r *http.Request, limit int64) bool {
 	return true
 }
 
+// removeMultipart deletes the temporary files of a parsed multipart form.
+func removeMultipart(r *http.Request) {
+	if err := r.MultipartForm.RemoveAll(); err != nil {
+		log.Printf("multipart cleanup: %v", err)
+	}
+}
+
 func (s *Server) importConnections(w http.ResponseWriter, r *http.Request) {
 	if !s.mutation(w, r, "multipart/form-data") || !multipartForm(w, r, 64<<20) {
 		return
 	}
-	defer r.MultipartForm.RemoveAll()
+	defer removeMultipart(r)
 	f, _, err := r.FormFile("connections")
 	if err != nil {
-		respond(w, 400, map[string]string{"error": "Choose the Connections.csv file from your LinkedIn export."})
+		respondError(w, 400, "Choose the Connections.csv file from your LinkedIn export.")
 		return
 	}
 	defer f.Close()
 	rows, err := linkedin.ParseConnections(f)
 	if err != nil {
-		respond(w, 400, map[string]string{"error": "Connections.csv could not be read: " + err.Error()})
+		respondError(w, 400, "Connections.csv could not be read: "+err.Error())
 		return
 	}
 	messages := map[string]string{}
-	if m, _, err := r.FormFile("messages"); err == nil {
+	if m, _, fileErr := r.FormFile("messages"); fileErr == nil {
 		defer m.Close()
 		if messages, err = linkedin.ParseLastMessages(m); err != nil {
-			respond(w, 400, map[string]string{"error": "messages.csv could not be read: " + err.Error()})
+			respondError(w, 400, "messages.csv could not be read: "+err.Error())
 			return
 		}
-	} else if !errors.Is(err, http.ErrMissingFile) {
+	} else if !errors.Is(fileErr, http.ErrMissingFile) {
 		failure(w, database.ErrInvalid)
 		return
 	}
@@ -98,7 +108,7 @@ func (s *Server) uploadConnectionPhoto(w http.ResponseWriter, r *http.Request) {
 	if !s.mutation(w, r, "multipart/form-data") || !multipartForm(w, r, maxPhotoBytes+(64<<10)) {
 		return
 	}
-	defer r.MultipartForm.RemoveAll()
+	defer removeMultipart(r)
 	f, _, err := r.FormFile("photo")
 	if err != nil {
 		failure(w, database.ErrInvalid)
@@ -107,13 +117,13 @@ func (s *Server) uploadConnectionPhoto(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	data, err := readPhoto(f)
 	if err != nil {
-		respond(w, 413, map[string]string{"error": "Photo exceeds 2 MiB"})
+		respondError(w, 413, "Photo exceeds 2 MiB")
 		return
 	}
 	// Trust the bytes, not the client's declared type.
 	kind := http.DetectContentType(data)
 	if !photoTypes[kind] {
-		respond(w, 400, map[string]string{"error": "Use a JPEG, PNG, WebP or GIF image"})
+		respondError(w, 400, "Use a JPEG, PNG, WebP or GIF image")
 		return
 	}
 	rev, err := s.db.SetConnectionPhoto(r.Context(), r.FormValue("id"), kind, data)
@@ -127,7 +137,7 @@ func (s *Server) uploadConnectionPhoto(w http.ResponseWriter, r *http.Request) {
 func readPhoto(f multipart.File) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(f, maxPhotoBytes+1))
 	if err == nil && (len(data) == 0 || len(data) > maxPhotoBytes) {
-		err = errors.New("photo size")
+		err = errPhotoSize
 	}
 	return data, err
 }
@@ -161,7 +171,7 @@ func (s *Server) deleteConnectionPhoto(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	respond(w, 200, map[string]bool{"deleted": true})
+	respond(w, 200, map[string]bool{keyDeleted: true})
 }
 
 // readConnectionQueue returns the catch-up queue and this week's counter.
@@ -187,7 +197,7 @@ func decodeQueue(w http.ResponseWriter, r *http.Request, ref *queueRef, v any) b
 		return false
 	}
 	if ref.ID == "" || ref.Revision == "" {
-		respond(w, 400, map[string]string{"error": "id and revision are required"})
+		respondError(w, 400, "id and revision are required")
 		return false
 	}
 	return true
@@ -197,13 +207,14 @@ func decodeQueue(w http.ResponseWriter, r *http.Request, ref *queueRef, v any) b
 func (s *Server) setConnectionStage(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		queueRef
+
 		Stage string `json:"stage"`
 	}
 	if !s.mutation(w, r) || !decodeQueue(w, r, &input.queueRef, &input) {
 		return
 	}
 	if !database.ValidStage(input.Stage) {
-		respond(w, 400, map[string]string{"error": "stage must be one of " + database.StageList()})
+		respondError(w, 400, "stage must be one of "+database.StageList())
 		return
 	}
 	saved, err := s.db.SetConnectionStage(r.Context(), input.ID, input.Revision, input.Stage)
@@ -239,13 +250,14 @@ func (s *Server) markConnectionSent(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"entry": saved.Entry, "revision": saved.Revision, "week": week})
+	respond(w, 200, map[string]any{"entry": saved.Entry, keyRevision: saved.Revision, kindWeek: week})
 }
 
 // snoozeConnection hides a queued connection until a date.
 func (s *Server) snoozeConnection(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		queueRef
+
 		Until string `json:"until"`
 	}
 	if !s.mutation(w, r) || !decodeQueue(w, r, &input.queueRef, &input) {
@@ -275,5 +287,5 @@ func (s *Server) setCatchUpTarget(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"week": week})
+	respond(w, 200, map[string]any{kindWeek: week})
 }

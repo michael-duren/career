@@ -43,7 +43,7 @@ func TestSchedulerActualRouteStoresCanonicalUnplannedSession(t *testing.T) {
 		t.Fatalf("actual: %d %s", write.Code, write.Body.String())
 	}
 	var result scheduler.Week
-	if err := json.Unmarshal(write.Body.Bytes(), &result); err != nil {
+	if err = json.Unmarshal(write.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
 	if len(result.Sessions) != 1 {
@@ -57,7 +57,7 @@ func TestSchedulerActualRouteStoresCanonicalUnplannedSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := doc.Validate(); err != nil {
+	if err = doc.Validate(); err != nil {
 		t.Fatalf("API accepted invalid stored record: %v", err)
 	}
 	input.Revision = result.Revision
@@ -87,7 +87,7 @@ func TestSchedulerActualRouteDerivesOvernightDates(t *testing.T) {
 	settings := week.Settings
 	settings.DefaultDay = scheduler.DayInterval{Start: "09:00", End: "02:00", NextDay: true}
 	settings.Dates = map[string]scheduler.DayInterval{"2026-09-20": {Start: "09:00", End: "03:00", NextDay: true}}
-	settingsRaw, _ := json.Marshal(scheduler.Mutation{Action: "settings", Week: week.Week, Revision: week.Revision, Settings: &settings})
+	settingsRaw := mustJSON(t, scheduler.Mutation{Action: "settings", Week: week.Week, Revision: week.Revision, Settings: &settings})
 	write := h.do("POST", "/api/scheduler/mutate", string(settingsRaw), headers, true)
 	if write.Code != 200 {
 		t.Fatalf("settings: %d %s", write.Code, write.Body.String())
@@ -111,7 +111,7 @@ func TestSchedulerActualRouteDerivesOvernightDates(t *testing.T) {
 				t.Fatal(err)
 			}
 			input := scheduler.Mutation{Action: "actual", Week: tc.week, Revision: current.Revision, Session: &scheduler.Session{Assignment: scheduler.Assignment{GoalID: "22222222-2222-4222-8222-222222222222"}}, Actual: &scheduler.Actual{Status: "explicit", Date: tc.date, Start: mustSchedulerTime(t, tc.start), End: mustSchedulerTime(t, tc.end)}}
-			raw, _ := json.Marshal(input)
+			raw := mustJSON(t, input)
 			write := h.do("POST", "/api/scheduler/mutate", string(raw), headers, true)
 			if write.Code != 200 {
 				t.Fatalf("actual: %d %s", write.Code, write.Body.String())

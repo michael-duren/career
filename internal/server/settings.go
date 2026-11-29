@@ -17,6 +17,7 @@ import (
 // plus whether each module is usable after its dependencies.
 type settingsView struct {
 	modules.Settings
+
 	Effective map[string]bool `json:"effective"`
 }
 
@@ -51,15 +52,15 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 		patch.Modules = map[string]bool{}
 		for id, on := range input.Modules {
 			if on == nil {
-				respond(w, 400, map[string]string{"error": "modules values must be true or false"})
+				respondError(w, 400, "modules values must be true or false")
 				return
 			}
 			patch.Modules[id] = *on
 		}
 	}
-	switch raw := string(input.SetupCompletedAt); {
-	case raw == "":
-	case raw == "null":
+	switch string(input.SetupCompletedAt) {
+	case "":
+	case "null":
 		patch.ClearSetup = true
 	default:
 		var value string
@@ -68,7 +69,7 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 			at, err = time.Parse(time.RFC3339, value)
 		}
 		if err != nil {
-			respond(w, 400, map[string]string{"error": "setupCompletedAt must be an RFC 3339 time or null"})
+			respondError(w, 400, "setupCompletedAt must be an RFC 3339 time or null")
 			return
 		}
 		patch.SetupCompletedAt = &at
@@ -107,7 +108,7 @@ func requestModule(path string) (modules.Module, bool) {
 // moduleOff answers a request for a disabled module with 404.
 func moduleOff(w http.ResponseWriter, r *http.Request, settings modules.Settings, m modules.Module) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
-		respond(w, 404, map[string]string{"error": settings.OffReason(m.ID) + ". Turn it on in Settings → Modules (or PATCH /api/settings)."})
+		respondError(w, 404, settings.OffReason(m.ID)+". Turn it on in Settings → Modules (or PATCH /api/settings).")
 		return
 	}
 	http.NotFound(w, r)

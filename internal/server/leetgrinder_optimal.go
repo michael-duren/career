@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
@@ -56,14 +57,14 @@ func (s *Server) leetgrinderSaveOptimal(w http.ResponseWriter, r *http.Request) 
 	form := leetgrinder.OptimalForm{
 		Time:     leetgrinder.ComplexityInput{Choice: r.PostForm.Get("timeComplexity"), Other: r.PostForm.Get("timeComplexityOther")},
 		Space:    leetgrinder.ComplexityInput{Choice: r.PostForm.Get("spaceComplexity"), Other: r.PostForm.Get("spaceComplexityOther")},
-		Note:     r.PostForm.Get("note"),
-		Revision: r.PostForm.Get("revision"),
+		Note:     r.PostForm.Get(kindNote),
+		Revision: r.PostForm.Get(keyRevision),
 	}
 	reject := func(status int, message string) {
 		form.Error = message
 		renderLeetgrinder(w, r, status, leetgrinder.OptimalEdit(problem, form))
 	}
-	_, _, _, err := leetgrinder.NormalizeOptimal(form.Time.Value(), form.Space.Value(), form.Note)
+	optimalTime, optimalSpace, note, err := leetgrinder.NormalizeOptimal(form.Time.Value(), form.Space.Value(), form.Note)
 	switch {
 	case errors.Is(err, leetgrinder.ErrOptimalRequired):
 		reject(400, "Choose both the optimal time and the optimal space complexity.")
@@ -75,12 +76,12 @@ func (s *Server) leetgrinderSaveOptimal(w http.ResponseWriter, r *http.Request) 
 		reject(400, "Write complexity in big-O notation, such as O(m·n): start with O( and end with ), in 40 characters or fewer.")
 		return
 	}
-	err = s.db.SaveLeetgrinderManualOptimal(r.Context(), problem.Slug, form.Time.Value(), form.Space.Value(), form.Note, form.Revision)
+	err = s.db.SaveLeetgrinderManualOptimal(r.Context(), problem.Slug, optimalTime, optimalSpace, note, form.Revision)
 	switch {
 	case err == nil:
 		http.Redirect(w, r, leetgrinder.ProblemURL(problem.Slug)+"#optimal", http.StatusSeeOther)
 	case errors.Is(err, database.ErrConflict):
-		if fresh, err := s.db.LeetgrinderOptimalProblem(r.Context(), problem.Slug); err == nil {
+		if fresh, freshErr := s.db.LeetgrinderOptimalProblem(r.Context(), problem.Slug); freshErr == nil {
 			problem, form.Revision = fresh, fresh.OptimalRevision()
 		}
 		form.Conflict = true
@@ -106,7 +107,7 @@ func (s *Server) leetgrinderReestimateOptimal(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	err := s.db.ClearLeetgrinderModelOptimal(r.Context(), problem.Slug, r.PostForm.Get("revision"))
+	err := s.db.ClearLeetgrinderModelOptimal(r.Context(), problem.Slug, r.PostForm.Get(keyRevision))
 	switch {
 	case err == nil:
 		http.Redirect(w, r, leetgrinder.ProblemURL(problem.Slug)+"?reestimated=1#optimal", http.StatusSeeOther)

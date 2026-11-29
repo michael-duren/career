@@ -2,13 +2,14 @@ package server
 
 import (
 	"context"
-	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -26,8 +27,8 @@ func TestLeetgrinderTopicNamesThroughAPI(t *testing.T) {
 	}
 	put := func(topics []map[string]string) {
 		t.Helper()
-		b, _ := json.Marshal(map[string]any{"number": 104, "title": "Maximum Depth of Binary Tree", "difficulty": "Easy", "topics": topics})
-		r := httptest.NewRequest("PUT", "/api/leetgrinder/problem/maximum-depth", strings.NewReader(string(b)))
+		b := mustJSON(t, map[string]any{"number": 104, "title": "Maximum Depth of Binary Tree", "difficulty": "Easy", "topics": topics})
+		r := httptest.NewRequest(http.MethodPut, "/api/leetgrinder/problem/maximum-depth", strings.NewReader(string(b)))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Authorization", "Bearer "+match[1])
 		rec := httptest.NewRecorder()

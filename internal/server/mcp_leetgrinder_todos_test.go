@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -20,17 +21,17 @@ func TestMCPLeetgrinderTodos(t *testing.T) {
 	if status != 200 {
 		t.Fatal(status, tokens)
 	}
-	call := connectMCP(t, h, tokens["access_token"].(string), 26)
+	call := connectMCP(t, h, as[string](t, tokens["access_token"]))
 	set, failed := call("create_leetgrinder_todo_set", map[string]any{"title": "Graphs", "problems": []string{"https://leetcode.com/problems/number-of-islands/", "clone-graph"}})
 	if failed || set["problemCount"] != float64(2) {
 		t.Fatal(set)
 	}
-	setID := set["id"].(string)
+	setID := as[string](t, set["id"])
 	item, failed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "two-sum", "setID": setID})
 	if failed || item["problemSlug"] != "two-sum" {
 		t.Fatal(item)
 	}
-	if duplicate, failed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "two-sum", "setID": setID}); failed || duplicate["id"] != item["id"] {
+	if duplicate, callFailed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "two-sum", "setID": setID}); callFailed || duplicate["id"] != item["id"] {
 		t.Fatal("duplicate entry", duplicate)
 	}
 	standalone, failed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "valid-parentheses"})
@@ -44,43 +45,43 @@ func TestMCPLeetgrinderTodos(t *testing.T) {
 	if failed {
 		t.Fatal(listed)
 	}
-	sets := listed["sets"].([]any)
-	listedSet := sets[0].(map[string]any)
-	problems := listedSet["problems"].([]any)
-	if len(sets) != 1 || len(problems) != 3 || len(listed["individualProblems"].([]any)) != 1 {
+	sets := as[[]any](t, listed["sets"])
+	listedSet := as[map[string]any](t, sets[0])
+	problems := as[[]any](t, listedSet["problems"])
+	if len(sets) != 1 || len(problems) != 3 || len(as[[]any](t, listed["individualProblems"])) != 1 {
 		t.Fatal(listed)
 	}
-	if listedSet["problemCount"] != float64(3) || listedSet["remainingCount"] != float64(2) || problems[1].(map[string]any)["done"] != true || problems[0].(map[string]any)["done"] != false {
+	if listedSet["problemCount"] != float64(3) || listedSet["remainingCount"] != float64(2) || as[map[string]any](t, problems[1])["done"] != true || as[map[string]any](t, problems[0])["done"] != false {
 		t.Fatal("set progress", listedSet)
 	}
-	if out, failed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "https://example.com/problems/bad/"}); !failed || !strings.Contains(out["error"].(string), "invalid") {
+	if out, callFailed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "https://example.com/problems/bad/"}); !callFailed || !strings.Contains(as[string](t, out["error"]), "invalid") {
 		t.Fatal(out)
 	}
 	neet, failed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "https://neetcode.io/problems/valid-sudoku"})
 	if failed || neet["problemSlug"] != "valid-sudoku" {
 		t.Fatal("neetcode link", neet)
 	}
-	if out, failed := call("remove_leetgrinder_todo_problem", map[string]any{"id": neet["id"]}); failed || out["removed"] != true {
+	if out, callFailed := call("remove_leetgrinder_todo_problem", map[string]any{"id": neet["id"]}); callFailed || out["removed"] != true {
 		t.Fatal(out)
 	}
 	only, failed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "https://neetcode.io/problems/heap", "title": "Design Min Heap"})
 	if failed || only["problemSlug"] != "neetcode-heap" {
 		t.Fatal("NeetCode-only link", only)
 	}
-	if out, failed := call("remove_leetgrinder_todo_problem", map[string]any{"id": only["id"]}); failed || out["removed"] != true {
+	if out, callFailed := call("remove_leetgrinder_todo_problem", map[string]any{"id": only["id"]}); callFailed || out["removed"] != true {
 		t.Fatal(out)
 	}
-	if out, failed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "https://example.com/" + strings.Repeat("x", 500)}); !failed || len(out["error"].(string)) > 200 {
+	if out, callFailed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "https://example.com/" + strings.Repeat("x", 500)}); !callFailed || len(as[string](t, out["error"])) > 200 {
 		t.Fatal("long rejected ref should be truncated", out)
 	}
-	if out, failed := call("remove_leetgrinder_todo_problem", map[string]any{"id": standalone["id"]}); failed || out["removed"] != true {
+	if out, callFailed := call("remove_leetgrinder_todo_problem", map[string]any{"id": standalone["id"]}); callFailed || out["removed"] != true {
 		t.Fatal(out)
 	}
-	if out, failed := call("remove_leetgrinder_todo_set", map[string]any{"id": setID}); failed || out["removed"] != true {
+	if out, callFailed := call("remove_leetgrinder_todo_set", map[string]any{"id": setID}); callFailed || out["removed"] != true {
 		t.Fatal(out)
 	}
 	listed, failed = call("list_leetgrinder_todos", nil)
-	if failed || len(listed["sets"].([]any)) != 0 || len(listed["individualProblems"].([]any)) != 0 {
+	if failed || len(as[[]any](t, listed["sets"])) != 0 || len(as[[]any](t, listed["individualProblems"])) != 0 {
 		t.Fatal(listed)
 	}
 	imported, failed := call("create_leetgrinder_todo_set", map[string]any{
@@ -97,14 +98,13 @@ func TestMCPLeetgrinderTodos(t *testing.T) {
 	if failed {
 		t.Fatal(listed)
 	}
-	importedSet := listed["sets"].([]any)[0].(map[string]any)
-	importedProblem := importedSet["problems"].([]any)[0].(map[string]any)
-	if importedSet["description"] != "Work through these in order" || importedSet["metadata"].(map[string]any)["source"] != "study-plan" ||
-		importedProblem["title"] != "Unique Paths" || importedProblem["number"] != float64(62) ||
-		importedProblem["metadata"].(map[string]any)["sourceID"] != "dp-4" {
+	importedSet := as[map[string]any](t, as[[]any](t, listed["sets"])[0])
+	importedProblem := as[map[string]any](t, as[[]any](t, importedSet["problems"])[0])
+	if importedSet["description"] != "Work through these in order" || as[map[string]any](t, importedSet["metadata"])["source"] != "study-plan" ||
+		importedProblem["title"] != "Unique Paths" || importedProblem["number"] != float64(62) || as[map[string]any](t, importedProblem["metadata"])["sourceID"] != "dp-4" {
 		t.Fatal("imported metadata missing", listed)
 	}
-	if out, failed := call("remove_leetgrinder_todo_set", map[string]any{"id": imported["id"]}); failed || out["removed"] != true {
+	if out, callFailed := call("remove_leetgrinder_todo_set", map[string]any{"id": imported["id"]}); callFailed || out["removed"] != true {
 		t.Fatal(out)
 	}
 	problem, err := db.LeetgrinderProblem(context.Background(), "unique-paths")
@@ -112,46 +112,45 @@ func TestMCPLeetgrinderTodos(t *testing.T) {
 		t.Fatal("problem metadata removed with todo", problem, err)
 	}
 	for _, raw := range problem.ImportMetadata {
-		versions := raw.([]any)
-		if versions[0].(map[string]any)["metadata"].(map[string]any)["sourceID"] != "dp-4" {
+		versions := as[[]any](t, raw)
+		if as[map[string]any](t, as[map[string]any](t, versions[0])["metadata"])["sourceID"] != "dp-4" {
 			t.Fatal("catalog source snapshot missing", problem.ImportMetadata)
 		}
 	}
-	if out, failed := call("create_leetgrinder_todo_set", map[string]any{
+	if out, callFailed := call("create_leetgrinder_todo_set", map[string]any{
 		"title": "Invalid import", "problemDetails": []any{
 			map[string]any{"problem": "custom-first-problem", "title": "First"},
 			map[string]any{"problem": "custom-second-problem", "difficulty": "Extreme"},
 		},
-	}); !failed || !strings.Contains(out["error"].(string), "invalid") {
+	}); !callFailed || !strings.Contains(as[string](t, out["error"]), "invalid") {
 		t.Fatal(out)
 	}
-	if p, err := db.LeetgrinderProblem(context.Background(), "custom-first-problem"); err != nil || p.InCatalog {
-		t.Fatal("invalid bulk import saved a problem", p, err)
+	if p, lookupErr := db.LeetgrinderProblem(context.Background(), "custom-first-problem"); lookupErr != nil || p.InCatalog {
+		t.Fatal("invalid bulk import saved a problem", p, lookupErr)
 	}
 	for _, sourceID := range []string{"first", "second"} {
-		out, failed := call("create_leetgrinder_todo_set", map[string]any{
+		out, callFailed := call("create_leetgrinder_todo_set", map[string]any{
 			"title": sourceID, "problemDetails": []any{map[string]any{
 				"problem": "two-sum", "title": "Source " + sourceID, "topics": []string{"source-topic"},
 				"metadata": map[string]any{"sourceID": sourceID},
 			}},
 		})
-		if failed {
+		if callFailed {
 			t.Fatal(out)
 		}
 	}
 	listed, failed = call("list_leetgrinder_todos", nil)
-	if failed || len(listed["sets"].([]any)) != 2 {
+	if failed || len(as[[]any](t, listed["sets"])) != 2 {
 		t.Fatal(listed)
 	}
 	for i, sourceID := range []string{"first", "second"} {
-		entry := listed["sets"].([]any)[i].(map[string]any)["problems"].([]any)[0].(map[string]any)
-		if entry["title"] != "Two Sum" || entry["sourceProblem"].(map[string]any)["title"] != "Source "+sourceID ||
-			entry["metadata"].(map[string]any)["sourceID"] != sourceID {
+		entry := as[map[string]any](t, as[[]any](t, as[map[string]any](t, as[[]any](t, listed["sets"])[i])["problems"])[0])
+		if entry["title"] != "Two Sum" || as[map[string]any](t, entry["sourceProblem"])["title"] != "Source "+sourceID || as[map[string]any](t, entry["metadata"])["sourceID"] != sourceID {
 			t.Fatal("source set metadata changed", entry)
 		}
 	}
-	if p, err := db.LeetgrinderProblem(context.Background(), "two-sum"); err != nil || len(p.ImportMetadata) != 2 {
-		t.Fatal("catalog did not keep both source snapshots", p, err)
+	if p, lookupErr := db.LeetgrinderProblem(context.Background(), "two-sum"); lookupErr != nil || len(p.ImportMetadata) != 2 {
+		t.Fatal("catalog did not keep both source snapshots", p, lookupErr)
 	}
 	firstVersion, failed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "source-version-problem", "metadata": map[string]any{"foo": 1, "bar": 2}})
 	if failed {
@@ -164,7 +163,7 @@ func TestMCPLeetgrinderTodos(t *testing.T) {
 		}
 	}
 	versioned, err := db.LeetgrinderProblem(context.Background(), "source-version-problem")
-	if err != nil || len(versioned.ImportMetadata[firstVersion["id"].(string)].([]any)) != 2 {
+	if err != nil || len(as[[]any](t, versioned.ImportMetadata[as[string](t, firstVersion["id"])])) != 2 {
 		t.Fatal("source versions lost or duplicate retry archived", versioned, err)
 	}
 }
@@ -179,7 +178,7 @@ func TestMCPLeetgrinderTodoOrder(t *testing.T) {
 	if status != 200 {
 		t.Fatal(status, tokens)
 	}
-	call := connectMCP(t, h, tokens["access_token"].(string), 26)
+	call := connectMCP(t, h, as[string](t, tokens["access_token"]))
 	detail := func(slug, pattern string, neetcode150 bool, index int) map[string]any {
 		return map[string]any{"problem": slug, "title": slug, "metadata": map[string]any{"pattern": pattern, "neetcode150": neetcode150, "positionInPattern": index}}
 	}
@@ -193,28 +192,29 @@ func TestMCPLeetgrinderTodoOrder(t *testing.T) {
 	if failed {
 		t.Fatal(set)
 	}
-	setID := set["id"].(string)
+	setID := as[string](t, set["id"])
 	order := func() []string {
 		t.Helper()
-		listed, failed := call("list_leetgrinder_todos", map[string]any{"setID": setID})
-		if failed {
+		listed, callFailed := call("list_leetgrinder_todos", map[string]any{"setID": setID})
+		if callFailed {
 			t.Fatal(listed)
 		}
-		var slugs []string
-		for i, p := range listed["sets"].([]any)[0].(map[string]any)["problems"].([]any) {
-			problem := p.(map[string]any)
+		problems := as[[]any](t, as[map[string]any](t, as[[]any](t, listed["sets"])[0])["problems"])
+		slugs := make([]string, 0, len(problems))
+		for i, p := range problems {
+			problem := as[map[string]any](t, p)
 			if problem["position"] != float64(i) {
 				t.Fatal("positions not dense", listed)
 			}
-			slugs = append(slugs, problem["slug"].(string))
+			slugs = append(slugs, as[string](t, problem["slug"]))
 		}
 		return slugs
 	}
 	ids := map[string]string{}
 	listed, _ := call("list_leetgrinder_todos", nil)
-	for _, p := range listed["sets"].([]any)[0].(map[string]any)["problems"].([]any) {
-		problem := p.(map[string]any)
-		ids[problem["slug"].(string)] = problem["id"].(string)
+	for _, p := range as[[]any](t, as[map[string]any](t, as[[]any](t, listed["sets"])[0])["problems"]) {
+		problem := as[map[string]any](t, p)
+		ids[as[string](t, problem["slug"])] = as[string](t, problem["id"])
 	}
 
 	sorted, failed := call("reorder_leetgrinder_set", map[string]any{"setID": setID, "orderBy": []any{
@@ -222,7 +222,7 @@ func TestMCPLeetgrinderTodoOrder(t *testing.T) {
 		map[string]any{"field": "metadata.neetcode150", "values": []any{true}},
 		map[string]any{"field": "metadata.positionInPattern"},
 	}})
-	if failed || sorted["moved"] != float64(5) || len(sorted["problems"].([]any)) != 5 {
+	if failed || sorted["moved"] != float64(5) || len(as[[]any](t, sorted["problems"])) != 5 {
 		t.Fatal(sorted)
 	}
 	want := []string{"maximum-depth-of-binary-tree", "invert-binary-tree", "number-of-islands", "clone-graph", "two-sum"}
@@ -230,7 +230,7 @@ func TestMCPLeetgrinderTodoOrder(t *testing.T) {
 		t.Fatal("orderBy", got)
 	}
 
-	if out, failed := call("reorder_leetgrinder_set", map[string]any{"setID": setID, "orderedIds": []string{ids["two-sum"], ids["clone-graph"], ids["two-sum"]}}); failed || out["moved"] != float64(5) {
+	if out, callFailed := call("reorder_leetgrinder_set", map[string]any{"setID": setID, "orderedIds": []string{ids["two-sum"], ids["clone-graph"], ids["two-sum"]}}); callFailed || out["moved"] != float64(5) {
 		t.Fatal(out)
 	}
 	want = []string{"two-sum", "clone-graph", "maximum-depth-of-binary-tree", "invert-binary-tree", "number-of-islands"}
@@ -238,16 +238,16 @@ func TestMCPLeetgrinderTodoOrder(t *testing.T) {
 		t.Fatal("orderedIds", got)
 	}
 
-	if out, failed := call("reorder_leetgrinder_set", map[string]any{"setID": setID, "moves": []any{map[string]any{"id": ids["number-of-islands"], "beforeId": ids["two-sum"]}}}); failed || out["problems"].([]any)[0].(map[string]any)["id"] != ids["number-of-islands"] {
+	if out, callFailed := call("reorder_leetgrinder_set", map[string]any{"setID": setID, "moves": []any{map[string]any{"id": ids["number-of-islands"], "beforeId": ids["two-sum"]}}}); callFailed || as[map[string]any](t, as[[]any](t, out["problems"])[0])["id"] != ids["number-of-islands"] {
 		t.Fatal(out)
 	}
 
 	other, _ := call("create_leetgrinder_todo_set", map[string]any{"title": "Other", "problems": []string{"lru-cache"}})
 	otherListed, _ := call("list_leetgrinder_todos", map[string]any{"setID": other["id"]})
-	otherID := otherListed["sets"].([]any)[0].(map[string]any)["problems"].([]any)[0].(map[string]any)["id"].(string)
+	otherID := as[string](t, as[map[string]any](t, as[[]any](t, as[map[string]any](t, as[[]any](t, otherListed["sets"])[0])["problems"])[0])["id"])
 	before := order()
 	out, failed := call("reorder_leetgrinder_set", map[string]any{"setID": setID, "orderedIds": []string{ids["clone-graph"], otherID, "not-an-id"}})
-	if !failed || !strings.Contains(out["error"].(string), otherID) || !strings.Contains(out["error"].(string), "not-an-id") {
+	if !failed || !strings.Contains(as[string](t, out["error"]), otherID) || !strings.Contains(as[string](t, out["error"]), "not-an-id") {
 		t.Fatal("foreign IDs not rejected by name", out)
 	}
 	if got := order(); strings.Join(got, ",") != strings.Join(before, ",") {
@@ -259,7 +259,7 @@ func TestMCPLeetgrinderTodoOrder(t *testing.T) {
 		{"setID": setID, "moves": []any{map[string]any{"id": ids["two-sum"]}}},
 		{"setID": setID, "orderBy": []any{map[string]any{"field": "sourceProblem"}}},
 	} {
-		if out, failed := call("reorder_leetgrinder_set", bad); !failed {
+		if out, callFailed := call("reorder_leetgrinder_set", bad); !callFailed {
 			t.Fatal("bad reorder accepted", bad, out)
 		}
 	}
@@ -272,13 +272,13 @@ func TestMCPLeetgrinderTodoOrder(t *testing.T) {
 	if failed || appended["position"] != float64(6) {
 		t.Fatal(appended)
 	}
-	if moved, failed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "group-anagrams", "setID": setID, "position": 0}); failed || moved["id"] != appended["id"] || moved["position"] != float64(0) {
+	if moved, callFailed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "group-anagrams", "setID": setID, "position": 0}); callFailed || moved["id"] != appended["id"] || moved["position"] != float64(0) {
 		t.Fatal("re-adding with a position should move the entry", moved)
 	}
-	if out, failed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "valid-anagram", "position": 0}); !failed || !strings.Contains(out["error"].(string), "setID") {
+	if out, callFailed := call("add_leetgrinder_todo_problem", map[string]any{"problem": "valid-anagram", "position": 0}); !callFailed || !strings.Contains(as[string](t, out["error"]), "setID") {
 		t.Fatal(out)
 	}
-	if out, failed := call("remove_leetgrinder_todo_problem", map[string]any{"id": added["id"]}); failed {
+	if out, callFailed := call("remove_leetgrinder_todo_problem", map[string]any{"id": added["id"]}); callFailed {
 		t.Fatal(out)
 	}
 	want = []string{"group-anagrams", "number-of-islands", "two-sum", "clone-graph", "maximum-depth-of-binary-tree", "invert-binary-tree"}
@@ -290,11 +290,11 @@ func TestMCPLeetgrinderTodoOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	page, failed := call("list_leetgrinder_todos", map[string]any{"setID": setID, "fields": "compact", "pattern": "graphs", "done": false})
-	pageSet := page["sets"].([]any)[0].(map[string]any)
+	pageSet := as[map[string]any](t, as[[]any](t, page["sets"])[0])
 	if failed || pageSet["matchingCount"] != float64(1) || pageSet["problemCount"] != float64(6) || pageSet["remainingCount"] != float64(5) {
 		t.Fatal(page)
 	}
-	compact := pageSet["problems"].([]any)[0].(map[string]any)
+	compact := as[map[string]any](t, as[[]any](t, pageSet["problems"])[0])
 	if compact["title"] != "Number of Islands" || compact["pattern"] != "Graphs" || compact["neetcode150"] != true || compact["sourceProblem"] != nil || compact["metadata"] != nil {
 		t.Fatal("compact entry", compact)
 	}
@@ -308,9 +308,9 @@ func TestMCPLeetgrinderTodoOrder(t *testing.T) {
 		if failed {
 			t.Fatal(page)
 		}
-		pageSet = page["sets"].([]any)[0].(map[string]any)
-		for _, p := range pageSet["problems"].([]any) {
-			paged = append(paged, p.(map[string]any)["slug"].(string))
+		pageSet = as[map[string]any](t, as[[]any](t, page["sets"])[0])
+		for _, p := range as[[]any](t, pageSet["problems"]) {
+			paged = append(paged, as[string](t, as[map[string]any](t, p)["slug"]))
 		}
 		next, ok := pageSet["nextCursor"].(string)
 		if !ok {
@@ -321,7 +321,7 @@ func TestMCPLeetgrinderTodoOrder(t *testing.T) {
 	if strings.Join(paged, ",") != strings.Join(want, ",") {
 		t.Fatal("paging", paged)
 	}
-	if out, failed := call("list_leetgrinder_todos", map[string]any{"cursor": "-1"}); !failed {
+	if out, callFailed := call("list_leetgrinder_todos", map[string]any{"cursor": "-1"}); !callFailed {
 		t.Fatal("bad cursor accepted", out)
 	}
 }

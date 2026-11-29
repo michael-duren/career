@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
@@ -66,9 +69,7 @@ func TestLeetgrinderQuickReviewFlow(t *testing.T) {
 		t.Fatalf("missing complexity: %d", w.Code)
 	}
 	reveal := url.Values{"step": {"reveal"}}
-	for k, v := range answer {
-		reveal[k] = v
-	}
+	maps.Copy(reveal, answer)
 	w = request("POST", "/leetgrinder/problem/two-sum/quick", reveal)
 	body = w.Body.String()
 	for _, want := range []string{"remember the hash map", "def", "matches the optimum", "optimum is O(n)", `name="step" value="grade"`, `<option value="space" selected`, "neetcode.io/problems/"} {
@@ -85,8 +86,8 @@ func TestLeetgrinderQuickReviewFlow(t *testing.T) {
 		if values.Get("minutes") == "" {
 			values.Set("minutes", "3")
 		}
-		w := request("POST", "/leetgrinder/problem/"+slug+"/quick", values)
-		return w.Code, w.Header().Get("Location")
+		rec := request("POST", "/leetgrinder/problem/"+slug+"/quick", values)
+		return rec.Code, rec.Header().Get("Location")
 	}
 	// Recalled: the problem leaves the due and flagged lists in this request.
 	if code, loc := grade("two-sum", url.Values{"id": {id}, "grade": {"recalled"}, "timeComplexity": {"O(n)"}, "spaceComplexity": {"O(n)"}, "approach": {"hash map"}}); code != 303 || loc != "/leetgrinder/reviews#review-two-sum" {
@@ -154,8 +155,8 @@ func TestLeetgrinderQuickReviewFlow(t *testing.T) {
 	if w = request("GET", "/leetgrinder/problem/binary-search/quick", nil); strings.Contains(w.Body.String(), "needs a full re-solve") || !strings.Contains(w.Body.String(), "already logged a full attempt on this problem today") {
 		t.Fatal("full attempt must lift the forgot block, then wait a day")
 	}
-	if today, err := db.LeetgrinderToday(ctx, s.clock().AddDate(0, 0, 1)); err != nil {
-		t.Fatal(err)
+	if today, lookupErr := db.LeetgrinderToday(ctx, s.clock().AddDate(0, 0, 1)); lookupErr != nil {
+		t.Fatal(lookupErr)
 	} else if c, _ := today.Card("binary-search"); !today.QuickEligible(c) {
 		t.Fatal("quick review allowed again the next day")
 	}
@@ -164,7 +165,7 @@ func TestLeetgrinderQuickReviewFlow(t *testing.T) {
 	state, _ := db.LeetgrinderState(ctx)
 	i := slices.IndexFunc(state.Attempts, func(a leetgrinder.Attempt) bool { return a.ProblemSlug == "two-sum" && a.Quick() })
 	quick := state.Attempts[i]
-	if _, err := db.SaveLeetgrinderAttempt(ctx, quick, quick.Revision); !errors.Is(err, database.ErrQuickCorrection) {
+	if _, err = db.SaveLeetgrinderAttempt(ctx, quick, quick.Revision); !errors.Is(err, database.ErrQuickCorrection) {
 		t.Fatalf("store correction of a quick review: %v", err)
 	}
 	w = request("POST", "/leetgrinder/problem/two-sum/attempts", url.Values{"id": {quick.ID}, "revision": {quick.Revision}, "outcome": {"solved"}, "minutes": {"10"}, "timeComplexity": {"O(n)"}, "spaceComplexity": {"O(n)"}})
@@ -179,8 +180,8 @@ func TestLeetgrinderQuickReviewFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, _ := json.Marshal(map[string]any{"id": uuid.NewString(), "problemSlug": "valid-anagram", "mode": "quick", "outcome": "recalled", "minutes": 3, "timeComplexity": "O(n)", "spaceComplexity": "O(1)"})
-	r := httptest.NewRequest("POST", "/api/leetgrinder/attempts", bytes.NewReader(payload))
+	payload := mustJSON(t, map[string]any{"id": uuid.NewString(), "problemSlug": "valid-anagram", "mode": "quick", "outcome": "recalled", "minutes": 3, "timeComplexity": "O(n)", "spaceComplexity": "O(1)"})
+	r := httptest.NewRequest(http.MethodPost, "/api/leetgrinder/attempts", bytes.NewReader(payload))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+plain)
 	rec := httptest.NewRecorder()
@@ -190,8 +191,8 @@ func TestLeetgrinderQuickReviewFlow(t *testing.T) {
 	if rec.Code != 400 {
 		t.Fatalf("extension quick review: %d %s", rec.Code, rec.Body.String())
 	}
-	payload, _ = json.Marshal(map[string]any{"id": uuid.NewString(), "problemSlug": "valid-anagram", "outcome": "recalled", "minutes": 3, "timeComplexity": "O(n)", "spaceComplexity": "O(1)"})
-	r = httptest.NewRequest("POST", "/api/leetgrinder/attempts", bytes.NewReader(payload))
+	payload = mustJSON(t, map[string]any{"id": uuid.NewString(), "problemSlug": "valid-anagram", "outcome": "recalled", "minutes": 3, "timeComplexity": "O(n)", "spaceComplexity": "O(1)"})
+	r = httptest.NewRequest(http.MethodPost, "/api/leetgrinder/attempts", bytes.NewReader(payload))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+plain)
 	rec = httptest.NewRecorder()

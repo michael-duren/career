@@ -2,11 +2,11 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/modules"
 )
@@ -19,18 +19,18 @@ func TestConnectionQueueRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := person.Entry["id"].(string)
+	id := as[string](t, person.Entry["id"])
 	headers := map[string]string{"Origin": testOrigin, "Content-Type": "application/json"}
 	call := func(method, path string, body any) (int, map[string]any) {
 		t.Helper()
 		raw := ""
 		if body != nil {
-			b, _ := json.Marshal(body)
+			b := mustJSON(t, body)
 			raw = string(b)
 		}
 		w := h.do(method, path, raw, headers, true)
 		var out map[string]any
-		json.Unmarshal(w.Body.Bytes(), &out)
+		mustUnmarshal(t, w.Body.Bytes(), &out)
 		return w.Code, out
 	}
 
@@ -60,20 +60,20 @@ func TestConnectionQueueRoutes(t *testing.T) {
 	}
 
 	code, out := call("POST", "/api/connections/queue", map[string]any{"id": id, "revision": person.Revision, "stage": "to_contact"})
-	if code != 200 || out["entry"].(map[string]any)["stage"] != "to_contact" {
+	if code != 200 || as[map[string]any](t, out["entry"])["stage"] != "to_contact" {
 		t.Fatal(code, out)
 	}
-	rev := out["revision"].(string)
+	rev := as[string](t, out["revision"])
 	until := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
-	if code, out = call("POST", "/api/connections/queue/snooze", map[string]any{"id": id, "revision": rev, "until": until}); code != 200 || out["entry"].(map[string]any)["snoozedUntil"] != until {
+	if code, out = call("POST", "/api/connections/queue/snooze", map[string]any{"id": id, "revision": rev, "until": until}); code != 200 || as[map[string]any](t, out["entry"])["snoozedUntil"] != until {
 		t.Fatal(code, out)
 	}
-	rev = out["revision"].(string)
-	if code, out = call("POST", "/api/connections/queue/sent", map[string]any{"id": id, "revision": rev}); code != 200 || out["entry"].(map[string]any)["stage"] != "messaged" || out["week"].(map[string]any)["sent"] != float64(1) {
+	rev = as[string](t, out["revision"])
+	if code, out = call("POST", "/api/connections/queue/sent", map[string]any{"id": id, "revision": rev}); code != 200 || as[map[string]any](t, out["entry"])["stage"] != "messaged" || as[map[string]any](t, out["week"])["sent"] != float64(1) {
 		t.Fatal(code, out)
 	}
-	rev = out["revision"].(string)
-	if code, out = call("PATCH", "/api/connections/queue/settings", map[string]any{"weeklyTarget": 4}); code != 200 || out["week"].(map[string]any)["target"] != float64(4) {
+	rev = as[string](t, out["revision"])
+	if code, out = call("PATCH", "/api/connections/queue/settings", map[string]any{"weeklyTarget": 4}); code != 200 || as[map[string]any](t, out["week"])["target"] != float64(4) {
 		t.Fatal(code, out)
 	}
 	if code, _ = call("PATCH", "/api/connections/queue/settings", map[string]any{"weeklyTarget": 0}); code != 400 {
@@ -81,15 +81,15 @@ func TestConnectionQueueRoutes(t *testing.T) {
 	}
 	for _, path := range []string{"/api/connections/queue", "/api/connections/queue/"} {
 		code, out = call("GET", path, nil)
-		if code != 200 || len(out["connections"].([]any)) != 1 || out["revisions"].(map[string]any)[id] != rev || out["week"].(map[string]any)["target"] != float64(4) {
+		if code != 200 || len(as[[]any](t, out["connections"])) != 1 || as[map[string]any](t, out["revisions"])[id] != rev || as[map[string]any](t, out["week"])["target"] != float64(4) {
 			t.Fatal(path, code, out)
 		}
 	}
-	if code, out = call("DELETE", "/api/connections/queue", map[string]any{"id": id, "revision": rev}); code != 200 || out["entry"].(map[string]any)["stage"] != nil {
+	if code, out = call("DELETE", "/api/connections/queue", map[string]any{"id": id, "revision": rev}); code != 200 || as[map[string]any](t, out["entry"])["stage"] != nil {
 		t.Fatal(code, out)
 	}
-	rev = out["revision"].(string)
-	if code, out = call("GET", "/api/connections/queue", nil); code != 200 || len(out["connections"].([]any)) != 0 {
+	rev = as[string](t, out["revision"])
+	if code, out = call("GET", "/api/connections/queue", nil); code != 200 || len(as[[]any](t, out["connections"])) != 0 {
 		t.Fatal(code, out)
 	}
 

@@ -54,7 +54,10 @@ func (s *Server) oauthKey(purpose string) []byte {
 // seal signs claims for one purpose. Keys differ per purpose, so a token of
 // one kind can never be accepted as another.
 func (s *Server) seal(purpose string, claims any) string {
-	b, _ := json.Marshal(claims)
+	b, err := json.Marshal(claims)
+	if err != nil { // claims are structs of strings, numbers and string slices
+		return ""
+	}
 	payload := base64.RawURLEncoding.EncodeToString(b)
 	mac := hmac.New(sha256.New, s.oauthKey(purpose))
 	mac.Write([]byte(payload))
@@ -133,9 +136,9 @@ type grantClaims struct {
 }
 
 func (s *Server) registerOAuth(r interface {
-	Get(string, http.HandlerFunc)
-	Post(string, http.HandlerFunc)
-	Handle(string, http.Handler)
+	Get(pattern string, handler http.HandlerFunc)
+	Post(pattern string, handler http.HandlerFunc)
+	Handle(pattern string, handler http.Handler)
 }) {
 	metadata := auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
 		Resource:               s.mcpResource(),
@@ -153,7 +156,7 @@ func (s *Server) registerOAuth(r interface {
 	r.Post("/oauth/token", s.tokenEndpoint)
 }
 
-func (s *Server) authorizationServerMetadata(w http.ResponseWriter, r *http.Request) {
+func (s *Server) authorizationServerMetadata(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	o := s.config.PublicOrigin
 	respond(w, 200, map[string]any{
@@ -162,8 +165,8 @@ func (s *Server) authorizationServerMetadata(w http.ResponseWriter, r *http.Requ
 		"token_endpoint":                                 o + "/oauth/token",
 		"registration_endpoint":                          o + "/oauth/register",
 		"scopes_supported":                               []string{mcpScope, mcpWriteScope},
-		"response_types_supported":                       []string{"code"},
-		"grant_types_supported":                          []string{"authorization_code", "refresh_token"},
+		"response_types_supported":                       []string{keyCode},
+		"grant_types_supported":                          []string{grantAuthorizationCode, grantRefreshToken},
 		"code_challenge_methods_supported":               []string{"S256"},
 		"token_endpoint_auth_methods_supported":          []string{"none"},
 		"authorization_response_iss_parameter_supported": true,
@@ -171,7 +174,7 @@ func (s *Server) authorizationServerMetadata(w http.ResponseWriter, r *http.Requ
 }
 
 func oauthError(w http.ResponseWriter, status int, code, description string) {
-	respond(w, status, map[string]string{"error": code, "error_description": description})
+	respond(w, status, map[string]string{keyError: code, "error_description": description})
 }
 
 // validRedirectURI accepts HTTPS callbacks and RFC 8252 loopback callbacks.
@@ -180,7 +183,7 @@ func validRedirectURI(raw string) bool {
 	if err != nil || !u.IsAbs() || u.Host == "" || u.User != nil || u.Fragment != "" || len(raw) > 512 {
 		return false
 	}
-	return u.Scheme == "https" || (u.Scheme == "http" && loopback(u.Hostname()))
+	return u.Scheme == "https" || (u.Scheme == schemeHTTP && loopback(u.Hostname()))
 }
 
 func loopback(host string) bool {
@@ -199,7 +202,7 @@ func redirectMatches(registered, requested string) bool {
 	}
 	a, errA := url.Parse(registered)
 	b, errB := url.Parse(requested)
-	if errA != nil || errB != nil || a.Scheme != "http" || b.Scheme != "http" || !loopback(a.Hostname()) {
+	if errA != nil || errB != nil || a.Scheme != schemeHTTP || b.Scheme != schemeHTTP || !loopback(a.Hostname()) {
 		return false
 	}
 	return a.Hostname() == b.Hostname() && a.EscapedPath() == b.EscapedPath() && a.RawQuery == b.RawQuery
@@ -230,12 +233,12 @@ func (s *Server) registerClient(w http.ResponseWriter, r *http.Request) {
 	name := cleanClientName(input.ClientName)
 	clientID := s.seal("client", oauthClient{ID: newJTI(), Name: name, RedirectURIs: input.RedirectURIs})
 	respond(w, 201, map[string]any{
-		"client_id":                  clientID,
+		paramClientID:                clientID,
 		"client_id_issued_at":        time.Now().Unix(),
 		"client_name":                name,
 		"redirect_uris":              input.RedirectURIs,
-		"grant_types":                []string{"authorization_code", "refresh_token"},
-		"response_types":             []string{"code"},
+		"grant_types":                []string{grantAuthorizationCode, grantRefreshToken},
+		"response_types":             []string{keyCode},
 		"token_endpoint_auth_method": "none",
 		"scope":                      mcpScope,
 	})
@@ -261,7 +264,7 @@ func (s *Server) client(clientID string) (oauthClient, bool) {
 
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	client, ok := s.client(q.Get("client_id"))
+	client, ok := s.client(q.Get(paramClientID))
 	if !ok {
 		authorizePage(w, 400, consentView{Error: "This application is not registered. Remove and re-add the connector."})
 		return
@@ -284,7 +287,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		authorizePage(w, 400, consentView{Error: description})
 	}
 	switch {
-	case q.Get("response_type") != "code":
+	case q.Get("response_type") != keyCode:
 		fail("unsupported_response_type", "Only the authorization code flow is supported.")
 	case q.Get("code_challenge_method") != "S256" || !pkceChallengeRE.MatchString(q.Get("code_challenge")):
 		fail("invalid_request", "PKCE with code_challenge_method=S256 is required.")
@@ -295,7 +298,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		// consent can never be rendered without the owner's session.
 		http.Redirect(w, r, "/login?redirect="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 	default:
-		request := s.seal("consent", authorizeRequest{ClientID: q.Get("client_id"), RedirectURI: redirectURI, Explicit: q.Get("redirect_uri") != "", State: q.Get("state"), Challenge: q.Get("code_challenge"), Exp: time.Now().Add(consentTTL).Unix()})
+		request := s.seal("consent", authorizeRequest{ClientID: q.Get(paramClientID), RedirectURI: redirectURI, Explicit: q.Get("redirect_uri") != "", State: q.Get("state"), Challenge: q.Get("code_challenge"), Exp: time.Now().Add(consentTTL).Unix()})
 		host := redirectURI
 		if u, err := url.Parse(redirectURI); err == nil {
 			host = u.Host
@@ -324,15 +327,15 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	case "write":
 		scope += " " + mcpWriteScope
 	default:
-		s.redirectResult(w, r, req.RedirectURI, url.Values{"error": {"access_denied"}, "state": {req.State}})
+		s.redirectResult(w, r, req.RedirectURI, url.Values{keyError: {"access_denied"}, "state": {req.State}})
 		return
 	}
 	bound := ""
 	if req.Explicit {
 		bound = req.RedirectURI
 	}
-	code := s.seal("code", grantClaims{JTI: newJTI(), Client: clientHash(req.ClientID), RedirectURI: bound, Challenge: req.Challenge, Scope: scope, Audience: s.mcpResource(), Exp: time.Now().Add(codeTTL).Unix()})
-	s.redirectResult(w, r, req.RedirectURI, url.Values{"code": {code}, "state": {req.State}})
+	code := s.seal(keyCode, grantClaims{JTI: newJTI(), Client: clientHash(req.ClientID), RedirectURI: bound, Challenge: req.Challenge, Scope: scope, Audience: s.mcpResource(), Exp: time.Now().Add(codeTTL).Unix()})
+	s.redirectResult(w, r, req.RedirectURI, url.Values{keyCode: {code}, "state": {req.State}})
 }
 
 func (s *Server) redirectResult(w http.ResponseWriter, r *http.Request, redirectURI string, values url.Values) {
@@ -360,15 +363,15 @@ func (s *Server) tokenEndpoint(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, 400, "invalid_request", "Send an application/x-www-form-urlencoded body.")
 		return
 	}
-	clientID := r.PostForm.Get("client_id")
+	clientID := r.PostForm.Get(paramClientID)
 	if _, ok := s.client(clientID); !ok {
 		oauthError(w, 401, "invalid_client", "Unknown client.")
 		return
 	}
 	var grant grantClaims
 	switch r.PostForm.Get("grant_type") {
-	case "authorization_code":
-		if s.open("code", r.PostForm.Get("code"), &grant) != nil || grant.Client != clientHash(clientID) || (grant.RedirectURI != "" && grant.RedirectURI != r.PostForm.Get("redirect_uri")) {
+	case grantAuthorizationCode:
+		if s.open(keyCode, r.PostForm.Get(keyCode), &grant) != nil || grant.Client != clientHash(clientID) || (grant.RedirectURI != "" && grant.RedirectURI != r.PostForm.Get("redirect_uri")) {
 			oauthError(w, 400, "invalid_grant", "Authorization code is invalid, expired, or issued to another client.")
 			return
 		}
@@ -378,8 +381,8 @@ func (s *Server) tokenEndpoint(w http.ResponseWriter, r *http.Request) {
 			oauthError(w, 400, "invalid_grant", "PKCE verification failed.")
 			return
 		}
-	case "refresh_token":
-		if s.open("refresh", r.PostForm.Get("refresh_token"), &grant) != nil || grant.Client != clientHash(clientID) {
+	case grantRefreshToken:
+		if s.open("refresh", r.PostForm.Get(grantRefreshToken), &grant) != nil || grant.Client != clientHash(clientID) {
 			oauthError(w, 400, "invalid_grant", "Refresh token is invalid, expired, or issued to another client.")
 			return
 		}
@@ -405,7 +408,7 @@ func (s *Server) tokenEndpoint(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	access := s.seal("access", grantClaims{JTI: newJTI(), Client: grant.Client, Scope: grant.Scope, Audience: grant.Audience, Exp: now.Add(accessTokenTTL).Unix()})
 	refresh := s.seal("refresh", grantClaims{JTI: newJTI(), Client: grant.Client, Scope: grant.Scope, Audience: grant.Audience, Exp: now.Add(refreshTokenTTL).Unix()})
-	respond(w, 200, map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": int(accessTokenTTL.Seconds()), "refresh_token": refresh, "scope": grant.Scope})
+	respond(w, 200, map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": int(accessTokenTTL.Seconds()), grantRefreshToken: refresh, "scope": grant.Scope})
 }
 
 // verifyAccessToken is the bearer verifier for the MCP endpoint.

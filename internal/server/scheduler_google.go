@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/scheduler"
 )
@@ -46,7 +48,7 @@ func (s *Server) schedulerGoogleStatus(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"configured": s.googleConfigured(), "connected": len(c.Credentials) > 0, "reconnectRequired": c.ReconnectRequired, "lastRefresh": c.LastRefresh, "error": c.Error, "revision": c.Revision, "calendarId": c.CalendarID})
+	respond(w, 200, map[string]any{"configured": s.googleConfigured(), "connected": len(c.Credentials) > 0, "reconnectRequired": c.ReconnectRequired, "lastRefresh": c.LastRefresh, keyError: c.Error, keyRevision: c.Revision, "calendarId": c.CalendarID})
 }
 func randomGoogleValue() string {
 	var b [32]byte
@@ -59,7 +61,7 @@ func (s *Server) schedulerGoogleConnect(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !s.googleConfigured() {
-		respond(w, 503, map[string]string{"error": "Google Calendar is not configured on this server"})
+		respondError(w, 503, "Google Calendar is not configured on this server")
 		return
 	}
 	state, verifier := randomGoogleValue(), randomGoogleValue()
@@ -69,7 +71,7 @@ func (s *Server) schedulerGoogleConnect(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	h := sha256.Sum256([]byte(verifier))
-	q := url.Values{"client_id": {s.config.SchedulerGoogleClientID}, "redirect_uri": {s.config.PublicOrigin + "/api/scheduler/google/callback"}, "response_type": {"code"}, "scope": {scheduler.GoogleScopes}, "access_type": {"offline"}, "prompt": {"consent"}, "state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(h[:])}, "code_challenge_method": {"S256"}}
+	q := url.Values{paramClientID: {s.config.SchedulerGoogleClientID}, "redirect_uri": {s.config.PublicOrigin + "/api/scheduler/google/callback"}, "response_type": {keyCode}, "scope": {scheduler.GoogleScopes}, "access_type": {"offline"}, "prompt": {"consent"}, "state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(h[:])}, "code_challenge_method": {"S256"}}
 	respond(w, 200, map[string]string{"url": "https://accounts.google.com/o/oauth2/v2/auth?" + q.Encode()})
 }
 func (s *Server) schedulerGoogleCallback(w http.ResponseWriter, r *http.Request) {
@@ -80,17 +82,17 @@ func (s *Server) schedulerGoogleCallback(w http.ResponseWriter, r *http.Request)
 	}
 	defer unlock()
 	if !s.googleConfigured() {
-		respond(w, 503, map[string]string{"error": "Google Calendar is not configured"})
+		respondError(w, 503, "Google Calendar is not configured")
 		return
 	}
 	session, _ := r.Cookie("session")
 	verifier, err := s.db.ConsumeSchedulerOAuth(r.Context(), googleHash(r.URL.Query().Get("state")), googleHash(session.Value))
 	if err != nil {
-		respond(w, 400, map[string]string{"error": "Google connection expired or belongs to another session. Try connecting again."})
+		respondError(w, 400, "Google connection expired or belongs to another session. Try connecting again.")
 		return
 	}
-	if r.URL.Query().Get("error") != "" || r.URL.Query().Get("code") == "" {
-		http.Redirect(w, r, "/weekly-scheduler?google=declined", 303)
+	if r.URL.Query().Get(keyError) != "" || r.URL.Query().Get(keyCode) == "" {
+		http.Redirect(w, r, "/weekly-scheduler?google=declined", http.StatusSeeOther)
 		return
 	}
 	c, err := s.db.SchedulerGoogle(r.Context())
@@ -99,31 +101,31 @@ func (s *Server) schedulerGoogleCallback(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	client := s.googleClient()
-	token, err := client.Token(r.Context(), url.Values{"client_id": {s.config.SchedulerGoogleClientID}, "client_secret": {s.config.SchedulerGoogleClientSecret.Reveal()}, "redirect_uri": {s.config.PublicOrigin + "/api/scheduler/google/callback"}, "code": {r.URL.Query().Get("code")}, "code_verifier": {verifier}, "grant_type": {"authorization_code"}})
+	token, err := client.Token(r.Context(), url.Values{paramClientID: {s.config.SchedulerGoogleClientID}, "client_secret": {s.config.SchedulerGoogleClientSecret.Reveal()}, "redirect_uri": {s.config.PublicOrigin + "/api/scheduler/google/callback"}, keyCode: {r.URL.Query().Get(keyCode)}, "code_verifier": {verifier}, "grant_type": {grantAuthorizationCode}})
 	if err != nil {
-		respond(w, 502, map[string]string{"error": scheduler.UserMessage(err)})
+		respondError(w, 502, scheduler.UserMessage(err))
 		return
 	}
 	account, err := client.Account(r.Context(), token.AccessToken)
 	if err != nil {
-		respond(w, 502, map[string]string{"error": scheduler.UserMessage(err)})
+		respondError(w, 502, scheduler.UserMessage(err))
 		return
 	}
 	if token.RefreshToken == "" {
-		respond(w, 400, map[string]string{"error": "Google did not grant offline access. Reconnect and allow the requested access."})
+		respondError(w, 400, "Google did not grant offline access. Reconnect and allow the requested access.")
 		return
 	}
 	if c.AccountID != account || c.CalendarID == "" {
-		calendar, err := s.db.SchedulerGoogleDestination(r.Context(), account)
-		if err != nil {
-			failure(w, err)
+		calendar, calErr := s.db.SchedulerGoogleDestination(r.Context(), account)
+		if calErr != nil {
+			failure(w, calErr)
 			return
 		}
 		if calendar == "" {
-			calendar, err = client.CreateCalendar(r.Context(), token.AccessToken)
+			calendar, calErr = client.CreateCalendar(r.Context(), token.AccessToken)
 		}
-		if err != nil {
-			respond(w, 502, map[string]string{"error": scheduler.UserMessage(err)})
+		if calErr != nil {
+			respondError(w, 502, scheduler.UserMessage(calErr))
 			return
 		}
 		c.CalendarID = calendar
@@ -150,14 +152,14 @@ func (s *Server) schedulerGoogleCallback(w http.ResponseWriter, r *http.Request)
 		failure(w, err)
 		return
 	}
-	http.Redirect(w, r, "/weekly-scheduler?google=connected", 303)
+	http.Redirect(w, r, "/weekly-scheduler?google=connected", http.StatusSeeOther)
 }
 func (s *Server) googleAccess(ctx context.Context, c *database.SchedulerGoogleConnection) (string, error) {
 	if len(c.Credentials) == 0 {
-		return "", errors.New("Google Calendar is disconnected")
+		return "", errGoogleDisconnected
 	}
 	if !s.googleConfigured() {
-		return "", errors.New("Google Calendar configuration is missing")
+		return "", errGoogleConfigMissing
 	}
 	if c.ReconnectRequired {
 		return "", scheduler.ErrGoogleReconnect
@@ -176,7 +178,7 @@ func (s *Server) googleAccess(ctx context.Context, c *database.SchedulerGoogleCo
 	if token.Expiry.After(s.schedulerNow().Add(time.Minute)) {
 		return token.AccessToken, nil
 	}
-	fresh, err := s.googleClient().Token(ctx, url.Values{"client_id": {s.config.SchedulerGoogleClientID}, "client_secret": {s.config.SchedulerGoogleClientSecret.Reveal()}, "refresh_token": {token.RefreshToken}, "grant_type": {"refresh_token"}})
+	fresh, err := s.googleClient().Token(ctx, url.Values{paramClientID: {s.config.SchedulerGoogleClientID}, "client_secret": {s.config.SchedulerGoogleClientSecret.Reveal()}, grantRefreshToken: {token.RefreshToken}, "grant_type": {grantRefreshToken}})
 	if err != nil {
 		s.recordGoogleError(ctx, c, err)
 		return "", err
@@ -214,13 +216,13 @@ func (s *Server) schedulerGoogleCalendars(w http.ResponseWriter, r *http.Request
 	}
 	token, err := s.googleAccess(r.Context(), &c)
 	if err != nil {
-		respond(w, 503, map[string]string{"error": scheduler.UserMessage(err)})
+		respondError(w, 503, scheduler.UserMessage(err))
 		return
 	}
 	calendars, err := s.googleClient().Calendars(r.Context(), token)
 	if err != nil {
 		s.recordGoogleError(r.Context(), &c, err)
-		respond(w, 502, map[string]string{"error": scheduler.UserMessage(err)})
+		respondError(w, 502, scheduler.UserMessage(err))
 		return
 	}
 	selected := map[string]bool{}
@@ -235,7 +237,7 @@ func (s *Server) schedulerGoogleCalendars(w http.ResponseWriter, r *http.Request
 		calendar.Selected = selected[calendar.ID] || (calendar.Primary && selected["primary"])
 		result = append(result, calendar)
 	}
-	respond(w, 200, map[string]any{"calendars": result, "revision": c.Revision})
+	respond(w, 200, map[string]any{"calendars": result, keyRevision: c.Revision})
 }
 func (s *Server) schedulerGoogleSelect(w http.ResponseWriter, r *http.Request) {
 	unlock, lockErr := s.lockGoogleConnection(r.Context())
@@ -260,17 +262,17 @@ func (s *Server) schedulerGoogleSelect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(input.CalendarIDs) > 50 {
-		respond(w, 400, map[string]string{"error": "Select at most 50 busy calendars"})
+		respondError(w, 400, "Select at most 50 busy calendars")
 		return
 	}
 	token, err := s.googleAccess(r.Context(), &c)
 	if err != nil {
-		respond(w, 503, map[string]string{"error": scheduler.UserMessage(err)})
+		respondError(w, 503, scheduler.UserMessage(err))
 		return
 	}
 	calendars, err := s.googleClient().Calendars(r.Context(), token)
 	if err != nil {
-		respond(w, 502, map[string]string{"error": scheduler.UserMessage(err)})
+		respondError(w, 502, scheduler.UserMessage(err))
 		return
 	}
 	valid := map[string]bool{}
@@ -282,7 +284,7 @@ func (s *Server) schedulerGoogleSelect(w http.ResponseWriter, r *http.Request) {
 	seen := map[string]bool{}
 	for _, id := range input.CalendarIDs {
 		if !valid[id] || seen[id] {
-			respond(w, 400, map[string]string{"error": "Select unique calendars from the available list"})
+			respondError(w, 400, "Select unique calendars from the available list")
 			return
 		}
 		seen[id] = true
@@ -345,12 +347,29 @@ func googleWeekRange(week string, now time.Time) (time.Time, time.Time, error) {
 	return from, to, err
 }
 func googleBusy(c database.SchedulerGoogleConnection) []scheduler.Busy {
-	result := []scheduler.Busy{}
+	result := make([]scheduler.Busy, 0, len(c.Busy))
 	for i, b := range c.Busy {
 		result = append(result, scheduler.Busy{ID: fmt.Sprintf("google:%s:%d", b.CalendarID, i), Title: "Google busy", Start: b.Start, End: b.End})
 	}
 	return result
 }
+
+// googleError is a Google sync failure whose text reaches the user as is, so it
+// may start with a capital.
+type googleError string
+
+func (e googleError) Error() string { return string(e) }
+
+const (
+	errGoogleDisconnected  googleError = "Google Calendar is disconnected"
+	errGoogleConfigMissing googleError = "Google Calendar configuration is missing"
+	errGoogleChanged       googleError = "Google connection changed during availability refresh; retry"
+	errGoogleExportChanged googleError = "Google connection changed during export"
+	errGoogleIdentity      googleError = "Google account or destination identity is missing; reconnect"
+	errGoogleAvailability  googleError = "Google availability check failed; nothing was saved. Retry shortly"
+)
+
+var errGoogleDestination = errors.New("mapped Google destination changed; reconnect to the original calendar")
 
 const schedulerGoogleCacheTTL = 5 * time.Minute
 
@@ -379,16 +398,7 @@ func (s *Server) fetchSchedulerAvailability(ctx context.Context, week string, fo
 	if err != nil {
 		return nil, err
 	}
-	for _, session := range doc.Sessions {
-		if session.Plan != nil && session.Plan.End.After(s.schedulerNow()) {
-			if session.Plan.Start.Before(from) {
-				from = session.Plan.Start.Add(-24 * time.Hour)
-			}
-			if session.Plan.End.After(to) {
-				to = session.Plan.End.Add(24 * time.Hour)
-			}
-		}
-	}
+	from, to = widenForPlans(doc, from, to, s.schedulerNow())
 	if !force && googleCacheCovers(observed, from, to, s.schedulerNow()) {
 		return googleBusy(observed), nil
 	}
@@ -403,12 +413,34 @@ func (s *Server) fetchSchedulerAvailability(ctx context.Context, week string, fo
 		return nil, err
 	}
 	if c.Revision != observed.Revision || len(c.Credentials) == 0 {
-		return nil, errors.New("Google connection changed during availability refresh; retry")
+		return nil, errGoogleChanged
 	}
 	advanced := c.AvailabilityRevision > observed.AvailabilityRevision
 	if googleCacheCovers(c, from, to, s.schedulerNow()) && (!force || (coalesce && advanced)) {
 		return googleBusy(c), nil
 	}
+	return s.refreshAvailability(ctx, c, from, to)
+}
+
+// widenForPlans extends from and to so they cover, with a day to spare, every
+// planned session that has not ended by now.
+func widenForPlans(doc scheduler.Document, from, to, now time.Time) (time.Time, time.Time) {
+	for _, session := range doc.Sessions {
+		if session.Plan != nil && session.Plan.End.After(now) {
+			if session.Plan.Start.Before(from) {
+				from = session.Plan.Start.Add(-24 * time.Hour)
+			}
+			if session.Plan.End.After(to) {
+				to = session.Plan.End.Add(24 * time.Hour)
+			}
+		}
+	}
+	return from, to
+}
+
+// refreshAvailability fetches busy times from Google for connection c and
+// stores them, unless the connection changed meanwhile.
+func (s *Server) refreshAvailability(ctx context.Context, c database.SchedulerGoogleConnection, from, to time.Time) ([]scheduler.Busy, error) {
 	token, err := s.googleAccess(ctx, &c)
 	if err != nil {
 		return googleBusy(c), err
@@ -424,7 +456,7 @@ func (s *Server) fetchSchedulerAvailability(ctx context.Context, week string, fo
 		return nil, err
 	}
 	if current.Revision != c.Revision || len(current.Credentials) == 0 {
-		return nil, errors.New("Google connection changed during availability refresh; retry")
+		return nil, errGoogleChanged
 	}
 	now := s.schedulerNow().UTC()
 	current.Busy = busy
@@ -449,7 +481,7 @@ func (s *Server) schedulerGoogleRefresh(w http.ResponseWriter, r *http.Request) 
 	}
 	busy, err := s.fetchSchedulerAvailability(r.Context(), input.Week, true, true)
 	if err != nil {
-		respond(w, 503, map[string]string{"error": scheduler.UserMessage(err)})
+		respondError(w, 503, scheduler.UserMessage(err))
 		return
 	}
 	if _, err = s.db.SchedulerWeek(r.Context(), input.Week, s.schedulerNow(), busy); err != nil {
@@ -461,35 +493,40 @@ func (s *Server) schedulerGoogleRefresh(w http.ResponseWriter, r *http.Request) 
 
 // Connection changes wait for a running export batch before changing its authority.
 func (s *Server) lockGoogleConnection(ctx context.Context) (func(), error) {
-	conn, err := s.db.DB.Conn(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if _, err = conn.ExecContext(ctx, `SELECT pg_advisory_lock(724193621)`); err != nil {
-		conn.Close()
-		return nil, err
-	}
-	return func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_, _ = conn.ExecContext(cleanup, `SELECT pg_advisory_unlock(724193621)`)
-		conn.Close()
-	}, nil
+	return s.advisoryLock(ctx, `SELECT pg_advisory_lock(724193621)`, `SELECT pg_advisory_unlock(724193621)`)
 }
 
 func (s *Server) lockGoogleAvailability(ctx context.Context) (func(), error) {
+	return s.advisoryLock(ctx, `SELECT pg_advisory_lock(724193622)`, `SELECT pg_advisory_unlock(724193622)`)
+}
+
+// advisoryLock takes a PostgreSQL advisory lock on its own connection with
+// lockSQL and returns the function that releases it with unlockSQL.
+func (s *Server) advisoryLock(ctx context.Context, lockSQL, unlockSQL string) (func(), error) {
 	conn, err := s.db.DB.Conn(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if _, err = conn.ExecContext(ctx, `SELECT pg_advisory_lock(724193622)`); err != nil {
-		conn.Close()
+	if _, err = conn.ExecContext(ctx, lockSQL); err != nil {
+		_ = conn.Close() // the lock error is the one to report
 		return nil, err
 	}
-	return func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_, _ = conn.ExecContext(cleanup, `SELECT pg_advisory_unlock(724193622)`)
-		conn.Close()
-	}, nil
+	return heldLock{conn: conn, unlockSQL: unlockSQL}.release, nil
+}
+
+// heldLock is an advisory lock held on conn.
+type heldLock struct {
+	conn      *sql.Conn
+	unlockSQL string
+}
+
+// release unlocks and returns the connection. It runs after the request may
+// have ended, so it has its own short deadline.
+func (l heldLock) release() {
+	cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, _ = l.conn.ExecContext(cleanup, l.unlockSQL) // best effort: the caller has already finished its work
+	if err := l.conn.Close(); err != nil {
+		log.Printf("scheduler: close advisory lock connection: %v", err)
+	}
 }

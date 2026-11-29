@@ -1,13 +1,15 @@
 package server
 
 import (
-	"github.com/michael-duren/career-strategy/internal/config"
-	"golang.org/x/crypto/bcrypt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/michael-duren/career-strategy/internal/config"
 )
 
 func TestAuthAndOrigin(t *testing.T) {

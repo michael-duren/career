@@ -6,8 +6,9 @@ import (
 	"log"
 	"slices"
 
-	"github.com/michael-duren/career-strategy/internal/modules"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/michael-duren/career-strategy/internal/modules"
 )
 
 // mcpEntryTools take an MCP kind name and work on any module's entries.

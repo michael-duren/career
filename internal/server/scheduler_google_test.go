@@ -60,11 +60,11 @@ func newGoogleFixture(t *testing.T, count int) *googleFixture {
 		}
 		id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 		switch r.Method {
-		case "PUT", "POST":
+		case http.MethodPut, http.MethodPost:
 			var event scheduler.GoogleEvent
 			if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
 				t.Error(err)
-				w.WriteHeader(400)
+				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 			f.writes = append(f.writes, event.ID)
@@ -76,32 +76,32 @@ func newGoogleFixture(t *testing.T, count int) *googleFixture {
 				w.WriteHeader(status)
 				return
 			}
-			if r.Method == "PUT" {
+			if r.Method == http.MethodPut {
 				if _, ok := f.events[event.ID]; !ok {
-					w.WriteHeader(404)
+					w.WriteHeader(http.StatusNotFound)
 					return
 				}
 			}
 			if f.tombstones[event.ID] {
-				if r.Method == "POST" {
-					w.WriteHeader(409)
+				if r.Method == http.MethodPost {
+					w.WriteHeader(http.StatusConflict)
 				} else {
-					w.WriteHeader(410)
+					w.WriteHeader(http.StatusGone)
 				}
 				return
 			}
 			f.events[event.ID] = event
-		case "DELETE":
+		case http.MethodDelete:
 			f.deletes = append(f.deletes, id)
 			delete(f.events, id)
 		default:
 			t.Errorf("unexpected Google request %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(400)
+			w.WriteHeader(http.StatusBadRequest)
 		}
 	}))
 	t.Cleanup(provider.Close)
 	f.s.schedulerGoogleClient = &scheduler.GoogleClient{HTTP: provider.Client(), APIBase: provider.URL}
-	token, _ := json.Marshal(scheduler.GoogleToken{AccessToken: "access", RefreshToken: "refresh", Expiry: time.Now().Add(365 * 24 * time.Hour)})
+	token := mustJSON(t, scheduler.GoogleToken{AccessToken: "access", RefreshToken: "refresh", Expiry: time.Now().Add(365 * 24 * time.Hour)})
 	sealed, err := scheduler.SealGoogleSecret(f.s.config.SchedulerSecretKey, token)
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func newGoogleFixture(t *testing.T, count int) *googleFixture {
 	}
 	doc := scheduler.New()
 	doc.Settings.TimeZone = "UTC"
-	for i := 0; i < count; i++ {
+	for i := range count {
 		id := fmt.Sprintf("session-%03d", i)
 		start := f.now.Add(time.Duration(5+(i/8)*24+i%8) * time.Hour)
 		doc.Sessions[id] = scheduler.Session{ID: id, Date: start.Format("2006-01-02"), Assignment: scheduler.Assignment{Title: id}, State: "accepted", Plan: &scheduler.Plan{Start: start, End: start.Add(30 * time.Minute)}}
@@ -141,7 +141,7 @@ func (f *googleFixture) sync(t *testing.T, periodic bool) {
 func TestSchedulerGoogleBoundedRetryAdvances(t *testing.T) {
 	f := newGoogleFixture(t, 47)
 	// Pre-existing remote identities make each logical write one HTTP request.
-	for i := 0; i < 47; i++ {
+	for i := range 47 {
 		id := scheduler.GoogleEventID("account", fmt.Sprintf("session-%03d", i))
 		f.events[id] = scheduler.GoogleEvent{ID: id}
 	}
@@ -168,7 +168,7 @@ func TestSchedulerGoogleBoundedRetryAdvances(t *testing.T) {
 			}
 		}
 	}
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		f.sync(t, false)
 	}
 	mappings, err := f.s.db.SchedulerGoogleMappings(context.Background(), "account")
@@ -212,7 +212,7 @@ func TestSchedulerGoogleReadCacheAndFreshPlanning(t *testing.T) {
 
 func TestSchedulerGooglePeriodicCursorRestoresEntireRemoteSet(t *testing.T) {
 	f := newGoogleFixture(t, 47)
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		f.sync(t, false)
 	}
 	// Ordinary retries avoid healthy writes. Periodic reconciliation must still
@@ -223,7 +223,7 @@ func TestSchedulerGooglePeriodicCursorRestoresEntireRemoteSet(t *testing.T) {
 	}
 	deletedID := scheduler.GoogleEventID("account", "session-030")
 	delete(f.events, deletedID)
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		f.sync(t, true)
 	}
 	mappings, err := f.s.db.SchedulerGoogleMappings(context.Background(), "account")
@@ -246,7 +246,7 @@ func TestSchedulerGoogleChangedPlanDuringBatchKeepsNewGeneration(t *testing.T) {
 	f := newGoogleFixture(t, 3)
 	var changed bool
 	f.hook = func(r *http.Request) {
-		if r.Method != "PUT" || changed {
+		if r.Method != http.MethodPut || changed {
 			return
 		}
 		changed = true
@@ -284,7 +284,7 @@ func TestSchedulerGoogleChangedPlanDuringBatchKeepsNewGeneration(t *testing.T) {
 func TestSchedulerGoogleCancellationAndReconnectPreserveIdentities(t *testing.T) {
 	f := newGoogleFixture(t, 4)
 	ctx, cancel := context.WithCancel(context.Background())
-	f.hook = func(r *http.Request) {
+	f.hook = func(_ *http.Request) {
 		if len(f.writes) >= 2 {
 			cancel()
 		}
@@ -494,7 +494,7 @@ func TestSchedulerGoogleOverlappingRefreshCoalescesAcrossServers(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	close(release)
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		if err := <-errors; err != nil {
 			t.Fatal(err)
 		}
@@ -551,7 +551,7 @@ func TestSchedulerGoogleManualRefreshOneQueryAndLocalSaveSurvivesExportFailure(t
 		t.Fatal(err)
 	}
 	plan := &scheduler.Plan{Start: f.now.Add(5 * time.Hour), End: f.now.Add(6 * time.Hour)}
-	raw, _ := json.Marshal(scheduler.Mutation{Action: "session", Week: week.Week, Revision: week.Revision, Session: &scheduler.Session{Date: week.Week, Assignment: scheduler.Assignment{Title: "Locally saved"}, Plan: plan}})
+	raw := mustJSON(t, scheduler.Mutation{Action: "session", Week: week.Week, Revision: week.Revision, Session: &scheduler.Session{Date: week.Week, Assignment: scheduler.Assignment{Title: "Locally saved"}, Plan: plan}})
 	write := h.do("POST", "/api/scheduler/mutate", string(raw), headers, true)
 	if write.Code != 200 {
 		t.Fatalf("local save=%d %s", write.Code, write.Body.String())
@@ -576,7 +576,7 @@ func TestSchedulerGoogleManualRefreshOneQueryAndLocalSaveSurvivesExportFailure(t
 	}
 	// Fresh provider failure keeps the next proposal uncommitted for client retry.
 	f.failBusy = true
-	raw, _ = json.Marshal(scheduler.Mutation{Action: "session", Week: saved.Week, Revision: saved.Revision, Session: &scheduler.Session{Date: saved.Week, Assignment: scheduler.Assignment{Title: "Draft"}, Plan: &scheduler.Plan{Start: plan.End, End: plan.End.Add(time.Hour)}}})
+	raw = mustJSON(t, scheduler.Mutation{Action: "session", Week: saved.Week, Revision: saved.Revision, Session: &scheduler.Session{Date: saved.Week, Assignment: scheduler.Assignment{Title: "Draft"}, Plan: &scheduler.Plan{Start: plan.End, End: plan.End.Add(time.Hour)}}})
 	write = h.do("POST", "/api/scheduler/mutate", string(raw), headers, true)
 	if write.Code != 503 || !strings.Contains(write.Body.String(), "draft is kept") {
 		t.Fatalf("failed check accepted draft: %d %s", write.Code, write.Body.String())
@@ -594,7 +594,7 @@ func TestSchedulerGoogleWorkerAndDisconnectShareAuthorityLock(t *testing.T) {
 	release := make(chan struct{})
 	var once sync.Once
 	f.hook = func(r *http.Request) {
-		if r.Method == "PUT" {
+		if r.Method == http.MethodPut {
 			once.Do(func() { close(entered); <-release })
 		}
 	}
@@ -609,7 +609,7 @@ func TestSchedulerGoogleWorkerAndDisconnectShareAuthorityLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(map[string]string{"revision": c.Revision})
+	raw := mustJSON(t, map[string]string{"revision": c.Revision})
 	disconnected := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		disconnected <- h.do("POST", "/api/scheduler/google/disconnect", string(raw), map[string]string{"Origin": testOrigin, "Content-Type": "application/json"}, true)
@@ -649,7 +649,7 @@ func TestSchedulerGoogleWorkerAndDisconnectShareAuthorityLock(t *testing.T) {
 
 func TestSchedulerGooglePeriodicFailureQueuesRetryAndAdvancesCursor(t *testing.T) {
 	f := newGoogleFixture(t, 27)
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		f.sync(t, false)
 	}
 	before := len(f.writes)
@@ -678,7 +678,7 @@ func TestSchedulerGoogleRevocationPersistsAfterConcurrentHealthWrite(t *testing.
 	f.failWrite = 1
 	f.writeFailureStatus = 401
 	f.hook = func(r *http.Request) {
-		if r.Method != "PUT" {
+		if r.Method != http.MethodPut {
 			return
 		}
 		c, err := f.s.db.SchedulerGoogle(context.Background())
@@ -706,13 +706,13 @@ func TestSchedulerGoogleRevocationPersistsAfterConcurrentHealthWrite(t *testing.
 
 func TestSchedulerGooglePersistentFirstFailureCannotStarveLaterWork(t *testing.T) {
 	f := newGoogleFixture(t, 47)
-	for i := 0; i < 47; i++ {
+	for i := range 47 {
 		id := scheduler.GoogleEventID("account", fmt.Sprintf("session-%03d", i))
 		f.events[id] = scheduler.GoogleEvent{ID: id}
 	}
 	first := scheduler.GoogleEventID("account", "session-000")
 	f.failingID = first
-	for cycle := 0; cycle < 4; cycle++ {
+	for cycle := range 4 {
 		before := len(f.writes)
 		_ = f.s.syncSchedulerGoogle(context.Background(), f.now, cycle%2 == 1)
 		if len(f.writes)-before > 20 {
@@ -739,7 +739,7 @@ func TestSchedulerGooglePersistentFirstFailureCannotStarveLaterWork(t *testing.T
 		t.Fatalf("failed event lost pending outbox: %d %v", gen, err)
 	}
 	f.failingID = ""
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		f.sync(t, false)
 	}
 	if f.events[first].Summary != "session-000" {

@@ -6,12 +6,13 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
-	"golang.org/x/crypto/bcrypt"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 func publicPagePath(path string) bool {
@@ -35,7 +36,15 @@ func (s *Server) pageAccess(next http.Handler) http.Handler {
 
 func (s *Server) token() string {
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
-	b, _ := json.Marshal(map[string]any{"username": s.config.Username, "exp": time.Now().Add(24 * time.Hour).Unix()})
+	// Fields are in sorted key order, as the claims were when they were a map.
+	claims := struct {
+		Exp      int64  `json:"exp"`
+		Username string `json:"username"`
+	}{Exp: time.Now().Add(24 * time.Hour).Unix(), Username: s.config.Username}
+	b, err := json.Marshal(claims)
+	if err != nil { // an int64 and a string always marshal
+		return ""
+	}
 	payload := header + "." + base64.RawURLEncoding.EncodeToString(b)
 	mac := hmac.New(sha256.New, []byte(s.config.JWTSecret))
 	mac.Write([]byte(payload))
@@ -79,14 +88,14 @@ func (s *Server) authenticated(r *http.Request) bool {
 	}
 	return json.Unmarshal(b, &claims) == nil && claims.Username == s.config.Username && claims.Exp > time.Now().Unix()
 }
-func (s *Server) cookie(w http.ResponseWriter, value string, max int) {
-	http.SetCookie(w, &http.Cookie{Name: "session", Value: value, Path: "/", HttpOnly: true, Secure: strings.HasPrefix(s.config.PublicOrigin, "https://"), SameSite: http.SameSiteLaxMode, MaxAge: max})
+func (s *Server) cookie(w http.ResponseWriter, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: "session", Value: value, Path: "/", HttpOnly: true, Secure: strings.HasPrefix(s.config.PublicOrigin, "https://"), SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
 }
 func (s *Server) private(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		if !s.authenticated(r) {
-			respond(w, 401, map[string]string{"error": "Sign in to access your content."})
+			respondError(w, 401, "Sign in to access your content.")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -94,7 +103,7 @@ func (s *Server) private(next http.Handler) http.Handler {
 }
 func (s *Server) mutation(w http.ResponseWriter, r *http.Request, mediaTypes ...string) bool {
 	if r.Header.Get("Origin") != s.config.PublicOrigin {
-		respond(w, 403, map[string]string{"error": "Invalid origin"})
+		respondError(w, 403, "Invalid origin")
 		return false
 	}
 	expected := "application/json"
@@ -102,7 +111,7 @@ func (s *Server) mutation(w http.ResponseWriter, r *http.Request, mediaTypes ...
 		expected = mediaTypes[0]
 	}
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), expected) {
-		respond(w, 415, map[string]string{"error": expected + " required"})
+		respondError(w, 415, expected+" required")
 		return false
 	}
 	return true
@@ -122,7 +131,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	a := s.attempts[host]
 	if a.count >= 10 || len(s.attempts) >= 10000 {
 		s.mu.Unlock()
-		respond(w, 429, map[string]string{"error": "Too many login attempts; retry later."})
+		respondError(w, 429, "Too many login attempts; retry later.")
 		return
 	}
 	if a.count == 0 {
@@ -139,12 +148,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.config.PasswordHash == "" {
-		respond(w, 503, map[string]string{"error": "Set AUTH_PASSWORD_HASH to enable login."})
+		respondError(w, 503, "Set AUTH_PASSWORD_HASH to enable login.")
 		return
 	}
 	validPassword := bcrypt.CompareHashAndPassword([]byte(s.config.PasswordHash), []byte(input.Password)) == nil
 	if subtle.ConstantTimeCompare([]byte(input.Username), []byte(s.config.Username)) != 1 || !validPassword {
-		respond(w, 401, map[string]string{"error": "Invalid credentials"})
+		respondError(w, 401, "Invalid credentials")
 		return
 	}
 	s.mu.Lock()

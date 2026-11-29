@@ -2,11 +2,13 @@ package server
 
 import (
 	"errors"
-	"github.com/go-chi/chi/v5"
-	"github.com/michael-duren/career-strategy/internal/database"
-	"github.com/michael-duren/career-strategy/internal/scheduler"
 	"net/http"
 	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/michael-duren/career-strategy/internal/database"
+	"github.com/michael-duren/career-strategy/internal/scheduler"
 )
 
 func (s *Server) registerScheduler(r chi.Router) {
@@ -24,7 +26,7 @@ func (s *Server) schedulerNow() time.Time {
 	return time.Now()
 }
 func (s *Server) schedulerWeek(w http.ResponseWriter, r *http.Request) {
-	week := r.URL.Query().Get("week")
+	week := r.URL.Query().Get(kindWeek)
 	if zone := r.URL.Query().Get("timeZone"); zone != "" {
 		if err := s.db.SchedulerInitializeTimeZone(r.Context(), zone); err != nil {
 			failure(w, err)
@@ -48,7 +50,7 @@ func (s *Server) schedulerGoalHours(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"goals": goals})
+	respond(w, 200, map[string]any{keyGoals: goals})
 }
 func (s *Server) schedulerMutate(w http.ResponseWriter, r *http.Request) {
 	if !s.mutation(w, r) {
@@ -63,7 +65,7 @@ func (s *Server) schedulerMutate(w http.ResponseWriter, r *http.Request) {
 	if input.Action != "actual" && input.Action != "clearActual" && input.Action != "cancel" && input.Action != "endRule" {
 		busy, err = s.schedulerPlanningAvailability(r.Context(), input.Week)
 		if err != nil {
-			respond(w, 503, map[string]string{"error": "Google availability check failed; your draft is kept. Retry or disconnect Google."})
+			respondError(w, 503, "Google availability check failed; your draft is kept. Retry or disconnect Google.")
 			return
 		}
 	}
@@ -75,7 +77,7 @@ func (s *Server) schedulerMutate(w http.ResponseWriter, r *http.Request) {
 			if conflict != nil {
 				ids = conflict.IDs
 			}
-			respond(w, 409, map[string]any{"error": err.Error(), "current": out, "conflictIds": ids})
+			respond(w, 409, map[string]any{keyError: err.Error(), "current": out, "conflictIds": ids})
 			return
 		}
 		failure(w, err)

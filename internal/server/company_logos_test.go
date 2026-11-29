@@ -41,15 +41,15 @@ func encodePNG(t *testing.T, img image.Image) []byte {
 }
 
 var (
-	white  = color.NRGBA{255, 255, 255, 255}
-	black  = color.NRGBA{0, 0, 0, 255}
-	purple = color.NRGBA{120, 60, 200, 255}
-	clear  = color.NRGBA{}
+	white       = color.NRGBA{255, 255, 255, 255}
+	black       = color.NRGBA{0, 0, 0, 255}
+	purple      = color.NRGBA{120, 60, 200, 255}
+	transparent = color.NRGBA{}
 )
 
 // coverage is the share of mask pixels at least half opaque, and whether the
 // centre (the mark) and the corner (the background) are inked.
-func coverage(m *image.NRGBA) (share float64, centre, corner bool) {
+func coverage(m *image.NRGBA) (float64, bool, bool) {
 	b := m.Bounds()
 	var on int
 	for y := b.Min.Y; y < b.Max.Y; y++ {
@@ -83,17 +83,17 @@ func TestRamp(t *testing.T) {
 
 func TestInkMask(t *testing.T) {
 	// A white glyph knocked out of a purple tile with transparent corners.
-	badge := icon(64, clear, white)
+	badge := icon(64, transparent, white)
 	for y := 4; y < 60; y++ {
 		for x := 4; x < 60; x++ {
-			if badge.NRGBAAt(x, y) == clear {
+			if badge.NRGBAAt(x, y) == transparent {
 				badge.SetNRGBA(x, y, purple)
 			}
 		}
 	}
 	// A two-color mark on transparent (left half purple, right half white): the rim is
 	// mixed, so it is a logo in two colors, not a tile, and keeps its whole silhouette.
-	twoTone := icon(64, clear, purple)
+	twoTone := icon(64, transparent, purple)
 	for y := 16; y < 48; y++ {
 		for x := 32; x < 48; x++ {
 			twoTone.SetNRGBA(x, y, white)
@@ -107,13 +107,13 @@ func TestInkMask(t *testing.T) {
 	}{
 		{"mark on white", icon(64, white, purple), true, true},
 		{"white mark on a full-bleed tile", icon(64, purple, white), true, true},
-		{"silhouette on transparent", icon(64, clear, purple), true, true},
+		{"silhouette on transparent", icon(64, transparent, purple), true, true},
 		{"badge keeps the knocked-out mark", badge, true, true},
 		{"two-color mark keeps its silhouette", twoTone, true, true},
 		{"solid square", icon(64, black, black), false, false},
 		{"nearly solid silhouette (94%) is refused", tile(1), false, false},
 		{"silhouette just under 90% is kept", tile(2), true, true},
-		{"blank", icon(64, clear, clear), false, false},
+		{"blank", icon(64, transparent, transparent), false, false},
 		{"too small", icon(4, white, black), false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -190,9 +190,9 @@ func logoServer(t *testing.T, hits *atomic.Int32) *httptest.Server {
 			w.Header().Set("Content-Type", "image/png")
 			_, _ = w.Write(good)
 		case "broken.example":
-			w.WriteHeader(500)
+			w.WriteHeader(http.StatusInternalServerError)
 		case "limited.example":
-			w.WriteHeader(429)
+			w.WriteHeader(http.StatusTooManyRequests)
 		case "big.example":
 			_, _ = w.Write(append(append([]byte{}, good...), make([]byte, maxLogoBytes)...))
 		case "huge.example":
@@ -200,7 +200,7 @@ func logoServer(t *testing.T, hits *atomic.Int32) *httptest.Server {
 		case "html.example":
 			_, _ = w.Write([]byte("<!doctype html><title>not an image</title>"))
 		default:
-			w.WriteHeader(404)
+			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write(good) // the real service sends a globe with its 404
 		}
 	}))
@@ -215,7 +215,7 @@ func TestCompanyLogo(t *testing.T) {
 	s := &Server{logoUpstream: upstream.URL + "/?domain=", now: func() time.Time { return now }}
 	get := func(domain string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		s.companyLogo(w, httptest.NewRequest("GET", "/api/companies/logo?domain="+domain, nil))
+		s.companyLogo(w, httptest.NewRequest(http.MethodGet, "/api/companies/logo?domain="+domain, nil))
 		return w
 	}
 
@@ -230,10 +230,10 @@ func TestCompanyLogo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := color.NRGBAModel.Convert(img.At(32, 32)).(color.NRGBA); c.A != 255 || c.R|c.G|c.B != 0 {
+	if c := as[color.NRGBA](t, color.NRGBAModel.Convert(img.At(32, 32))); c.A != 255 || c.R|c.G|c.B != 0 {
 		t.Fatalf("centre pixel %v, want opaque black", c)
 	}
-	if c := color.NRGBAModel.Convert(img.At(0, 0)).(color.NRGBA); c.A != 0 {
+	if c := as[color.NRGBA](t, color.NRGBAModel.Convert(img.At(0, 0))); c.A != 0 {
 		t.Fatalf("corner pixel %v, want transparent", c)
 	}
 	// www. and case are normalised, so this is the same host and comes from the cache.
@@ -272,7 +272,7 @@ func TestCompanyLogoOutcomesAndTTLs(t *testing.T) {
 			s := &Server{logoUpstream: upstream.URL + "/?domain=", now: func() time.Time { return now }}
 			get := func() *httptest.ResponseRecorder {
 				w := httptest.NewRecorder()
-				s.companyLogo(w, httptest.NewRequest("GET", "/api/companies/logo?domain="+tc.domain, nil))
+				s.companyLogo(w, httptest.NewRequest(http.MethodGet, "/api/companies/logo?domain="+tc.domain, nil))
 				return w
 			}
 			w := get()

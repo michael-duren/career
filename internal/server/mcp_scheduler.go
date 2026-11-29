@@ -7,9 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/scheduler"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type scheduleWeekInput struct {
@@ -25,6 +26,7 @@ type scheduleAssignmentInput struct {
 
 type saveScheduleSessionInput struct {
 	scheduleAssignmentInput
+
 	Revision string `json:"revision" jsonschema:"schedule revision from get_weekly_schedule"`
 	ID       string `json:"id,omitempty" jsonschema:"session ID to edit; omit to create a one-off session"`
 	Date     string `json:"date" jsonschema:"scheduling date YYYY-MM-DD; overnight work belongs to the date it started on"`
@@ -40,6 +42,7 @@ type removeScheduleSessionInput struct {
 
 type saveScheduleRuleInput struct {
 	scheduleAssignmentInput
+
 	Revision        string `json:"revision" jsonschema:"schedule revision from get_weekly_schedule"`
 	ID              string `json:"id,omitempty" jsonschema:"rule ID to change; omit to create a weekly rule. A change ends the old rule before effectiveFrom and starts a new rule ID"`
 	Weekday         int    `json:"weekday" jsonschema:"day of week, 1=Monday through 7=Sunday"`
@@ -95,155 +98,176 @@ func (s *Server) addSchedulerTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "get_weekly_schedule", Description: "Read one week (Monday to Sunday) of the weekly schedule: settings and time zone, day windows, planned and recorded sessions, recurring weekly rules, goal hour summaries, Google busy time, warnings, and the revision every schedule write needs. Times are RFC 3339 instants; weekday 1 is Monday.",
 		Annotations: readOnly,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in scheduleWeekInput) (*mcp.CallToolResult, any, error) {
-		week, err := s.scheduleWeek(ctx, in.Date)
-		if err != nil {
-			return nil, nil, err
-		}
-		busy, availabilityErr := s.schedulerAvailability(ctx, week)
-		out, err := s.db.SchedulerWeek(ctx, week, s.schedulerNow(), busy)
-		if err != nil {
-			return nil, nil, scheduleToolError(err)
-		}
-		if availabilityErr != nil {
-			out.Warnings = append(out.Warnings, "Google availability is stale or unavailable; refresh before planning")
-		}
-		return nil, out, nil
-	})
+	}, s.getWeeklyScheduleTool)
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "save_schedule_session", Description: "Create a one-off planned session that starts in the future, or edit an existing session's plan at any time, past ones included (a checked-off or skipped session keeps that outcome at its new time unless moved to a later day or off a goal; sessions with explicit recorded times are edited with record_schedule_actual). Assign it to a goal (optionally a subgoal, or a new subgoal via newStepTitle) or give a title for a fixed commitment. Editing an occurrence of a recurring rule changes that date only; use save_schedule_rule for the rule. Rejected when it overlaps other plans or busy time, or falls outside the day window. Requires edit access.",
 		Annotations: &mcp.ToolAnnotations{Title: "Save schedule session", DestructiveHint: new(bool), OpenWorldHint: new(bool)},
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in saveScheduleSessionInput) (*mcp.CallToolResult, any, error) {
-		if !canWrite(req) {
-			return nil, nil, errNeedsWrite
-		}
-		if !scheduler.ValidDate(in.Date) {
-			return nil, nil, invalidInput("date must be YYYY-MM-DD")
-		}
+	}, s.saveScheduleSessionTool)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "remove_schedule_session", Description: "Cancel a session, past or future; it stays listed with state=canceled so the date keeps no plan, and a check-off or skip on it is cleared. scope=future also ends its recurring rule from this occurrence on (from today for a past occurrence). A recorded unplanned log is deleted; sessions with explicit recorded times are kept (use record_schedule_actual with status=skipped instead). Requires edit access.",
+		Annotations: &mcp.ToolAnnotations{Title: "Remove schedule session", DestructiveHint: &deleteIsDestructive, OpenWorldHint: new(bool)},
+	}, s.removeScheduleSessionTool)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "save_schedule_rule", Description: "Create or change a recurring weekly rule (for example every Monday 09:00 for 90 minutes). Changing a rule ends it the day before effectiveFrom and starts a replacement with a new ID, so earlier history is kept. New occurrences are generated automatically; the save is rejected and names the dates when an occurrence would overlap other plans. Requires edit access.",
+		Annotations: &mcp.ToolAnnotations{Title: "Save schedule rule", DestructiveHint: new(bool), OpenWorldHint: new(bool)},
+	}, s.saveScheduleRuleTool)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "end_schedule_rule", Description: "Delete a recurring weekly rule from a date on: the rule stops the day before from, and its later sessions that have not started or recorded work are removed. Earlier sessions and recorded work are kept. A rule that already ended before from is rejected; a rule ended on or before its first date is removed. Requires edit access.",
+		Annotations: &mcp.ToolAnnotations{Title: "End schedule rule", DestructiveHint: &deleteIsDestructive, IdempotentHint: true, OpenWorldHint: new(bool)},
+	}, s.endScheduleRuleTool)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "record_schedule_actual", Description: "Record work against the schedule. With sessionId: explicit saves the actual start and end, assumed checks the session off as done as planned (on or after its scheduled date), skipped marks it not done. Without sessionId: logs unplanned explicit work for goalId. Actual work must be on a goal and cannot end in the future. Requires edit access.",
+		Annotations: &mcp.ToolAnnotations{Title: "Record schedule actual work", DestructiveHint: new(bool), OpenWorldHint: new(bool)},
+	}, s.recordScheduleActualTool)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "update_schedule_settings", Description: "Replace schedule settings: IANA time zone, the default daily planning window, and optional windows per weekday or date. Times are HH:MM; set nextDay when a window ends after midnight. Read the current settings with get_weekly_schedule first. Requires edit access.",
+		Annotations: &mcp.ToolAnnotations{Title: "Update schedule settings", DestructiveHint: new(bool), IdempotentHint: true, OpenWorldHint: new(bool)},
+	}, s.updateScheduleSettingsTool)
+}
+
+// getWeeklyScheduleTool handles the get_weekly_schedule tool.
+func (s *Server) getWeeklyScheduleTool(ctx context.Context, _ *mcp.CallToolRequest, in scheduleWeekInput) (*mcp.CallToolResult, any, error) {
+	week, err := s.scheduleWeek(ctx, in.Date)
+	if err != nil {
+		return nil, nil, err
+	}
+	busy, availabilityErr := s.schedulerAvailability(ctx, week)
+	out, err := s.db.SchedulerWeek(ctx, week, s.schedulerNow(), busy)
+	if err != nil {
+		return nil, nil, scheduleToolError(err)
+	}
+	if availabilityErr != nil {
+		out.Warnings = append(out.Warnings, "Google availability is stale or unavailable; refresh before planning")
+	}
+	return nil, out, nil
+}
+
+// saveScheduleSessionTool handles the save_schedule_session tool.
+func (s *Server) saveScheduleSessionTool(ctx context.Context, req *mcp.CallToolRequest, in saveScheduleSessionInput) (*mcp.CallToolResult, any, error) {
+	if !canWrite(req) {
+		return nil, nil, errNeedsWrite
+	}
+	if !scheduler.ValidDate(in.Date) {
+		return nil, nil, invalidInput("date must be YYYY-MM-DD")
+	}
+	loc, err := s.scheduleLocation(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	start, err := scheduleTime(in.Start, loc, "start")
+	if err != nil {
+		return nil, nil, err
+	}
+	end, err := scheduleTime(in.End, loc, "end")
+	if err != nil {
+		return nil, nil, err
+	}
+	m := scheduler.Mutation{Action: "session", Revision: in.Revision, Week: scheduler.Monday(in.Date), ID: in.ID,
+		Session: &scheduler.Session{Date: in.Date, Assignment: in.assignment(), Plan: &scheduler.Plan{Start: start, End: end}}, NewStep: in.newStep()}
+	return s.scheduleMutate(ctx, m)
+}
+
+// removeScheduleSessionTool handles the remove_schedule_session tool.
+func (s *Server) removeScheduleSessionTool(ctx context.Context, req *mcp.CallToolRequest, in removeScheduleSessionInput) (*mcp.CallToolResult, any, error) {
+	if !canWrite(req) {
+		return nil, nil, errNeedsWrite
+	}
+	scope := ""
+	switch in.Scope {
+	case "", "occurrence":
+	case "future":
+		scope = "future"
+	default:
+		return nil, nil, invalidInput("scope must be occurrence or future")
+	}
+	week, err := s.scheduleSessionWeek(ctx, in.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.scheduleMutate(ctx, scheduler.Mutation{Action: "cancel", Revision: in.Revision, Week: week, ID: in.ID, Scope: scope})
+}
+
+// saveScheduleRuleTool handles the save_schedule_rule tool.
+func (s *Server) saveScheduleRuleTool(ctx context.Context, req *mcp.CallToolRequest, in saveScheduleRuleInput) (*mcp.CallToolResult, any, error) {
+	if !canWrite(req) {
+		return nil, nil, errNeedsWrite
+	}
+	if !scheduler.ValidDate(in.EffectiveFrom) {
+		return nil, nil, invalidInput("effectiveFrom must be YYYY-MM-DD")
+	}
+	m := scheduler.Mutation{Action: "rule", Revision: in.Revision, Week: scheduler.Monday(in.EffectiveFrom), ID: in.ID, NewStep: in.newStep(),
+		Rule: &scheduler.Rule{Weekday: in.Weekday, LocalStart: in.LocalStart, DurationMinutes: in.DurationMinutes, EffectiveFrom: in.EffectiveFrom, EffectiveTo: in.EffectiveTo, Assignment: in.assignment()}}
+	if in.ID != "" {
+		m.EffectiveFrom = in.EffectiveFrom
+	}
+	return s.scheduleMutate(ctx, m)
+}
+
+// endScheduleRuleTool handles the end_schedule_rule tool.
+func (s *Server) endScheduleRuleTool(ctx context.Context, req *mcp.CallToolRequest, in endScheduleRuleInput) (*mcp.CallToolResult, any, error) {
+	if !canWrite(req) {
+		return nil, nil, errNeedsWrite
+	}
+	if !scheduler.ValidDate(in.From) {
+		return nil, nil, invalidInput("from must be YYYY-MM-DD")
+	}
+	return s.scheduleMutate(ctx, scheduler.Mutation{Action: "endRule", Revision: in.Revision, Week: scheduler.Monday(in.From), ID: in.ID, EffectiveFrom: in.From})
+}
+
+// recordScheduleActualTool handles the record_schedule_actual tool.
+func (s *Server) recordScheduleActualTool(ctx context.Context, req *mcp.CallToolRequest, in recordScheduleActualInput) (*mcp.CallToolResult, any, error) {
+	if !canWrite(req) {
+		return nil, nil, errNeedsWrite
+	}
+	m := scheduler.Mutation{Action: "actual", Revision: in.Revision, ID: in.SessionID, Actual: &scheduler.Actual{Status: in.Status}}
+	switch in.Status {
+	case "explicit":
 		loc, err := s.scheduleLocation(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-		start, err := scheduleTime(in.Start, loc, "start")
-		if err != nil {
+		if m.Actual.Start, err = scheduleTime(in.Start, loc, "start"); err != nil {
 			return nil, nil, err
 		}
-		end, err := scheduleTime(in.End, loc, "end")
-		if err != nil {
+		if m.Actual.End, err = scheduleTime(in.End, loc, "end"); err != nil {
 			return nil, nil, err
 		}
-		m := scheduler.Mutation{Action: "session", Revision: in.Revision, Week: scheduler.Monday(in.Date), ID: in.ID,
-			Session: &scheduler.Session{Date: in.Date, Assignment: in.assignment(), Plan: &scheduler.Plan{Start: start, End: end}}, NewStep: in.newStep()}
-		return s.scheduleMutate(ctx, m)
-	})
-	mcp.AddTool(server, &mcp.Tool{
-		Name: "remove_schedule_session", Description: "Cancel a session, past or future; it stays listed with state=canceled so the date keeps no plan, and a check-off or skip on it is cleared. scope=future also ends its recurring rule from this occurrence on (from today for a past occurrence). A recorded unplanned log is deleted; sessions with explicit recorded times are kept (use record_schedule_actual with status=skipped instead). Requires edit access.",
-		Annotations: &mcp.ToolAnnotations{Title: "Remove schedule session", DestructiveHint: &deleteIsDestructive, OpenWorldHint: new(bool)},
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in removeScheduleSessionInput) (*mcp.CallToolResult, any, error) {
-		if !canWrite(req) {
-			return nil, nil, errNeedsWrite
-		}
-		scope := ""
-		switch in.Scope {
-		case "", "occurrence":
-		case "future":
-			scope = "future"
-		default:
-			return nil, nil, invalidInput("scope must be occurrence or future")
-		}
-		week, err := s.scheduleSessionWeek(ctx, in.ID)
-		if err != nil {
-			return nil, nil, err
-		}
-		return s.scheduleMutate(ctx, scheduler.Mutation{Action: "cancel", Revision: in.Revision, Week: week, ID: in.ID, Scope: scope})
-	})
-	mcp.AddTool(server, &mcp.Tool{
-		Name: "save_schedule_rule", Description: "Create or change a recurring weekly rule (for example every Monday 09:00 for 90 minutes). Changing a rule ends it the day before effectiveFrom and starts a replacement with a new ID, so earlier history is kept. New occurrences are generated automatically; the save is rejected and names the dates when an occurrence would overlap other plans. Requires edit access.",
-		Annotations: &mcp.ToolAnnotations{Title: "Save schedule rule", DestructiveHint: new(bool), OpenWorldHint: new(bool)},
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in saveScheduleRuleInput) (*mcp.CallToolResult, any, error) {
-		if !canWrite(req) {
-			return nil, nil, errNeedsWrite
-		}
-		if !scheduler.ValidDate(in.EffectiveFrom) {
-			return nil, nil, invalidInput("effectiveFrom must be YYYY-MM-DD")
-		}
-		m := scheduler.Mutation{Action: "rule", Revision: in.Revision, Week: scheduler.Monday(in.EffectiveFrom), ID: in.ID, NewStep: in.newStep(),
-			Rule: &scheduler.Rule{Weekday: in.Weekday, LocalStart: in.LocalStart, DurationMinutes: in.DurationMinutes, EffectiveFrom: in.EffectiveFrom, EffectiveTo: in.EffectiveTo, Assignment: in.assignment()}}
-		if in.ID != "" {
-			m.EffectiveFrom = in.EffectiveFrom
-		}
-		return s.scheduleMutate(ctx, m)
-	})
-	mcp.AddTool(server, &mcp.Tool{
-		Name: "end_schedule_rule", Description: "Delete a recurring weekly rule from a date on: the rule stops the day before from, and its later sessions that have not started or recorded work are removed. Earlier sessions and recorded work are kept. A rule that already ended before from is rejected; a rule ended on or before its first date is removed. Requires edit access.",
-		Annotations: &mcp.ToolAnnotations{Title: "End schedule rule", DestructiveHint: &deleteIsDestructive, IdempotentHint: true, OpenWorldHint: new(bool)},
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in endScheduleRuleInput) (*mcp.CallToolResult, any, error) {
-		if !canWrite(req) {
-			return nil, nil, errNeedsWrite
-		}
-		if !scheduler.ValidDate(in.From) {
-			return nil, nil, invalidInput("from must be YYYY-MM-DD")
-		}
-		return s.scheduleMutate(ctx, scheduler.Mutation{Action: "endRule", Revision: in.Revision, Week: scheduler.Monday(in.From), ID: in.ID, EffectiveFrom: in.From})
-	})
-	mcp.AddTool(server, &mcp.Tool{
-		Name: "record_schedule_actual", Description: "Record work against the schedule. With sessionId: explicit saves the actual start and end, assumed checks the session off as done as planned (on or after its scheduled date), skipped marks it not done. Without sessionId: logs unplanned explicit work for goalId. Actual work must be on a goal and cannot end in the future. Requires edit access.",
-		Annotations: &mcp.ToolAnnotations{Title: "Record schedule actual work", DestructiveHint: new(bool), OpenWorldHint: new(bool)},
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in recordScheduleActualInput) (*mcp.CallToolResult, any, error) {
-		if !canWrite(req) {
-			return nil, nil, errNeedsWrite
-		}
-		m := scheduler.Mutation{Action: "actual", Revision: in.Revision, ID: in.SessionID, Actual: &scheduler.Actual{Status: in.Status}}
-		switch in.Status {
-		case "explicit":
-			loc, err := s.scheduleLocation(ctx)
-			if err != nil {
-				return nil, nil, err
-			}
-			if m.Actual.Start, err = scheduleTime(in.Start, loc, "start"); err != nil {
-				return nil, nil, err
-			}
-			if m.Actual.End, err = scheduleTime(in.End, loc, "end"); err != nil {
-				return nil, nil, err
-			}
-			// The store replaces this with the scheduling date the start belongs to.
-			m.Actual.Date = m.Actual.Start.In(loc).Format(time.DateOnly)
-			m.Week = scheduler.Monday(m.Actual.Date)
-		case "assumed", "skipped":
-			if in.SessionID == "" {
-				return nil, nil, invalidInput("assumed and skipped need a sessionId")
-			}
-		default:
-			return nil, nil, invalidInput("status must be explicit, assumed or skipped")
-		}
+		// The store replaces this with the scheduling date the start belongs to.
+		m.Actual.Date = m.Actual.Start.In(loc).Format(time.DateOnly)
+		m.Week = scheduler.Monday(m.Actual.Date)
+	case "assumed", "skipped":
 		if in.SessionID == "" {
-			if in.GoalID == "" {
-				return nil, nil, invalidInput("unplanned work needs a goalId")
-			}
-			m.Session = &scheduler.Session{Assignment: scheduler.Assignment{GoalID: in.GoalID, StepID: in.StepID}}
-		} else if m.Week == "" {
-			week, err := s.scheduleSessionWeek(ctx, in.SessionID)
-			if err != nil {
-				return nil, nil, err
-			}
-			m.Week = week
+			return nil, nil, invalidInput("assumed and skipped need a sessionId")
 		}
-		return s.scheduleMutate(ctx, m)
-	})
-	mcp.AddTool(server, &mcp.Tool{
-		Name: "update_schedule_settings", Description: "Replace schedule settings: IANA time zone, the default daily planning window, and optional windows per weekday or date. Times are HH:MM; set nextDay when a window ends after midnight. Read the current settings with get_weekly_schedule first. Requires edit access.",
-		Annotations: &mcp.ToolAnnotations{Title: "Update schedule settings", DestructiveHint: new(bool), IdempotentHint: true, OpenWorldHint: new(bool)},
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in updateScheduleSettingsInput) (*mcp.CallToolResult, any, error) {
-		if !canWrite(req) {
-			return nil, nil, errNeedsWrite
+	default:
+		return nil, nil, invalidInput("status must be explicit, assumed or skipped")
+	}
+	if in.SessionID == "" {
+		if in.GoalID == "" {
+			return nil, nil, invalidInput("unplanned work needs a goalId")
 		}
-		week, err := s.scheduleWeek(ctx, "")
+		m.Session = &scheduler.Session{Assignment: scheduler.Assignment{GoalID: in.GoalID, StepID: in.StepID}}
+	} else if m.Week == "" {
+		week, err := s.scheduleSessionWeek(ctx, in.SessionID)
 		if err != nil {
 			return nil, nil, err
 		}
-		settings := scheduler.Settings{TimeZone: in.TimeZone, DefaultDay: in.DefaultDay.interval(), Weekdays: scheduleIntervals(in.Weekdays), Dates: scheduleIntervals(in.Dates)}
-		return s.scheduleMutate(ctx, scheduler.Mutation{Action: "settings", Revision: in.Revision, Week: week, Settings: &settings})
-	})
+		m.Week = week
+	}
+	return s.scheduleMutate(ctx, m)
+}
+
+// updateScheduleSettingsTool handles the update_schedule_settings tool.
+func (s *Server) updateScheduleSettingsTool(ctx context.Context, req *mcp.CallToolRequest, in updateScheduleSettingsInput) (*mcp.CallToolResult, any, error) {
+	if !canWrite(req) {
+		return nil, nil, errNeedsWrite
+	}
+	week, err := s.scheduleWeek(ctx, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	settings := scheduler.Settings{TimeZone: in.TimeZone, DefaultDay: in.DefaultDay.interval(), Weekdays: scheduleIntervals(in.Weekdays), Dates: scheduleIntervals(in.Dates)}
+	return s.scheduleMutate(ctx, scheduler.Mutation{Action: "settings", Revision: in.Revision, Week: week, Settings: &settings})
 }
 
 func (in scheduleAssignmentInput) assignment() scheduler.Assignment {
@@ -268,7 +292,7 @@ func (s *Server) scheduleMutate(ctx context.Context, m scheduler.Mutation) (*mcp
 		var err error
 		if busy, err = s.schedulerPlanningAvailability(ctx, m.Week); err != nil {
 			log.Printf("mcp: scheduler availability: %v", err)
-			return nil, nil, errors.New("Google availability check failed; nothing was saved. Retry shortly")
+			return nil, nil, errGoogleAvailability
 		}
 	}
 	out, err := s.db.SchedulerMutate(ctx, m, s.schedulerNow(), busy)

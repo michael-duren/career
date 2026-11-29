@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 )
 
@@ -31,12 +32,12 @@ var staticPages = map[string]string{
 }
 
 // journalTabs maps pages folded into the journal page to their tab.
-var journalTabs = map[string]string{"/logs": "logs", "/personal-journal": "personal"}
+var journalTabs = map[string]string{"/logs": "logs", "/personal-journal": journalPersonal}
 
 var referenceAliases = map[string]string{
-	"/2026/algorithms": "/2026/career-study-plan", "/2026/algorithms/leetcode": "/2026/career-study-plan",
-	"/2026/algorithms/mit-6006": "/2026/career-study-plan", "/2026/algorithms/mit-6042j": "/2026/career-study-plan",
-	"/2026/os-oss/podman-contributions": "/2026/career-study-plan",
+	"/2026/algorithms": careerStudyPlanPath, "/2026/algorithms/leetcode": careerStudyPlanPath,
+	"/2026/algorithms/mit-6006": careerStudyPlanPath, "/2026/algorithms/mit-6042j": careerStudyPlanPath,
+	"/2026/os-oss/podman-contributions": careerStudyPlanPath,
 }
 
 func (s *Server) staticFile(w http.ResponseWriter, r *http.Request, name string, private bool) {
@@ -47,7 +48,7 @@ func (s *Server) staticFile(w http.ResponseWriter, r *http.Request, name string,
 		http.NotFound(w, r)
 		return
 	}
-	f, err := os.Open(full)
+	f, err := os.OpenInRoot(root, clean)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -58,11 +59,12 @@ func (s *Server) staticFile(w http.ResponseWriter, r *http.Request, name string,
 		http.NotFound(w, r)
 		return
 	}
-	if private {
+	switch {
+	case private:
 		w.Header().Set("Cache-Control", "private, no-store")
-	} else if strings.HasPrefix(r.URL.Path, "/_astro/") {
+	case strings.HasPrefix(r.URL.Path, "/_astro/"):
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	} else {
+	default:
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 	}
 	if kind := mime.TypeByExtension(filepath.Ext(clean)); kind != "" {
@@ -176,8 +178,8 @@ func (s *Server) registerStatic(r chi.Router) {
 			s.staticFile(w, request, "static-shells/document/index.html", true)
 		})
 	}
-	r.Get("/notes/*", s.dynamicPage("note", "/notes/", "static-shells/note/index.html"))
+	r.Get("/notes/*", s.dynamicPage(kindNote, "/notes/", "static-shells/note/index.html"))
 	r.Get("/documents/*", s.dynamicPage("document", "/documents/", "static-shells/document/index.html"))
-	r.Get("/companies/*", s.dynamicPage("company", "/companies/", "static-shells/company/index.html"))
+	r.Get("/companies/*", s.dynamicPage(kindCompany, "/companies/", "static-shells/company/index.html"))
 	r.Get("/*", s.asset)
 }

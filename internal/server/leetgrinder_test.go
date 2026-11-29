@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/config"
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
@@ -22,13 +23,13 @@ func TestLeetgrinderAccess(t *testing.T) {
 	handler := s.RegisterRoutes()
 	for _, path := range []string{"/leetgrinder", "/leetgrinder/day/1", "/leetgrinder/problem/two-sum", "/leetgrinder/export", "/leetgrinder/reviews", "/leetgrinder/settings", "/leetgrinder/about", "/leetgrinder/problems", "/leetgrinder/log?problem=two-sum", "/leetgrinder/stats", "/leetgrinder/todos/add", "/leetgrinder/todos/sets/new"} {
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != 303 {
 			t.Fatalf("%s got %d", path, w.Code)
 		}
 	}
 	for _, path := range []string{"/bootcamp", "/bootcamp/day/1?from=old", "/bootcamp/problem/two-sum/attempts"} {
-		r := httptest.NewRequest("GET", path, nil)
+		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.AddCookie(&http.Cookie{Name: "session", Value: s.token()})
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -50,7 +51,7 @@ func TestLeetgrinderAccess(t *testing.T) {
 		{"/leetgrinder/todos/items/11111111-1111-4111-8111-111111111111/delete", url.Values{}, "https://evil.com", 403},
 		{"/leetgrinder/problem/two-sum/attempts/11111111-1111-4111-8111-111111111111/delete", url.Values{"confirm": {"yes"}}, "https://evil.com", 403},
 	} {
-		r := httptest.NewRequest("POST", test.path, strings.NewReader(test.values.Encode()))
+		r := httptest.NewRequest(http.MethodPost, test.path, strings.NewReader(test.values.Encode()))
 		r.AddCookie(&http.Cookie{Name: "session", Value: s.token()})
 		r.Header.Set("Origin", test.origin)
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -77,7 +78,7 @@ func leetgrinderTestServer(t *testing.T) (*Server, *database.Store, func(method,
 	if _, err = base.DB.Exec("CREATE SCHEMA " + schema); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { base.DB.Exec("DROP SCHEMA " + schema + " CASCADE") })
+	t.Cleanup(func() { dropSchema(t, base.DB, schema) })
 	sep := "?"
 	if strings.Contains(dsn, "?") {
 		sep = "&"
@@ -122,7 +123,7 @@ func TestLeetgrinderWorkflow(t *testing.T) {
 	}
 	values := url.Values{"id": {uuid.NewString()}, "outcome": {"solved"}, "minutes": {"25"}, "assisted": {"true"}, "notes": {"needed a hint <script>"}, "timeComplexity": {"O(n)"}, "spaceComplexity": {"other"}, "spaceComplexityOther": {" O(n) "}}
 	path := "/leetgrinder/problem/two-sum/attempts"
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		if w := request("POST", path, values); w.Code != 303 || w.Header().Get("Location") != "/leetgrinder/problem/two-sum" {
 			t.Fatalf("save: %d %s", w.Code, w.Body.String())
 		}
@@ -138,22 +139,22 @@ func TestLeetgrinderWorkflow(t *testing.T) {
 	}
 	values.Set("revision", state.Attempts[0].Revision)
 	values.Set("assisted", "false")
-	if w := request("POST", path, values); w.Code != 303 {
+	if w = request("POST", path, values); w.Code != 303 {
 		t.Fatalf("edit: %d %s", w.Code, w.Body.String())
 	}
-	if w := request("POST", path, values); w.Code != 409 || !strings.Contains(w.Body.String(), "needed a hint &lt;script&gt;") {
+	if w = request("POST", path, values); w.Code != 409 || !strings.Contains(w.Body.String(), "needed a hint &lt;script&gt;") {
 		t.Fatalf("stale draft not retained: %d %s", w.Code, w.Body.String())
 	}
 	values.Set("minutes", "bad")
-	if w := request("POST", path, values); w.Code != 400 || !strings.Contains(w.Body.String(), "needed a hint &lt;script&gt;") {
+	if w = request("POST", path, values); w.Code != 400 || !strings.Contains(w.Body.String(), "needed a hint &lt;script&gt;") {
 		t.Fatal("invalid draft not retained")
 	}
 	// Any problem can be logged from the web form.
 	other := url.Values{"id": {uuid.NewString()}, "outcome": {"unfinished"}, "minutes": {"30"}}
-	if w := request("POST", "/leetgrinder/problem/design-a-thing/attempts", other); w.Code != 303 || w.Header().Get("Location") != "/leetgrinder/problem/design-a-thing" {
+	if w = request("POST", "/leetgrinder/problem/design-a-thing/attempts", other); w.Code != 303 || w.Header().Get("Location") != "/leetgrinder/problem/design-a-thing" {
 		t.Fatalf("any-problem save: %d %s", w.Code, w.Body.String())
 	}
-	if w := request("GET", "/leetgrinder/problem/design-a-thing", nil); !strings.Contains(w.Body.String(), "<h1>design-a-thing</h1>") || !strings.Contains(w.Body.String(), "Fetching details from LeetCode") || !strings.Contains(w.Body.String(), "Unfinished") {
+	if w = request("GET", "/leetgrinder/problem/design-a-thing", nil); !strings.Contains(w.Body.String(), "<h1>design-a-thing</h1>") || !strings.Contains(w.Body.String(), "Fetching details from LeetCode") || !strings.Contains(w.Body.String(), "Unfinished") {
 		t.Fatalf("unknown problem page: %s", w.Body.String())
 	}
 	w = request("GET", "/leetgrinder/export", nil)

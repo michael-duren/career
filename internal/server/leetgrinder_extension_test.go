@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/config"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
@@ -47,11 +48,11 @@ func TestLeetgrinderAPIRequiresToken(t *testing.T) {
 	// Token management needs the session and a same-origin form.
 	for _, path := range []string{"/leetgrinder/settings/tokens", "/leetgrinder/settings/tokens/" + uuid.NewString() + "/revoke"} {
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader("name=x")))
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader("name=x")))
 		if w.Code != 303 {
 			t.Errorf("%s without session: %d", path, w.Code)
 		}
-		r := httptest.NewRequest("POST", path, strings.NewReader("name=x"))
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader("name=x"))
 		r.AddCookie(&http.Cookie{Name: "session", Value: s.token()})
 		r.Header.Set("Origin", "https://evil.com")
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -91,7 +92,7 @@ func TestLeetgrinderExtensionAPI(t *testing.T) {
 	api := func(method, path, token string, body any) *httptest.ResponseRecorder {
 		var payload string
 		if body != nil {
-			b, _ := json.Marshal(body)
+			b := mustJSON(t, body)
 			payload = string(b)
 		}
 		r := httptest.NewRequest(method, path, strings.NewReader(payload))
@@ -99,9 +100,9 @@ func TestLeetgrinderExtensionAPI(t *testing.T) {
 		if token != "" {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		return w
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		return rec
 	}
 
 	// Any slug is accepted; an unknown one is reported as new and not known.
@@ -152,7 +153,7 @@ func TestLeetgrinderExtensionAPI(t *testing.T) {
 
 	id := uuid.NewString()
 	attempt := map[string]any{"id": id, "problemSlug": "two-sum", "outcome": "solved", "minutes": 18, "assisted": false, "notes": "hash map", "timeComplexity": "O(n)", "spaceComplexity": "O(n)"}
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if w = api("POST", "/api/leetgrinder/attempts", plain, attempt); w.Code != 200 {
 			t.Fatalf("save %d: %d %s", i, w.Code, w.Body.String())
 		}
@@ -224,19 +225,19 @@ func TestLeetgrinderExtensionAPI(t *testing.T) {
 	} {
 		payload := test.raw
 		if test.body != nil {
-			b, _ := json.Marshal(test.body)
+			b := mustJSON(t, test.body)
 			payload = string(b)
 		}
-		r := httptest.NewRequest("POST", "/api/leetgrinder/attempts", strings.NewReader(payload))
+		r := httptest.NewRequest(http.MethodPost, "/api/leetgrinder/attempts", strings.NewReader(payload))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Authorization", "Bearer "+plain)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if w.Code != test.want {
-			t.Errorf("%.80s: %d %s", payload, w.Code, w.Body.String())
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		if rec.Code != test.want {
+			t.Errorf("%.80s: %d %s", payload, rec.Code, rec.Body.String())
 		}
 	}
-	r := httptest.NewRequest("POST", "/api/leetgrinder/attempts", strings.NewReader("id=x"))
+	r := httptest.NewRequest(http.MethodPost, "/api/leetgrinder/attempts", strings.NewReader("id=x"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Authorization", "Bearer "+plain)
 	w = httptest.NewRecorder()
@@ -298,7 +299,7 @@ func TestLeetgrinderAPIReviewStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	get := func() leetgrinderAPIProblem {
-		r := httptest.NewRequest("GET", "/api/leetgrinder/problem/two-sum", nil)
+		r := httptest.NewRequest(http.MethodGet, "/api/leetgrinder/problem/two-sum", nil)
 		r.Header.Set("Authorization", "Bearer "+plain)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -320,7 +321,7 @@ func TestLeetgrinderAPIReviewStatus(t *testing.T) {
 	}
 	// The pick's recall is read before today's review, like its reason.
 	before := func() float64 {
-		r := httptest.NewRequest("GET", "/api/leetgrinder/today", nil)
+		r := httptest.NewRequest(http.MethodGet, "/api/leetgrinder/today", nil)
 		r.Header.Set("Authorization", "Bearer "+plain)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -375,7 +376,7 @@ func TestLeetgrinderTodayWithSession(t *testing.T) {
 		}
 	}
 	get := func(auth string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("GET", "/api/leetgrinder/today", nil)
+		r := httptest.NewRequest(http.MethodGet, "/api/leetgrinder/today", nil)
 		r.AddCookie(&http.Cookie{Name: "session", Value: s.token()})
 		if auth != "" {
 			r.Header.Set("Authorization", auth)
@@ -393,12 +394,12 @@ func TestLeetgrinderTodayWithSession(t *testing.T) {
 		t.Fatalf("session today: %+v %q", out, w.Header().Get("Cache-Control"))
 	}
 	// A bad token is refused even alongside a valid session.
-	if w := get("Bearer not-a-token"); w.Code != 401 {
+	if w = get("Bearer not-a-token"); w.Code != 401 {
 		t.Fatalf("bad token with session: %d", w.Code)
 	}
 	// Without the session or a token it is refused.
 	w = httptest.NewRecorder()
-	handler.ServeHTTP(w, httptest.NewRequest("GET", "/api/leetgrinder/today", nil))
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/leetgrinder/today", nil))
 	if w.Code != 401 {
 		t.Fatalf("anonymous: %d", w.Code)
 	}

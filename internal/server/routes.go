@@ -1,24 +1,36 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
-	"github.com/michael-duren/career-strategy/internal/database"
-	otelchimetric "github.com/riandyrn/otelchi/metric"
 	"io"
 	"log"
 	"net/http"
 	"strconv"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	otelchimetric "github.com/riandyrn/otelchi/metric"
+
+	"github.com/michael-duren/career-strategy/internal/database"
 )
 
 func respond(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("respond: encode: %v", err)
+	}
 }
+
+// respondError sends {"error": message} with status.
+func respondError(w http.ResponseWriter, status int, message string) {
+	respond(w, status, map[string]string{"error": message})
+}
+
 func decode(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	d := json.NewDecoder(r.Body)
@@ -31,11 +43,10 @@ func decode(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
 			return true
 		}
 	}
-	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
-		respond(w, 413, map[string]string{"error": "Request too large"})
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		respondError(w, 413, "Request too large")
 	} else {
-		respond(w, 400, map[string]string{"error": "Invalid JSON request"})
+		respondError(w, 400, "Invalid JSON request")
 	}
 	return false
 }
@@ -57,8 +68,10 @@ func failure(w http.ResponseWriter, err error) {
 	} else {
 		log.Printf("storage operation failed: %v", err)
 	}
-	respond(w, code, map[string]string{"error": message})
+	respondError(w, code, message)
 }
+
+// RegisterRoutes builds the router with every API, page and static route.
 func (s *Server) RegisterRoutes() http.Handler {
 	r := chi.NewRouter()
 	metricConfig := otelchimetric.NewBaseConfig(s.config.OTelServiceName, otelchimetric.WithAttributesFunc(httpAttributes))
@@ -72,7 +85,7 @@ func (s *Server) RegisterRoutes() http.Handler {
 	r.Use(middleware.Recoverer)
 	r.Use(s.pageAccess)
 	r.Use(s.moduleGuard)
-	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) { respond(w, 200, map[string]string{"status": "up"}) })
+	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { respond(w, 200, map[string]string{keyStatus: "up"}) })
 	r.Get("/readyz", s.healthHandler)
 	r.Get("/health", s.healthHandler)
 	r.Post("/api/auth/login", s.login)
@@ -80,7 +93,7 @@ func (s *Server) RegisterRoutes() http.Handler {
 	r.Handle("/api/mcp", s.mcpHandler())
 	r.Group(func(r chi.Router) {
 		r.Use(s.private)
-		r.Get("/api/auth/verify", func(w http.ResponseWriter, r *http.Request) {
+		r.Get("/api/auth/verify", func(w http.ResponseWriter, _ *http.Request) {
 			respond(w, 200, map[string]any{"authenticated": true, "username": s.config.Username})
 		})
 		r.Post("/api/auth/logout", func(w http.ResponseWriter, r *http.Request) {
@@ -145,20 +158,24 @@ func (s *Server) RegisterRoutes() http.Handler {
 	s.registerStatic(r)
 	return r
 }
+
+// healthHandler reports "up" when the schema is current, as database.Store.Health
+// does, with the check bounded by the request's context.
 func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
-	h := s.db.Health()
-	status := 200
-	if h["status"] != "up" {
-		status = 503
+	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+	defer cancel()
+	if err := s.db.CheckSchema(ctx); err != nil {
+		respond(w, 503, map[string]string{keyStatus: "down"})
+		return
 	}
-	respond(w, status, h)
+	respond(w, 200, map[string]string{keyStatus: "up"})
 }
 func (s *Server) readEntries(w http.ResponseWriter, r *http.Request) {
-	kind := chi.URLParam(r, "kind")
+	kind := chi.URLParam(r, keyKind)
 	q := r.URL.Query()
 	if id := q.Get("id"); id != "" {
 		if !database.ValidID(kind, id) {
-			respond(w, 400, map[string]string{"error": "Invalid kind or ID"})
+			respondError(w, 400, "Invalid kind or ID")
 			return
 		}
 		v, err := s.db.Detail(r.Context(), kind, id)
@@ -174,25 +191,26 @@ func (s *Server) readEntries(w http.ResponseWriter, r *http.Request) {
 	if q.Has("limit") {
 		limit, err = strconv.Atoi(q.Get("limit"))
 		if err != nil || limit < 1 || limit > 100 {
-			respond(w, 400, map[string]string{"error": "limit must be 1–100"})
+			respondError(w, 400, "limit must be 1–100")
 			return
 		}
 	}
 	if q.Has("offset") {
 		offset, err = strconv.Atoi(q.Get("offset"))
 		if err != nil || offset < 0 || offset > 1000000 {
-			respond(w, 400, map[string]string{"error": "invalid offset"})
+			respondError(w, 400, "invalid offset")
 			return
 		}
 	}
-	filter := database.Filter{Limit: limit, Offset: offset, Topic: q.Get("topic"), Status: q.Get("status"), Category: q.Get("category"), Priority: q.Get("priority"), From: q.Get("from"), To: q.Get("to")}
+	filter := database.Filter{Limit: limit, Offset: offset, Topic: q.Get("topic"), Status: q.Get(keyStatus), Category: q.Get("category"), Priority: q.Get("priority"), From: q.Get("from"), To: q.Get("to")}
 	var v database.Page
-	if q.Get("view") == "detail" && (kind == "company" || kind == "book" || kind == "week") {
+	switch {
+	case q.Get("view") == "detail" && (kind == kindCompany || kind == kindBook || kind == kindWeek):
 		v, err = s.db.ListDetails(r.Context(), kind, filter)
-	} else if q.Has("view") {
-		respond(w, 400, map[string]string{"error": "unsupported view"})
+	case q.Has("view"):
+		respondError(w, 400, "unsupported view")
 		return
-	} else {
+	default:
 		v, err = s.db.List(r.Context(), kind, filter)
 	}
 	if err != nil {
@@ -214,15 +232,15 @@ func (s *Server) saveEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	rev, ok := parseRevision(input.Revision)
 	if !ok {
-		respond(w, 400, map[string]string{"error": "revision must be string or null"})
+		respondError(w, 400, "revision must be string or null")
 		return
 	}
-	kind := chi.URLParam(r, "kind")
+	kind := chi.URLParam(r, keyKind)
 	var validationErr error
 	input.Entry, validationErr = database.PrepareSave(kind, input.Entry)
 	if validationErr != nil {
 		err := validationErr
-		respond(w, 400, map[string]string{"error": err.Error()})
+		respondError(w, 400, err.Error())
 		return
 	}
 	v, err := s.db.Save(r.Context(), kind, input.Entry, rev)
@@ -254,15 +272,15 @@ func (s *Server) deleteEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rev, ok := parseRevision(input.Revision)
-	if !ok || !database.ValidID(chi.URLParam(r, "kind"), input.ID) {
-		respond(w, 400, map[string]string{"error": "ID and revision required"})
+	if !ok || !database.ValidID(chi.URLParam(r, keyKind), input.ID) {
+		respondError(w, 400, "ID and revision required")
 		return
 	}
-	if err := s.db.Delete(r.Context(), chi.URLParam(r, "kind"), input.ID, rev); err != nil {
+	if err := s.db.Delete(r.Context(), chi.URLParam(r, keyKind), input.ID, rev); err != nil {
 		failure(w, err)
 		return
 	}
-	respond(w, 200, map[string]bool{"deleted": true})
+	respond(w, 200, map[string]bool{keyDeleted: true})
 }
 func (s *Server) toggle(w http.ResponseWriter, r *http.Request) {
 	if !s.mutation(w, r) {
@@ -278,10 +296,10 @@ func (s *Server) toggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.ID == "" || input.Revision == "" || input.Index == nil || input.Checked == nil {
-		respond(w, 400, map[string]string{"error": "id, revision, index and checked required"})
+		respondError(w, 400, "id, revision, index and checked required")
 		return
 	}
-	v, err := s.db.Toggle(r.Context(), chi.URLParam(r, "kind"), input.ID, input.Revision, *input.Index, *input.Checked)
+	v, err := s.db.Toggle(r.Context(), chi.URLParam(r, keyKind), input.ID, input.Revision, *input.Index, *input.Checked)
 	if err != nil {
 		failure(w, err)
 		return

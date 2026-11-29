@@ -20,9 +20,9 @@ func TestMCPWeeklyScheduleCRUD(t *testing.T) {
 		if status != 200 {
 			t.Fatal(status, tokens)
 		}
-		return tokens["access_token"].(string)
+		return as[string](t, tokens["access_token"])
 	}
-	call := connectMCP(t, h, token("write"), 26)
+	call := connectMCP(t, h, token("write"))
 	today := time.Now().UTC().Format(time.DateOnly)
 	mon := scheduler.Monday(scheduler.DateAdd(today, 14))
 	wed := scheduler.DateAdd(mon, 2)
@@ -31,22 +31,23 @@ func TestMCPWeeklyScheduleCRUD(t *testing.T) {
 	if failed {
 		t.Fatal(goal)
 	}
-	goalID := goal["id"].(string)
+	goalID := as[string](t, goal["id"])
 
 	week, failed := call("get_weekly_schedule", map[string]any{"date": wed})
 	if failed || week["week"] != mon || week["revision"] == "" {
 		t.Fatal(week)
 	}
 	sessions := func(week map[string]any) []map[string]any {
-		out := []map[string]any{}
-		for _, raw := range week["sessions"].([]any) {
-			out = append(out, raw.(map[string]any))
+		sessions := as[[]any](t, week["sessions"])
+		out := make([]map[string]any, 0, len(sessions))
+		for _, raw := range sessions {
+			out = append(out, as[map[string]any](t, raw))
 		}
 		return out
 	}
 
-	read := connectMCP(t, h, token("read"), 26)
-	if out, failed := read("save_schedule_session", map[string]any{"revision": week["revision"], "date": mon, "start": mon + "T10:00", "end": mon + "T11:00", "goalId": goalID}); !failed || !strings.Contains(out["error"].(string), "read-only") {
+	read := connectMCP(t, h, token("read"))
+	if out, callFailed := read("save_schedule_session", map[string]any{"revision": week["revision"], "date": mon, "start": mon + "T10:00", "end": mon + "T11:00", "goalId": goalID}); !callFailed || !strings.Contains(as[string](t, out["error"]), "read-only") {
 		t.Fatal("read-only token saved a session", out)
 	}
 
@@ -56,29 +57,29 @@ func TestMCPWeeklyScheduleCRUD(t *testing.T) {
 		t.Fatal(created)
 	}
 	session := sessions(created)[0]
-	sessionID := session["id"].(string)
-	if session["assignment"].(map[string]any)["title"] != "Ship" || session["plan"].(map[string]any)["start"] != mon+"T10:00:00Z" {
+	sessionID := as[string](t, session["id"])
+	if as[map[string]any](t, session["assignment"])["title"] != "Ship" || as[map[string]any](t, session["plan"])["start"] != mon+"T10:00:00Z" {
 		t.Fatal("session", session)
 	}
-	if out, failed := call("save_schedule_session", map[string]any{"revision": week["revision"], "date": mon, "start": mon + "T12:00", "end": mon + "T13:00", "goalId": goalID}); !failed || !strings.Contains(out["error"].(string), "changed since") {
+	if out, callFailed := call("save_schedule_session", map[string]any{"revision": week["revision"], "date": mon, "start": mon + "T12:00", "end": mon + "T13:00", "goalId": goalID}); !callFailed || !strings.Contains(as[string](t, out["error"]), "changed since") {
 		t.Fatal("stale revision accepted", out)
 	}
 	edited, failed := call("save_schedule_session", map[string]any{"revision": created["revision"], "id": sessionID, "date": mon, "start": mon + "T12:00:00Z", "end": mon + "T13:00:00Z", "goalId": goalID, "newStepTitle": "Review"})
 	if failed || len(sessions(edited)) != 1 {
 		t.Fatal(edited)
 	}
-	if got := sessions(edited)[0]; got["id"] != sessionID || got["plan"].(map[string]any)["start"] != mon+"T12:00:00Z" || got["assignment"].(map[string]any)["title"] != "Review" {
+	if got := sessions(edited)[0]; got["id"] != sessionID || as[map[string]any](t, got["plan"])["start"] != mon+"T12:00:00Z" || as[map[string]any](t, got["assignment"])["title"] != "Review" {
 		t.Fatal("edited session", got)
 	}
 
 	// Fixed commitments need a title; overlapping plans are refused.
-	if out, failed := call("save_schedule_session", map[string]any{"revision": edited["revision"], "date": mon, "start": mon + "T14:00", "end": mon + "T15:00"}); !failed || !strings.Contains(out["error"].(string), "title") {
+	if out, callFailed := call("save_schedule_session", map[string]any{"revision": edited["revision"], "date": mon, "start": mon + "T14:00", "end": mon + "T15:00"}); !callFailed || !strings.Contains(as[string](t, out["error"]), "title") {
 		t.Fatal("untitled commitment", out)
 	}
-	if out, failed := call("save_schedule_session", map[string]any{"revision": edited["revision"], "date": mon, "start": mon + "T12:30", "end": mon + "T13:30", "title": "Lunch"}); !failed {
+	if out, callFailed := call("save_schedule_session", map[string]any{"revision": edited["revision"], "date": mon, "start": mon + "T12:30", "end": mon + "T13:30", "title": "Lunch"}); !callFailed {
 		t.Fatal("overlap accepted", out)
 	}
-	if out, failed := call("save_schedule_session", map[string]any{"revision": edited["revision"], "date": mon, "start": "noon", "end": mon + "T15:00", "title": "Lunch"}); !failed || !strings.Contains(out["error"].(string), "start must be") {
+	if out, callFailed := call("save_schedule_session", map[string]any{"revision": edited["revision"], "date": mon, "start": "noon", "end": mon + "T15:00", "title": "Lunch"}); !callFailed || !strings.Contains(as[string](t, out["error"]), "start must be") {
 		t.Fatal("bad time accepted", out)
 	}
 	lunch, failed := call("save_schedule_session", map[string]any{"revision": edited["revision"], "date": mon, "start": mon + "T14:00", "end": mon + "T15:00", "title": "Lunch"})
@@ -88,7 +89,7 @@ func TestMCPWeeklyScheduleCRUD(t *testing.T) {
 	var lunchID string
 	for _, s := range sessions(lunch) {
 		if s["id"] != sessionID {
-			lunchID = s["id"].(string)
+			lunchID = as[string](t, s["id"])
 		}
 	}
 	removed, failed := call("remove_schedule_session", map[string]any{"revision": lunch["revision"], "id": lunchID})
@@ -103,10 +104,10 @@ func TestMCPWeeklyScheduleCRUD(t *testing.T) {
 
 	// Recurring rules: create, change from a later date, then end.
 	ruled, failed := call("save_schedule_rule", map[string]any{"revision": removed["revision"], "weekday": 3, "localStart": "09:00", "durationMinutes": 60, "effectiveFrom": mon, "goalId": goalID})
-	if failed || len(ruled["rules"].([]any)) != 1 {
+	if failed || len(as[[]any](t, ruled["rules"])) != 1 {
 		t.Fatal(ruled)
 	}
-	ruleID := ruled["rules"].([]any)[0].(map[string]any)["id"].(string)
+	ruleID := as[string](t, as[map[string]any](t, as[[]any](t, ruled["rules"])[0])["id"])
 	occurrences := 0
 	for _, s := range sessions(ruled) {
 		if s["ruleId"] == ruleID && s["date"] == wed {
@@ -121,19 +122,19 @@ func TestMCPWeeklyScheduleCRUD(t *testing.T) {
 		t.Fatal(changed)
 	}
 	var newRuleID string
-	for _, raw := range changed["rules"].([]any) {
-		rule := raw.(map[string]any)
+	for _, raw := range as[[]any](t, changed["rules"]) {
+		rule := as[map[string]any](t, raw)
 		if rule["id"] == ruleID && rule["effectiveTo"] != scheduler.DateAdd(mon, 6) {
 			t.Fatal("old rule not split", rule)
 		}
 		if rule["id"] != ruleID {
-			newRuleID = rule["id"].(string)
+			newRuleID = as[string](t, rule["id"])
 		}
 	}
 	if newRuleID == "" || changed["week"] != scheduler.DateAdd(mon, 7) {
 		t.Fatal("changed rule", changed)
 	}
-	if out, failed := call("end_schedule_rule", map[string]any{"revision": changed["revision"], "id": newRuleID, "from": scheduler.DateAdd(today, -1)}); !failed || !strings.Contains(out["error"].(string), "today or later") {
+	if out, callFailed := call("end_schedule_rule", map[string]any{"revision": changed["revision"], "id": newRuleID, "from": scheduler.DateAdd(today, -1)}); !callFailed || !strings.Contains(as[string](t, out["error"]), "today or later") {
 		t.Fatal("ended rule in the past", out)
 	}
 	ended, failed := call("end_schedule_rule", map[string]any{"revision": changed["revision"], "id": newRuleID, "from": scheduler.DateAdd(mon, 14)})
@@ -145,12 +146,12 @@ func TestMCPWeeklyScheduleCRUD(t *testing.T) {
 			t.Fatal("ended rule still has occurrences", s)
 		}
 	}
-	for _, raw := range ended["rules"].([]any) {
-		if rule := raw.(map[string]any); rule["id"] == newRuleID && rule["effectiveTo"] != scheduler.DateAdd(mon, 13) {
+	for _, raw := range as[[]any](t, ended["rules"]) {
+		if rule := as[map[string]any](t, raw); rule["id"] == newRuleID && rule["effectiveTo"] != scheduler.DateAdd(mon, 13) {
 			t.Fatal("rule not ended", rule)
 		}
 	}
-	if out, failed := call("end_schedule_rule", map[string]any{"revision": ended["revision"], "id": ruleID, "from": scheduler.DateAdd(mon, 28)}); !failed || !strings.Contains(out["error"].(string), "already ended") {
+	if out, callFailed := call("end_schedule_rule", map[string]any{"revision": ended["revision"], "id": ruleID, "from": scheduler.DateAdd(mon, 28)}); !callFailed || !strings.Contains(as[string](t, out["error"]), "already ended") {
 		t.Fatal("replaced rule extended", out)
 	}
 
@@ -160,11 +161,11 @@ func TestMCPWeeklyScheduleCRUD(t *testing.T) {
 		t.Fatal(skipped)
 	}
 	for _, s := range sessions(skipped) {
-		if s["id"] == sessionID && s["actual"].(map[string]any)["status"] != "skipped" {
+		if s["id"] == sessionID && as[map[string]any](t, s["actual"])["status"] != "skipped" {
 			t.Fatal("not skipped", s)
 		}
 	}
-	if out, failed := call("record_schedule_actual", map[string]any{"revision": skipped["revision"], "status": "assumed"}); !failed || !strings.Contains(out["error"].(string), "sessionId") {
+	if out, callFailed := call("record_schedule_actual", map[string]any{"revision": skipped["revision"], "status": "assumed"}); !callFailed || !strings.Contains(as[string](t, out["error"]), "sessionId") {
 		t.Fatal("assumed without session", out)
 	}
 	yesterday := scheduler.DateAdd(today, -1)
@@ -183,15 +184,15 @@ func TestMCPWeeklyScheduleCRUD(t *testing.T) {
 	}
 
 	// Settings.
-	if out, failed := call("update_schedule_settings", map[string]any{"revision": logged["revision"], "timeZone": "Not/AZone", "defaultDay": map[string]any{"start": "06:00", "end": "22:00"}}); !failed || !strings.Contains(out["error"].(string), "time zone") {
+	if out, callFailed := call("update_schedule_settings", map[string]any{"revision": logged["revision"], "timeZone": "Not/AZone", "defaultDay": map[string]any{"start": "06:00", "end": "22:00"}}); !callFailed || !strings.Contains(as[string](t, out["error"]), "time zone") {
 		t.Fatal("invalid zone accepted", out)
 	}
 	settled, failed := call("update_schedule_settings", map[string]any{"revision": logged["revision"], "timeZone": "America/Chicago", "defaultDay": map[string]any{"start": "06:00", "end": "22:00"}, "weekdays": map[string]any{"6": map[string]any{"start": "08:00", "end": "12:00"}}})
 	if failed {
 		t.Fatal(settled)
 	}
-	settings := settled["settings"].(map[string]any)
-	if settings["timeZone"] != "America/Chicago" || settings["defaultDay"].(map[string]any)["end"] != "22:00" || settings["weekdays"].(map[string]any)["6"] == nil {
+	settings := as[map[string]any](t, settled["settings"])
+	if settings["timeZone"] != "America/Chicago" || as[map[string]any](t, settings["defaultDay"])["end"] != "22:00" || as[map[string]any](t, settings["weekdays"])["6"] == nil {
 		t.Fatal("settings", settings)
 	}
 }

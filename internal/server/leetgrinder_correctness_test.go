@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -29,7 +30,7 @@ func TestLeetgrinderCorrectnessWebForm(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := state.Attempts[0]
-	for _, f := range a.Correctness.Fields() {
+	for _, f := range a.Fields() {
 		if f.Value != draft.Get(f.Name) {
 			t.Errorf("%s = %q", f.Name, f.Value)
 		}

@@ -4,17 +4,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/google/uuid"
-	"github.com/michael-duren/career-strategy/internal/config"
-	"github.com/michael-duren/career-strategy/internal/database"
-	"golang.org/x/crypto/bcrypt"
 	"mime/multipart"
+	"net/http"
 	"net/http/httptest"
 	"net/textproto"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/michael-duren/career-strategy/internal/config"
+	"github.com/michael-duren/career-strategy/internal/database"
 )
 
 func TestRunningAPI(t *testing.T) {
@@ -31,7 +34,7 @@ func TestRunningAPI(t *testing.T) {
 	if _, err = base.DB.Exec("CREATE SCHEMA " + schema); err != nil {
 		t.Fatal(err)
 	}
-	defer base.DB.Exec("DROP SCHEMA " + schema + " CASCADE")
+	defer dropSchema(t, base.DB, schema)
 	sep := "?"
 	if strings.Contains(url, "?") {
 		sep = "&"
@@ -47,7 +50,7 @@ func TestRunningAPI(t *testing.T) {
 	hash, _ := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.MinCost)
 	s := Server{db: db, config: config.Config{Username: "admin", PasswordHash: string(hash), JWTSecret: "test-secret", PublicOrigin: "https://example.com"}, attempts: map[string]attempt{}}
 	handler := s.RegisterRoutes()
-	login := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"admin","password":"password"}`))
+	login := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"username":"admin","password":"password"}`))
 	login.Header.Set("Origin", "https://example.com")
 	login.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -64,20 +67,21 @@ func TestRunningAPI(t *testing.T) {
 		h.Set("Content-Disposition", `form-data; name="audio"; filename="memo.webm"`)
 		h.Set("Content-Type", "audio/webm")
 		f, _ := m.CreatePart(h)
-		f.Write([]byte("testaudio"))
-		m.WriteField("clientId", id)
-		m.WriteField("durationMs", "1000")
-		m.WriteField("recordedAt", time.Now().Format(time.RFC3339))
+		_, writeErr := f.Write([]byte("testaudio"))
+		noErr(t, writeErr)
+		noErr(t, m.WriteField("clientId", id))
+		noErr(t, m.WriteField("durationMs", "1000"))
+		noErr(t, m.WriteField("recordedAt", time.Now().Format(time.RFC3339)))
 		m.Close()
-		r := httptest.NewRequest("POST", "/api/running/clips", &body)
+		r := httptest.NewRequest(http.MethodPost, "/api/running/clips", &body)
 		r.Header.Set("Content-Type", m.FormDataContentType())
 		r.Header.Set("Origin", origin)
 		if auth {
 			r.AddCookie(cookie)
 		}
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		return w
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		return rec
 	}
 	if w = upload(false, "https://example.com"); w.Code != 401 {
 		t.Fatal(w.Code)
@@ -90,14 +94,14 @@ func TestRunningAPI(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	var clip database.RunningClip
-	json.Unmarshal(w.Body.Bytes(), &clip)
+	mustUnmarshal(t, w.Body.Bytes(), &clip)
 	w = upload(true, "https://example.com")
 	var duplicate database.RunningClip
-	json.Unmarshal(w.Body.Bytes(), &duplicate)
+	mustUnmarshal(t, w.Body.Bytes(), &duplicate)
 	if duplicate.ID != clip.ID || duplicate.NoteID != clip.NoteID {
 		t.Fatal(w.Body.String())
 	}
-	r := httptest.NewRequest("GET", "/api/running/clips/"+clip.NoteID+"/"+clip.ID+"/audio", nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/running/clips/"+clip.NoteID+"/"+clip.ID+"/audio", nil)
 	r.AddCookie(cookie)
 	r.Header.Set("Range", "bytes=0-3")
 	w = httptest.NewRecorder()
@@ -110,7 +114,7 @@ func TestRunningAPI(t *testing.T) {
 		if explicit {
 			path += "?journal=running"
 		}
-		r = httptest.NewRequest("GET", path, nil)
+		r = httptest.NewRequest(http.MethodGet, path, nil)
 		r.AddCookie(cookie)
 		w = httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -124,21 +128,21 @@ func TestRunningAPI(t *testing.T) {
 	}
 	// Deleting a thought from its card removes the note and its recordings.
 	get := func(path string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("GET", path, nil)
+		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.AddCookie(cookie)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		return w
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		return rec
 	}
 	del := func(revision string) *httptest.ResponseRecorder {
-		body, _ := json.Marshal(map[string]string{"id": clip.NoteID, "revision": revision})
-		r := httptest.NewRequest("DELETE", "/api/entries/run", bytes.NewReader(body))
+		body := mustJSON(t, map[string]string{"id": clip.NoteID, "revision": revision})
+		r := httptest.NewRequest(http.MethodDelete, "/api/entries/run", bytes.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", "https://example.com")
 		r.AddCookie(cookie)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		return w
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		return rec
 	}
 	w = get("/api/running/" + clip.NoteID + "/status")
 	var status struct {

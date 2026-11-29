@@ -3,15 +3,17 @@ package server
 import (
 	"bytes"
 	"errors"
-	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
-	"github.com/michael-duren/career-strategy/internal/database"
-	"go.opentelemetry.io/otel"
 	"io"
 	"mime"
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
+
+	"github.com/michael-duren/career-strategy/internal/database"
 )
 
 func (s *Server) uploadRunningClip(w http.ResponseWriter, r *http.Request) {
@@ -22,15 +24,14 @@ func (s *Server) uploadRunningClip(w http.ResponseWriter, r *http.Request) {
 	defer span.End()
 	r.Body = http.MaxBytesReader(w, r.Body, (15<<20)+(64<<10))
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
-		var large *http.MaxBytesError
-		if errors.As(err, &large) {
-			respond(w, 413, map[string]string{"error": "Clip exceeds 15 MiB"})
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			respondError(w, 413, "Clip exceeds 15 MiB")
 		} else {
 			failure(w, database.ErrInvalid)
 		}
 		return
 	}
-	defer r.MultipartForm.RemoveAll()
+	defer removeMultipart(r)
 	f, h, err := r.FormFile("audio")
 	if err != nil {
 		failure(w, database.ErrInvalid)
@@ -43,7 +44,7 @@ func (s *Server) uploadRunningClip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(audio) > 15<<20 {
-		respond(w, 413, map[string]string{"error": "Clip exceeds 15 MiB"})
+		respondError(w, 413, "Clip exceeds 15 MiB")
 		return
 	}
 	recorded, err := time.Parse(time.RFC3339Nano, r.FormValue("recordedAt"))
@@ -117,5 +118,5 @@ func (s *Server) retranscribe(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	respond(w, 200, map[string]string{"status": "pending"})
+	respond(w, 200, map[string]string{keyStatus: "pending"})
 }

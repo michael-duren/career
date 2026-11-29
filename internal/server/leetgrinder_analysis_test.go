@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/config"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
@@ -117,7 +118,7 @@ func TestLeetgrinderAnalysisDisplayAndReanalyse(t *testing.T) {
 	// Re-analyse: session and same-origin form required.
 	target := "/leetgrinder/problem/two-sum/attempts/" + attempt.ID + "/analysis"
 	raw := func(origin string, session bool) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("POST", target, strings.NewReader(""))
+		r := httptest.NewRequest(http.MethodPost, target, strings.NewReader(""))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		if origin != "" {
 			r.Header.Set("Origin", origin)
@@ -165,8 +166,8 @@ func TestLeetgrinderAnalysisDisplayAndReanalyse(t *testing.T) {
 	if !strings.Contains(history(), "Queued for analysis") {
 		t.Error("queued note missing after the pause")
 	}
-	if ok, err := db.ReserveLeetgrinderAnalysisRequest(ctx, leetgrinder.Date(now, time.UTC), 1); err != nil || !ok {
-		t.Fatal(ok, err)
+	if ok, lookupErr := db.ReserveLeetgrinderAnalysisRequest(ctx, leetgrinder.Date(now, time.UTC), 1); lookupErr != nil || !ok {
+		t.Fatal(ok, lookupErr)
 	}
 	s.now = func() time.Time { return now.Add(time.Hour) } // same day in the default zone
 	if !strings.Contains(history(), "limit is used up") {

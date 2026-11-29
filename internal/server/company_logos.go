@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -42,7 +43,10 @@ const (
 	maxLogoEntries = 1000
 )
 
-var errNoLogo = errors.New("no logo for this domain")
+var (
+	errNoLogo      = errors.New("no logo for this domain")
+	errLogoService = errors.New("logo service")
+)
 
 // logoHost is a DNS name with at least two labels whose last label is not
 // all digits (so IP literals are refused).
@@ -99,7 +103,7 @@ func (c *logoCache) put(host string, e logoEntry) {
 func (s *Server) companyLogo(w http.ResponseWriter, r *http.Request) {
 	host, ok := normalizeLogoHost(r.URL.Query().Get("domain"))
 	if !ok {
-		respond(w, 400, map[string]string{"error": "domain must be a host name like example.com"})
+		respondError(w, 400, "domain must be a host name like example.com")
 		return
 	}
 	data, err := s.logo(r.Context(), host)
@@ -108,13 +112,13 @@ func (s *Server) companyLogo(w http.ResponseWriter, r *http.Request) {
 		// re-render doesn't ask again for every monogram.
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "private, max-age=3600")
-		w.WriteHeader(404)
+		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`{"error":"No logo for this domain"}` + "\n"))
 		return
 	}
 	if err != nil {
 		// Transient (network, rate limit, service error): the next load retries.
-		respond(w, 502, map[string]string{"error": "Logo service unavailable; showing the monogram"})
+		respondError(w, 502, "Logo service unavailable; showing the monogram")
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")
@@ -142,7 +146,7 @@ func (s *Server) logo(ctx context.Context, host string) ([]byte, error) {
 			ttl = logoMissingTTL
 		case err != nil:
 			ttl = logoErrorTTL
-			log.Printf("company logo %s: %v", host, err)
+			log.Printf("company logo %s: %v", strconv.Quote(host), err)
 		}
 		s.logos.put(host, logoEntry{png: data, err: err, expires: s.clock().Add(ttl)})
 		return data, err
@@ -150,7 +154,8 @@ func (s *Server) logo(ctx context.Context, host string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return v.([]byte), nil
+	data, _ := v.([]byte) // the fetch returns []byte whenever err is nil
+	return data, nil
 }
 
 func (s *Server) fetchLogo(ctx context.Context, host string) ([]byte, error) {
@@ -158,7 +163,7 @@ func (s *Server) fetchLogo(ctx context.Context, host string) ([]byte, error) {
 	if upstream == "" {
 		upstream = defaultLogoUpstream
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", upstream+url.QueryEscape(host), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, upstream+url.QueryEscape(host), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +183,7 @@ func (s *Server) fetchLogo(ctx context.Context, host string) ([]byte, error) {
 	case http.StatusNotFound, http.StatusGone:
 		return nil, errNoLogo
 	default:
-		return nil, fmt.Errorf("logo service: HTTP %d", res.StatusCode)
+		return nil, fmt.Errorf("%w: HTTP %d", errLogoService, res.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, maxLogoBytes+1))
 	if err != nil {
@@ -187,7 +192,7 @@ func (s *Server) fetchLogo(ctx context.Context, host string) ([]byte, error) {
 	if len(raw) > maxLogoBytes {
 		return nil, errNoLogo
 	}
-	if cfg, _, err := image.DecodeConfig(bytes.NewReader(raw)); err != nil || cfg.Width*cfg.Height > maxLogoPixels {
+	if cfg, _, cfgErr := image.DecodeConfig(bytes.NewReader(raw)); cfgErr != nil || cfg.Width*cfg.Height > maxLogoPixels {
 		return nil, errNoLogo
 	}
 	img, _, err := image.Decode(bytes.NewReader(raw))
@@ -199,7 +204,7 @@ func (s *Server) fetchLogo(ctx context.Context, host string) ([]byte, error) {
 		return nil, errNoLogo
 	}
 	var out bytes.Buffer
-	if err := png.Encode(&out, mask); err != nil {
+	if err = png.Encode(&out, mask); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil
@@ -220,7 +225,7 @@ func inkMask(src image.Image) (*image.NRGBA, bool) {
 	if b.Dx() < 8 || b.Dy() < 8 {
 		return nil, false
 	}
-	px := func(x, y int) color.NRGBA { return color.NRGBAModel.Convert(src.At(x, y)).(color.NRGBA) }
+	px := func(x, y int) color.NRGBA { return toNRGBA(src.At(x, y)) }
 	corners := []color.NRGBA{px(b.Min.X, b.Min.Y), px(b.Max.X-1, b.Min.Y), px(b.Min.X, b.Max.Y-1), px(b.Max.X-1, b.Max.Y-1)}
 	var cr, cg, cb, ca int
 	for _, c := range corners {
@@ -265,32 +270,14 @@ func badgeColor(src image.Image) (color.NRGBA, bool) {
 	pixels := make([]color.NRGBA, w*h)
 	for y := range h {
 		for x := range w {
-			pixels[y*w+x] = color.NRGBAModel.Convert(src.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
+			pixels[y*w+x] = toNRGBA(src.At(b.Min.X+x, b.Min.Y+y))
 		}
 	}
-	opaque := func(x, y int) bool { return x >= 0 && y >= 0 && x < w && y < h && pixels[y*w+x].A >= 128 }
-	type bin struct{ n, r, g, b int }
-	bins := map[int]*bin{}
-	var rim []color.NRGBA
-	for y := range h {
-		for x := range w {
-			if !opaque(x, y) || (opaque(x-1, y) && opaque(x+1, y) && opaque(x, y-1) && opaque(x, y+1)) {
-				continue
-			}
-			c := pixels[y*w+x]
-			rim = append(rim, c)
-			k := int(c.R>>4)<<8 | int(c.G>>4)<<4 | int(c.B>>4)
-			if bins[k] == nil {
-				bins[k] = &bin{}
-			}
-			e := bins[k]
-			e.n, e.r, e.g, e.b = e.n+1, e.r+int(c.R), e.g+int(c.G), e.b+int(c.B)
-		}
-	}
+	rim, bins := opaqueRim(pixels, w, h)
 	if len(rim) == 0 {
 		return color.NRGBA{}, false
 	}
-	var top *bin
+	var top *colorBin
 	for _, e := range bins {
 		if top == nil || e.n > top.n {
 			top = e
@@ -314,6 +301,39 @@ func badgeColor(src image.Image) (color.NRGBA, bool) {
 		}
 	}
 	return tile, float64(near)/float64(len(rim)) >= 0.8 && float64(far)/float64(solid) >= 0.04
+}
+
+// colorBin sums the rim pixels that share a color at 4 bits per channel.
+type colorBin struct{ n, r, g, b int }
+
+// opaqueRim returns the opaque pixels next to transparency or the image edge,
+// and the same pixels binned by color.
+func opaqueRim(pixels []color.NRGBA, w, h int) ([]color.NRGBA, map[int]*colorBin) {
+	opaque := func(x, y int) bool { return x >= 0 && y >= 0 && x < w && y < h && pixels[y*w+x].A >= 128 }
+	bins := map[int]*colorBin{}
+	var rim []color.NRGBA
+	for y := range h {
+		for x := range w {
+			if !opaque(x, y) || (opaque(x-1, y) && opaque(x+1, y) && opaque(x, y-1) && opaque(x, y+1)) {
+				continue
+			}
+			c := pixels[y*w+x]
+			rim = append(rim, c)
+			k := int(c.R>>4)<<8 | int(c.G>>4)<<4 | int(c.B>>4)
+			if bins[k] == nil {
+				bins[k] = &colorBin{}
+			}
+			e := bins[k]
+			e.n, e.r, e.g, e.b = e.n+1, e.r+int(c.R), e.g+int(c.G), e.b+int(c.B)
+		}
+	}
+	return rim, bins
+}
+
+// toNRGBA converts c to non-premultiplied RGBA.
+func toNRGBA(c color.Color) color.NRGBA {
+	n, _ := color.NRGBAModel.Convert(c).(color.NRGBA) // NRGBAModel always returns a color.NRGBA
+	return n
 }
 
 // colorDistance is the largest per-channel difference, 0-255.

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -37,7 +38,7 @@ func TestLeetgrinderTodos(t *testing.T) {
 	if messy.Code != 303 || messy.Header().Get("Location") != "/leetgrinder/todos/sets/"+messySet.ID || len(messySet.Items) != 4 {
 		t.Fatalf("messy list: %d %s %+v", messy.Code, messy.Header().Get("Location"), messySet.Items)
 	}
-	if err := db.DeleteLeetgrinderTodoSet(ctx, messySet.ID); err != nil {
+	if err = db.DeleteLeetgrinderTodoSet(ctx, messySet.ID); err != nil {
 		t.Fatal(err)
 	}
 	if bad := request("POST", "/leetgrinder/todos/sets", url.Values{"title": {"Bad"}, "problems": {"two-sum\nnot a/problem"}}); bad.Code != 400 || !strings.Contains(bad.Body.String(), "is not a LeetCode or NeetCode link or a LeetCode slug.") {
@@ -46,10 +47,10 @@ func TestLeetgrinderTodos(t *testing.T) {
 	if w := request("POST", "/leetgrinder/todos/items", url.Values{"problem": {"https://neetcode.io/problems/heap"}}); w.Code != 303 {
 		t.Fatalf("NeetCode-only item: %d %s", w.Code, w.Body.String())
 	}
-	if items, err := db.LeetgrinderTodoItems(ctx, ""); err != nil || len(items) != 1 || items[0].Problem.Slug != "neetcode-heap" || items[0].Problem.URL() != "https://neetcode.io/problems/heap" {
-		t.Fatalf("NeetCode-only item: %+v %v", items, err)
-	} else if err := db.DeleteLeetgrinderTodoItem(ctx, items[0].ID); err != nil {
-		t.Fatal(err)
+	if items, lookupErr := db.LeetgrinderTodoItems(ctx, ""); lookupErr != nil || len(items) != 1 || items[0].Problem.Slug != "neetcode-heap" || items[0].Problem.URL() != "https://neetcode.io/problems/heap" {
+		t.Fatalf("NeetCode-only item: %+v %v", items, lookupErr)
+	} else if lookupErr := db.DeleteLeetgrinderTodoItem(ctx, items[0].ID); lookupErr != nil {
+		t.Fatal(lookupErr)
 	}
 	if w := request("POST", "/leetgrinder/todos/sets", url.Values{"title": {"NeetCode"}, "problems": {"https://neetcode.io/problems/two-integer-sum validate-parentheses https://leetcode.cn/problems/valid-sudoku/"}}); w.Code != 303 {
 		t.Fatalf("NeetCode set: %d %s", w.Code, w.Body.String())
@@ -67,14 +68,14 @@ func TestLeetgrinderTodos(t *testing.T) {
 	if neetSet.ID == "" {
 		t.Fatalf("NeetCode set not saved: %+v", all)
 	}
-	var slugs []string
+	slugs := make([]string, 0, len(neetSet.Items))
 	for _, item := range neetSet.Items {
 		slugs = append(slugs, item.Problem.Slug)
 	}
 	if !reflect.DeepEqual(slugs, []string{"two-sum", "validate-parentheses", "valid-sudoku"}) {
 		t.Fatalf("NeetCode set slugs: %v", slugs)
 	}
-	if err := db.DeleteLeetgrinderTodoSet(ctx, neetSet.ID); err != nil {
+	if err = db.DeleteLeetgrinderTodoSet(ctx, neetSet.ID); err != nil {
 		t.Fatal(err)
 	}
 	if w := request("POST", "/leetgrinder/todos/items", url.Values{"problem": {"three-sum"}}); w.Code != 303 {
@@ -108,8 +109,8 @@ func TestLeetgrinderTodos(t *testing.T) {
 	if err != nil || len(items) != 0 {
 		t.Fatalf("items after delete: %+v %v", items, err)
 	}
-	if p, err := db.LeetgrinderProblem(ctx, "two-sum"); err != nil || !p.InCatalog {
-		t.Fatalf("deleting todos must retain catalog: %+v %v", p, err)
+	if p, lookupErr := db.LeetgrinderProblem(ctx, "two-sum"); lookupErr != nil || !p.InCatalog {
+		t.Fatalf("deleting todos must retain catalog: %+v %v", p, lookupErr)
 	}
 	if w := request("POST", "/leetgrinder/todos/sets", url.Values{"title": {"Start later"}}); w.Code != 303 {
 		t.Fatalf("empty set: %d %s", w.Code, w.Body.String())
@@ -231,8 +232,12 @@ func TestDoneTodosLeaveTheQueueAndCountInSets(t *testing.T) {
 		t.Fatalf("todo page progress: %s", page)
 	}
 	dashboard := request("GET", "/leetgrinder", nil).Body.String()
-	section := dashboard[strings.Index(dashboard, `id="next-todos-title"`):]
-	section = section[:strings.Index(section, "</section>")]
+	start := strings.Index(dashboard, `id="next-todos-title"`)
+	fatalIfNegative(t, start, "no next todos section")
+	section := dashboard[start:]
+	end := strings.Index(section, "</section>")
+	fatalIfNegative(t, end, "next todos section not closed")
+	section = section[:end]
 	for _, slug := range []string{"two-sum", "valid-parentheses", "merge-intervals"} {
 		if strings.Contains(section, "/leetgrinder/problem/"+slug+`"`) {
 			t.Errorf("dashboard queue shows done %s", slug)
@@ -306,13 +311,13 @@ func TestTodoSetPageSummarizesAndSearches(t *testing.T) {
 			t.Fatalf("search %s: %d", query, w.Code)
 		}
 		// Skip the app header, whose search field has its own status line.
-		body := w.Body.String()
-		body = body[strings.Index(body, `<main`)+1:]
-		start := strings.Index(body, `role="status"`)
+		page := w.Body.String()
+		page = page[strings.Index(page, `<main`)+1:]
+		start := strings.Index(page, `role="status"`)
 		if start < 0 {
 			t.Fatalf("search %s: no result count", query)
 		}
-		return body[start:]
+		return page[start:]
 	}
 	if _, err = db.AddLeetgrinderTodoItem(ctx, set.ID, "custom-untagged-problem"); err != nil {
 		t.Fatal(err)
@@ -370,11 +375,11 @@ func TestTodoImportMetadataDoesNotGrowOnReAdd(t *testing.T) {
 		}
 		n := 0
 		for _, versions := range p.ImportMetadata {
-			n += len(versions.([]any))
+			n += len(as[[]any](t, versions))
 		}
 		return n
 	}
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		set, err := db.CreateLeetgrinderTodoSetDetailed(ctx, leetgrinder.TodoSet{Title: "Cycle"}, input)
 		if err != nil {
 			t.Fatal(err)

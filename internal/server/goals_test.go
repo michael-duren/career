@@ -2,10 +2,10 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 )
 
@@ -27,16 +27,16 @@ func TestMoveGoalStepRoute(t *testing.T) {
 	}
 	a := save("A", map[string]any{"id": stepID, "title": "mini", "done": true})
 	b := save("B")
-	aID, bID := a.Entry["id"].(string), b.Entry["id"].(string)
+	aID, bID := as[string](t, a.Entry["id"]), as[string](t, b.Entry["id"])
 	body := func(fromRev, to, toRev string) string {
-		raw, _ := json.Marshal(map[string]any{"stepId": stepID, "from": aID, "fromRevision": fromRev, "to": to, "toRevision": toRev, "index": 0})
+		raw := mustJSON(t, map[string]any{"stepId": stepID, "from": aID, "fromRevision": fromRev, "to": to, "toRevision": toRev, "index": 0})
 		return string(raw)
 	}
 	headers := map[string]string{"Origin": testOrigin, "Content-Type": "application/json"}
 	move := func(payload string, hdr map[string]string, session bool) (int, map[string]any) {
 		w := h.do("POST", "/api/goals/steps/move", payload, hdr, session)
 		var out map[string]any
-		json.Unmarshal(w.Body.Bytes(), &out)
+		mustUnmarshal(t, w.Body.Bytes(), &out)
 		return w.Code, out
 	}
 
@@ -70,18 +70,18 @@ func TestMoveGoalStepRoute(t *testing.T) {
 		t.Fatal(code, out)
 	}
 	for _, raw := range goals {
-		g := raw.(map[string]any)
-		steps := g["steps"].([]any)
-		saved, err := db.Detail(ctx, "goal", g["id"].(string))
-		if err != nil || revisions[g["id"].(string)] != saved.Revision {
+		g := as[map[string]any](t, raw)
+		steps := as[[]any](t, g["steps"])
+		saved, err := db.Detail(ctx, "goal", as[string](t, g["id"]))
+		if err != nil || revisions[as[string](t, g["id"])] != saved.Revision {
 			t.Fatal("revision mismatch", g["id"], err)
 		}
-		if g["id"] == aID && len(steps) != 0 || g["id"] == bID && (len(steps) != 1 || steps[0].(map[string]any)["id"] != stepID || steps[0].(map[string]any)["done"] != true) {
+		if g["id"] == aID && len(steps) != 0 || g["id"] == bID && (len(steps) != 1 || as[map[string]any](t, steps[0])["id"] != stepID || as[map[string]any](t, steps[0])["done"] != true) {
 			t.Fatal("unexpected steps", g)
 		}
 	}
 	// The step is no longer in the source goal.
-	if code, _ := move(body(revisions[aID].(string), bID, revisions[bID].(string)), headers, true); code != 404 {
+	if code, _ := move(body(as[string](t, revisions[aID]), bID, as[string](t, revisions[bID])), headers, true); code != 404 {
 		t.Fatal("moved step still in source", code)
 	}
 }

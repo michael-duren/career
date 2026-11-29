@@ -3,12 +3,14 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -112,8 +114,8 @@ func TestLeetgrinderAPIComplexityAndCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	post := func(body map[string]any) *httptest.ResponseRecorder {
-		b, _ := json.Marshal(body)
-		r := httptest.NewRequest("POST", "/api/leetgrinder/attempts", strings.NewReader(string(b)))
+		b := mustJSON(t, body)
+		r := httptest.NewRequest(http.MethodPost, "/api/leetgrinder/attempts", strings.NewReader(string(b)))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Authorization", "Bearer "+plain)
 		w := httptest.NewRecorder()
@@ -146,7 +148,7 @@ func TestLeetgrinderAPIComplexityAndCode(t *testing.T) {
 	body := base()
 	body["code"] = strings.Repeat("é", leetgrinder.MaxCodeBytes/2)
 	body["timeComplexity"] = "O(n^2)"
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if w := post(body); w.Code != 200 {
 			t.Fatalf("max code %d: %d %s", i, w.Code, w.Body.String())
 		}
@@ -155,7 +157,7 @@ func TestLeetgrinderAPIComplexityAndCode(t *testing.T) {
 	if w := post(body); w.Code != 409 {
 		t.Fatalf("retry with other language: %d", w.Code)
 	}
-	r := httptest.NewRequest("GET", "/api/leetgrinder/problem/two-sum", nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/leetgrinder/problem/two-sum", nil)
 	r.Header.Set("Authorization", "Bearer "+plain)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)

@@ -14,6 +14,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
@@ -32,7 +33,7 @@ func (s *Server) registerLeetgrinder(r chi.Router) {
 		r.HandleFunc("/bootcamp/*", redirectLegacy)
 		r.Get("/leetgrinder", s.leetgrinderOverview)
 		r.Get("/leetgrinder/", s.leetgrinderOverview)
-		r.Get("/leetgrinder/style.css", func(w http.ResponseWriter, r *http.Request) {
+		r.Get("/leetgrinder/style.css", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
 			_, _ = w.Write([]byte(leetgrinder.Styles))
 		})
@@ -71,7 +72,7 @@ func (s *Server) registerLeetgrinder(r chi.Router) {
 func renderLeetgrinder(w http.ResponseWriter, r *http.Request, status int, component templ.Component) {
 	var body bytes.Buffer
 	if err := component.Render(r.Context(), &body); err != nil {
-		http.Error(w, "Unable to render this page.", 500)
+		http.Error(w, "Unable to render this page.", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -130,7 +131,7 @@ func (s *Server) leetgrinderLog(w http.ResponseWriter, r *http.Request) {
 		s.renderLog(w, r, 400, ref, message)
 		return
 	}
-	http.Redirect(w, r, leetgrinder.ProblemURL(slug), http.StatusSeeOther)
+	http.Redirect(w, r, leetgrinder.ProblemURL(url.PathEscape(slug)), http.StatusSeeOther)
 }
 
 func (s *Server) renderLog(w http.ResponseWriter, r *http.Request, status int, ref, message string) {
@@ -139,7 +140,7 @@ func (s *Server) renderLog(w http.ResponseWriter, r *http.Request, status int, r
 		renderLeetgrinder(w, r, 503, leetgrinder.Unavailable("Your saved progress is unavailable. Please retry."))
 		return
 	}
-	page := leetgrinder.LogPage{OverviewPage: leetgrinder.OverviewPage{Today: today}, Ref: ref, Error: message}
+	page := leetgrinder.LogPage{Today: today, Ref: ref, Error: message}
 	renderLeetgrinder(w, r, status, leetgrinder.LogView(page))
 }
 
@@ -232,7 +233,7 @@ func (s *Server) leetgrinderDeleteAttempt(w http.ResponseWriter, r *http.Request
 		renderLeetgrinder(w, r, http.StatusServiceUnavailable, leetgrinder.Unavailable("The attempt could not be deleted. Please retry."))
 		return
 	}
-	http.Redirect(w, r, leetgrinder.ProblemURL(slug), http.StatusSeeOther)
+	http.Redirect(w, r, leetgrinder.ProblemURL(url.PathEscape(slug)), http.StatusSeeOther)
 }
 
 // leetgrinderCompareCode shows a line diff between two attempts' code on one
@@ -321,7 +322,7 @@ func (s *Server) leetgrinderFormLimit(w http.ResponseWriter, r *http.Request, li
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, message, 400)
+		http.Error(w, message, http.StatusBadRequest)
 		return false
 	}
 	return true
@@ -341,73 +342,31 @@ func (s *Server) leetgrinderAttempt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := leetgrinder.AttemptForm{
-		Correctness: leetgrinder.Correctness{
-			Claim: r.PostForm.Get("claim"), Invariant: r.PostForm.Get("invariant"),
-			Initially: r.PostForm.Get("initially"), AfterStep: r.PostForm.Get("afterStep"),
-			Therefore: r.PostForm.Get("therefore"), Termination: r.PostForm.Get("termination"),
-		},
-		ID: r.PostForm.Get("id"), Revision: r.PostForm.Get("revision"), Outcome: r.PostForm.Get("outcome"), Minutes: r.PostForm.Get("minutes"), Assisted: r.PostForm.Get("assisted") == "true", Notes: r.PostForm.Get("notes"), Review: r.PostForm.Get("review") == "true",
-		WantsReview: r.PostForm.Get("wantsReview") == "true", Approach: r.PostForm.Get("approach"),
+		Claim: r.PostForm.Get("claim"), Invariant: r.PostForm.Get("invariant"),
+		Initially: r.PostForm.Get("initially"), AfterStep: r.PostForm.Get("afterStep"),
+		Therefore: r.PostForm.Get("therefore"), Termination: r.PostForm.Get("termination"),
+		ID: r.PostForm.Get("id"), Revision: r.PostForm.Get(keyRevision), Outcome: r.PostForm.Get("outcome"), Minutes: r.PostForm.Get("minutes"), Assisted: r.PostForm.Get("assisted") == formTrue, Notes: r.PostForm.Get(keyNotes), Review: r.PostForm.Get("review") == formTrue,
+		WantsReview: r.PostForm.Get("wantsReview") == formTrue, Approach: r.PostForm.Get("approach"),
 		Time:  leetgrinder.ComplexityInput{Choice: r.PostForm.Get("timeComplexity"), Other: r.PostForm.Get("timeComplexityOther")},
 		Space: leetgrinder.ComplexityInput{Choice: r.PostForm.Get("spaceComplexity"), Other: r.PostForm.Get("spaceComplexityOther")}}
 	// Pasted code is only taken on a new attempt; corrections keep the code
 	// the attempt was saved with.
-	if form.Revision == "" && strings.TrimSpace(r.PostForm.Get("code")) != "" {
-		form.Code, form.CodeLanguage = strings.ReplaceAll(r.PostForm.Get("code"), "\r\n", "\n"), r.PostForm.Get("codeLanguage")
+	if form.Revision == "" && strings.TrimSpace(r.PostForm.Get(keyCode)) != "" {
+		form.Code, form.CodeLanguage = strings.ReplaceAll(r.PostForm.Get(keyCode), "\r\n", "\n"), r.PostForm.Get("codeLanguage")
 	}
 	switch ret := r.PostForm.Get("return"); ret {
 	case "overview", "reviews":
 		form.Return = ret
 	}
-	reject := func(status int, message string) {
-		form.Error = message
-		state, err := s.db.LeetgrinderProblemState(r.Context(), problem.Slug)
-		review := leetgrinder.ProblemReview{}
-		if err != nil {
-			form.Error += " Your history could not be loaded; your draft is retained below."
-		} else {
-			review = s.problemReview(r, state, problem.Slug)
-		}
-		renderLeetgrinder(w, r, status, leetgrinder.ProblemHistory(problem, state, form, s.historyAnalysis(r), review))
-	}
+	reject := func(status int, message string) { s.rejectAttempt(w, r, problem, form, status, message) }
 	if _, err := uuid.Parse(form.ID); err != nil {
 		form.ID = uuid.NewString()
 		reject(400, "Invalid attempt identifier. Your draft now has a new identifier; please save again.")
 		return
 	}
-	if form.Revision != "" {
-		if _, err := uuid.Parse(form.Revision); err != nil {
-			reject(400, "Invalid revision. Reload the current attempt before applying your correction.")
-			return
-		}
-	}
-	minutes, err := strconv.Atoi(form.Minutes)
-	if err != nil || minutes < 1 || minutes > 240 {
-		reject(400, "Enter a duration between 1 and 240 minutes.")
-		return
-	}
-	if form.Outcome != "solved" && form.Outcome != "struggled" && form.Outcome != "unfinished" {
-		reject(400, "Choose solved, struggled, or unfinished.")
-		return
-	}
-	if utf8.RuneCountInString(form.Notes) > 2000 {
-		reject(400, "Keep notes to 2,000 characters or fewer.")
-		return
-	}
-	if v := r.PostForm.Get("assisted"); v != "" && v != "true" && v != "false" {
-		reject(400, "Choose whether you used hints or a solution.")
-		return
-	}
-	if v := r.PostForm.Get("wantsReview"); v != "" && v != "true" && v != "false" {
-		reject(400, "Choose whether you want to review this problem.")
-		return
-	}
-	if !leetgrinder.ValidApproach(form.Approach) {
-		reject(400, "Choose whether you reached the optimal solution or took a simpler approach.")
-		return
-	}
-	if err := form.Correctness.Validate(); err != nil {
-		reject(400, err.Error()+".")
+	minutes, message := validateAttemptForm(r, form)
+	if message != "" {
+		reject(400, message)
 		return
 	}
 	attempt := leetgrinder.Attempt{Correctness: form.Correctness, ID: form.ID, ProblemSlug: problem.Slug, Outcome: form.Outcome, Minutes: minutes, Assisted: form.Assisted, Notes: form.Notes, Source: "web", WantsReview: form.WantsReview, Approach: form.Approach, TimeComplexity: form.Time.Value(), SpaceComplexity: form.Space.Value(), Code: form.Code, CodeLanguage: form.CodeLanguage}
@@ -415,42 +374,20 @@ func (s *Server) leetgrinderAttempt(w http.ResponseWriter, r *http.Request) {
 		reject(400, "Choose the language of your code.")
 		return
 	}
-	switch err := attempt.NormalizeDetails(); {
-	case errors.Is(err, leetgrinder.ErrCodeTooLarge):
-		reject(400, "Keep the code to 64 KiB or less.")
-		return
-	case errors.Is(err, leetgrinder.ErrCodeInvalid):
-		reject(400, "The code must be text without null characters.")
-		return
-	case errors.Is(err, leetgrinder.ErrComplexityRequired):
-		reject(400, "Choose the time and space complexity of your solution. They are required for solved and struggled attempts.")
-		return
-	case err != nil:
-		reject(400, "Write complexity in big-O notation, such as O(m·n): start with O( and end with ), in 40 characters or fewer.")
+	if message := attemptDetailsError(attempt.NormalizeDetails()); message != "" {
+		reject(400, message)
 		return
 	}
 	if form.Revision == "" {
 		// Freeze today's goal and picks first, as the extension API does.
 		_ = s.db.PlanLeetgrinderToday(r.Context(), s.clock())
 	}
-	_, err = s.db.SaveLeetgrinderAttempt(r.Context(), attempt, form.Revision)
-	if err != nil {
-		switch {
-		case errors.Is(err, database.ErrConflict) && form.Revision == "":
+	if _, err := s.db.SaveLeetgrinderAttempt(r.Context(), attempt, form.Revision); err != nil {
+		if errors.Is(err, database.ErrConflict) && form.Revision == "" {
 			// The ID already belongs to a different saved attempt, so retrying with it can never succeed.
 			form.ID = uuid.NewString()
-			reject(409, "This form was already used to save a different attempt. Your draft now has a new identifier; please save again.")
-		case errors.Is(err, database.ErrQuickCorrection):
-			reject(400, "Quick reviews can't be corrected. Delete the quick review and review the problem again.")
-		case errors.Is(err, database.ErrConflict):
-			reject(409, "This attempt changed since you opened it. Compare your draft with the current history before correcting it again.")
-		case errors.Is(err, database.ErrNotFound):
-			reject(404, "This attempt no longer exists. Your draft is retained below.")
-		case errors.Is(err, database.ErrInvalid):
-			reject(400, "Check the attempt fields and try again.")
-		default:
-			reject(503, "The attempt could not be saved. Your draft is retained; please retry.")
 		}
+		reject(attemptSaveError(err, form.Revision == ""))
 		return
 	}
 	anchor := problem.Slug
@@ -458,13 +395,94 @@ func (s *Server) leetgrinderAttempt(w http.ResponseWriter, r *http.Request) {
 		anchor = leetgrinder.ReviewKey(problem.Slug)
 	}
 	target := leetgrinder.ProblemURL(problem.Slug)
-	switch {
-	case form.Return == "overview":
+	switch form.Return {
+	case "overview":
 		target = "/leetgrinder#" + anchor
-	case form.Return == "reviews":
+	case "reviews":
 		target = "/leetgrinder/reviews#" + anchor
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+// rejectAttempt shows the problem's history again with form and message.
+func (s *Server) rejectAttempt(w http.ResponseWriter, r *http.Request, problem leetgrinder.Problem, form leetgrinder.AttemptForm, status int, message string) {
+	form.Error = message
+	state, err := s.db.LeetgrinderProblemState(r.Context(), problem.Slug)
+	review := leetgrinder.ProblemReview{}
+	if err != nil {
+		form.Error += " Your history could not be loaded; your draft is retained below."
+	} else {
+		review = s.problemReview(r, state, problem.Slug)
+	}
+	renderLeetgrinder(w, r, status, leetgrinder.ProblemHistory(problem, state, form, s.historyAnalysis(r), review))
+}
+
+// validateAttemptForm checks the attempt form's fields in display order. It
+// returns the minutes, or a message for the first field that is wrong.
+func validateAttemptForm(r *http.Request, form leetgrinder.AttemptForm) (int, string) {
+	if form.Revision != "" {
+		if _, err := uuid.Parse(form.Revision); err != nil {
+			return 0, "Invalid revision. Reload the current attempt before applying your correction."
+		}
+	}
+	minutes, err := strconv.Atoi(form.Minutes)
+	switch {
+	case err != nil || minutes < 1 || minutes > 240:
+		return 0, "Enter a duration between 1 and 240 minutes."
+	case form.Outcome != "solved" && form.Outcome != "struggled" && form.Outcome != "unfinished":
+		return 0, "Choose solved, struggled, or unfinished."
+	case utf8.RuneCountInString(form.Notes) > 2000:
+		return 0, "Keep notes to 2,000 characters or fewer."
+	case !validFormBool(r.PostForm.Get("assisted")):
+		return 0, "Choose whether you used hints or a solution."
+	case !validFormBool(r.PostForm.Get("wantsReview")):
+		return 0, "Choose whether you want to review this problem."
+	case !leetgrinder.ValidApproach(form.Approach):
+		return 0, "Choose whether you reached the optimal solution or took a simpler approach."
+	}
+	if err := form.Validate(); err != nil {
+		return 0, err.Error() + "."
+	}
+	return minutes, ""
+}
+
+// validFormBool reports whether v is an absent, "true" or "false" checkbox value.
+func validFormBool(v string) bool { return v == "" || v == formTrue || v == "false" }
+
+// attemptDetailsError is the message for an Attempt.NormalizeDetails error, or
+// "" when err is nil.
+func attemptDetailsError(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, leetgrinder.ErrCodeTooLarge):
+		return "Keep the code to 64 KiB or less."
+	case errors.Is(err, leetgrinder.ErrCodeInvalid):
+		return "The code must be text without null characters."
+	case errors.Is(err, leetgrinder.ErrComplexityRequired):
+		return "Choose the time and space complexity of your solution. They are required for solved and struggled attempts."
+	default:
+		return "Write complexity in big-O notation, such as O(m·n): start with O( and end with ), in 40 characters or fewer."
+	}
+}
+
+// attemptSaveError is the status and message for a failed attempt save; isNew
+// is true when the form was not correcting a saved attempt.
+func attemptSaveError(err error, isNew bool) (int, string) {
+	switch {
+	case errors.Is(err, database.ErrConflict) && isNew:
+		return 409, "This form was already used to save a different attempt. Your draft now has a new identifier; please save again."
+	case errors.Is(err, database.ErrQuickCorrection):
+		return 400, "Quick reviews can't be corrected. Delete the quick review and review the problem again."
+	case errors.Is(err, database.ErrConflict):
+		return 409, "This attempt changed since you opened it. Compare your draft with the current history before correcting it again."
+	case errors.Is(err, database.ErrNotFound):
+		return 404, "This attempt no longer exists. Your draft is retained below."
+	case errors.Is(err, database.ErrInvalid):
+		return 400, "Check the attempt fields and try again."
+	default:
+		return 503, "The attempt could not be saved. Your draft is retained; please retry."
+	}
 }
 func (s *Server) leetgrinderSettings(w http.ResponseWriter, r *http.Request) {
 	settings, err := s.db.LeetgrinderSettings(r.Context())
@@ -499,6 +517,7 @@ func (s *Server) todayGoal(r *http.Request, settings leetgrinder.Settings) *leet
 // zoneChange is a pending time zone change and what it would recount.
 type zoneChange struct {
 	leetgrinder.ZoneImpact
+
 	settings leetgrinder.Settings
 }
 
@@ -507,15 +526,12 @@ type zoneChange struct {
 // zone is unchanged or invalid, or the revision is stale (the save then
 // answers with the conflict). A read failure is an error: the change must not
 // be saved without its confirmation.
-func (s *Server) zoneImpact(r *http.Request, form leetgrinder.GeneralForm, goal leetgrinder.DailyGoal) (change zoneChange, needed bool, err error) {
+func (s *Server) zoneImpact(r *http.Request, form leetgrinder.GeneralForm, goal leetgrinder.DailyGoal) (zoneChange, bool, error) {
 	settings, err := s.db.LeetgrinderSettings(r.Context())
 	if err != nil {
 		return zoneChange{}, false, err
 	}
-	if form.Timezone == settings.Timezone || form.Revision != settings.Revision {
-		return zoneChange{}, false, nil
-	}
-	if _, err := leetgrinder.LoadTimezone(form.Timezone); err != nil {
+	if form.Timezone == settings.Timezone || form.Revision != settings.Revision || !validTimezone(form.Timezone) {
 		return zoneChange{}, false, nil
 	}
 	state, err := s.db.LeetgrinderStateWithoutCode(r.Context())
@@ -525,19 +541,28 @@ func (s *Server) zoneImpact(r *http.Request, form leetgrinder.GeneralForm, goal 
 	return zoneChange{leetgrinder.NewZoneImpact(settings, state, s.clock(), form.Timezone, goal), settings}, true, nil
 }
 
+// validTimezone reports whether tz is a time zone that leetgrinder can load.
+func validTimezone(tz string) bool {
+	_, err := leetgrinder.LoadTimezone(tz)
+	return err == nil
+}
+
+// rejectGeneralSettings re-renders settings with the submitted general form.
+func (s *Server) rejectGeneralSettings(w http.ResponseWriter, r *http.Request, form leetgrinder.GeneralForm, status int, message string) {
+	settings, err := s.db.LeetgrinderSettings(r.Context())
+	if err != nil {
+		message += " Your settings could not be reloaded; your draft is retained below."
+	}
+	page := leetgrinder.SettingsPage{Settings: settings, Now: s.clock(), General: form, Error: message, TodayGoal: s.todayGoal(r, settings)}
+	renderLeetgrinder(w, r, status, leetgrinder.SettingsView(s.withAPITokens(r, s.withNotify(r.Context(), page))))
+}
+
 func (s *Server) leetgrinderSaveGeneral(w http.ResponseWriter, r *http.Request) {
 	if !s.leetgrinderForm(w, r) {
 		return
 	}
-	form := leetgrinder.GeneralForm{Timezone: strings.TrimSpace(r.PostForm.Get("timezone")), GoalNew: r.PostForm.Get("goalNew"), GoalReview: r.PostForm.Get("goalReview"), Revision: r.PostForm.Get("revision"), NewFromTodos: r.PostForm.Get("newFromTodos") == "true", SpotCheckRate: r.PostForm.Get("spotCheckRate")}
-	reject := func(status int, message string) {
-		settings, err := s.db.LeetgrinderSettings(r.Context())
-		if err != nil {
-			message += " Your settings could not be reloaded; your draft is retained below."
-		}
-		page := leetgrinder.SettingsPage{Settings: settings, Now: s.clock(), General: form, Error: message, TodayGoal: s.todayGoal(r, settings)}
-		renderLeetgrinder(w, r, status, leetgrinder.SettingsView(s.withAPITokens(r, s.withNotify(r.Context(), page))))
-	}
+	form := leetgrinder.GeneralForm{Timezone: strings.TrimSpace(r.PostForm.Get("timezone")), GoalNew: r.PostForm.Get("goalNew"), GoalReview: r.PostForm.Get("goalReview"), Revision: r.PostForm.Get(keyRevision), NewFromTodos: r.PostForm.Get("newFromTodos") == formTrue, SpotCheckRate: r.PostForm.Get("spotCheckRate")}
+	reject := func(status int, message string) { s.rejectGeneralSettings(w, r, form, status, message) }
 	goalNew, errNew := strconv.Atoi(form.GoalNew)
 	goalReview, errReview := strconv.Atoi(form.GoalReview)
 	goal := leetgrinder.DailyGoal{New: goalNew, Review: goalReview}
@@ -719,7 +744,7 @@ func (s *Server) leetgrinderExport(w http.ResponseWriter, r *http.Request) {
 		"todos":       map[string]any{"sets": todoSets, "items": items},
 		"settings": map[string]any{
 			"timezone":        settings.Timezone,
-			"goal":            map[string]int{"new": settings.Goal.New, "review": settings.Goal.Review},
+			kindGoal:          map[string]int{keyNew: settings.Goal.New, "review": settings.Goal.Review},
 			"ntfyUrl":         settings.NtfyURL,
 			"ntfyTopic":       settings.NtfyTopic,
 			"notifications":   notifications,

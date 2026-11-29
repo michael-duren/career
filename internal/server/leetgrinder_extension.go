@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
@@ -118,7 +119,7 @@ func (s *Server) leetgrinderBearer(next http.Handler) http.Handler {
 		case errors.Is(err, database.ErrUnauthorized):
 			unauthorized(w)
 		default:
-			respond(w, 503, map[string]string{"error": "Authentication is temporarily unavailable; please retry."})
+			respondError(w, 503, "Authentication is temporarily unavailable; please retry.")
 		}
 	})
 }
@@ -142,17 +143,18 @@ func (s *Server) leetgrinderBearerOrSession(next http.Handler) http.Handler {
 
 func unauthorized(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Bearer realm="leetgrinder"`)
-	respond(w, 401, map[string]string{"error": "Missing, invalid, or revoked API token."})
+	respondError(w, 401, "Missing, invalid, or revoked API token.")
 }
 
 type leetgrinderAPIAttemptInput struct {
+	leetgrinder.Correctness
+
 	ID          string `json:"id"`
 	ProblemSlug string `json:"problemSlug"`
 	Outcome     string `json:"outcome"`
 	Minutes     int    `json:"minutes"`
 	Assisted    bool   `json:"assisted"`
 	Notes       string `json:"notes"`
-	leetgrinder.Correctness
 	// IsReview is accepted from older extensions and ignored: the server
 	// decides whether an attempt is a review.
 	IsReview *bool `json:"isReview"`
@@ -178,33 +180,8 @@ type leetgrinderAPIAttemptInput struct {
 // returns it with its source, or an HTTP status and message for the
 // learner.
 func newLeetgrinderAttempt(input leetgrinderAPIAttemptInput, source string) (leetgrinder.Attempt, int, string) {
-	if _, err := uuid.Parse(input.ID); err != nil {
-		return leetgrinder.Attempt{}, 400, "id must be a UUID."
-	}
-	switch {
-	case input.Mode != "" && input.Mode != leetgrinder.ModeFull && input.Mode != leetgrinder.ModeQuick:
-		return leetgrinder.Attempt{}, 400, "mode must be full or quick."
-	case input.Mode == leetgrinder.ModeQuick && !leetgrinder.ValidOutcome(input.Mode, input.Outcome):
-		return leetgrinder.Attempt{}, 400, "outcome of a quick review must be recalled, partial, or forgot."
-	case !leetgrinder.ValidOutcome(input.Mode, input.Outcome):
-		return leetgrinder.Attempt{}, 400, "outcome must be solved, struggled, or unfinished."
-	case !leetgrinder.ValidMissed(input.Missed) || input.Missed != "" && input.Outcome != leetgrinder.QuickPartial:
-		return leetgrinder.Attempt{}, 400, "missed must be time, space, both or detail, and only on a partial quick review."
-	}
-	if input.Minutes < 1 || input.Minutes > 240 {
-		return leetgrinder.Attempt{}, 400, "minutes must be between 1 and 240."
-	}
-	if !utf8.ValidString(input.Notes) || strings.ContainsRune(input.Notes, 0) || utf8.RuneCountInString(input.Notes) > 2000 {
-		return leetgrinder.Attempt{}, 400, "notes must be 2,000 characters or fewer."
-	}
-	if !leetgrinder.ValidSlug(input.ProblemSlug) {
-		return leetgrinder.Attempt{}, 400, "problemSlug must be a LeetCode problem slug."
-	}
-	if !leetgrinder.ValidApproach(input.Approach) {
-		return leetgrinder.Attempt{}, 400, "approach must be optimal, suboptimal, or empty."
-	}
-	if err := input.Correctness.Validate(); err != nil {
-		return leetgrinder.Attempt{}, 400, err.Error() + "."
+	if message := attemptInputError(input); message != "" {
+		return leetgrinder.Attempt{}, 400, message
 	}
 	attempt := leetgrinder.Attempt{Correctness: input.Correctness, ID: input.ID, ProblemSlug: input.ProblemSlug, Outcome: input.Outcome, Minutes: input.Minutes, Assisted: input.Assisted, Notes: input.Notes, Source: source,
 		TimeComplexity: input.TimeComplexity, SpaceComplexity: input.SpaceComplexity, Code: input.Code, CodeLanguage: input.CodeLanguage, WantsReview: input.WantsReview, Approach: input.Approach,
@@ -222,9 +199,39 @@ func newLeetgrinderAttempt(input leetgrinderAPIAttemptInput, source string) (lee
 	return attempt, 0, ""
 }
 
+// attemptInputError checks an attempt's fields before its details are
+// normalized, and returns the message for the first one that is wrong.
+func attemptInputError(input leetgrinderAPIAttemptInput) string {
+	if _, err := uuid.Parse(input.ID); err != nil {
+		return "id must be a UUID."
+	}
+	switch {
+	case input.Mode != "" && input.Mode != leetgrinder.ModeFull && input.Mode != leetgrinder.ModeQuick:
+		return "mode must be full or quick."
+	case input.Mode == leetgrinder.ModeQuick && !leetgrinder.ValidOutcome(input.Mode, input.Outcome):
+		return "outcome of a quick review must be recalled, partial, or forgot."
+	case !leetgrinder.ValidOutcome(input.Mode, input.Outcome):
+		return "outcome must be solved, struggled, or unfinished."
+	case !leetgrinder.ValidMissed(input.Missed) || input.Missed != "" && input.Outcome != leetgrinder.QuickPartial:
+		return "missed must be time, space, both or detail, and only on a partial quick review."
+	case input.Minutes < 1 || input.Minutes > 240:
+		return "minutes must be between 1 and 240."
+	case !utf8.ValidString(input.Notes) || strings.ContainsRune(input.Notes, 0) || utf8.RuneCountInString(input.Notes) > 2000:
+		return "notes must be 2,000 characters or fewer."
+	case !leetgrinder.ValidSlug(input.ProblemSlug):
+		return "problemSlug must be a LeetCode problem slug."
+	case !leetgrinder.ValidApproach(input.Approach):
+		return "approach must be optimal, suboptimal, or empty."
+	}
+	if err := input.Validate(); err != nil {
+		return err.Error() + "."
+	}
+	return ""
+}
+
 func (s *Server) leetgrinderAPIAttempt(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		respond(w, 415, map[string]string{"error": "application/json required"})
+		respondError(w, 415, "application/json required")
 		return
 	}
 	var input leetgrinderAPIAttemptInput
@@ -233,7 +240,7 @@ func (s *Server) leetgrinderAPIAttempt(w http.ResponseWriter, r *http.Request) {
 	}
 	attempt, status, message := newLeetgrinderAttempt(input, "extension")
 	if status != 0 {
-		respond(w, status, map[string]string{"error": message})
+		respondError(w, status, message)
 		return
 	}
 	// Metadata is optional and the server can fetch it itself, so invalid
@@ -249,16 +256,16 @@ func (s *Server) leetgrinderAPIAttempt(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		// The kind is how today counts the problem; "" if today cannot load.
 		kind := ""
-		if today, err := s.db.LeetgrinderToday(r.Context(), s.clock()); err == nil {
+		if today, todayErr := s.db.LeetgrinderToday(r.Context(), s.clock()); todayErr == nil {
 			kind = today.Kind(saved.ProblemSlug)
 		}
-		respond(w, 200, map[string]any{"attempt": saved, "kind": kind})
+		respond(w, 200, map[string]any{"attempt": saved, keyKind: kind})
 	case errors.Is(err, database.ErrConflict):
-		respond(w, 409, map[string]string{"error": "Saved earlier with different values. Check the history, or save this as a new attempt."})
+		respondError(w, 409, "Saved earlier with different values. Check the history, or save this as a new attempt.")
 	case errors.Is(err, database.ErrInvalid):
-		respond(w, 400, map[string]string{"error": "Check the attempt fields and try again."})
+		respondError(w, 400, "Check the attempt fields and try again.")
 	default:
-		respond(w, 503, map[string]string{"error": "The attempt could not be saved; please retry."})
+		respondError(w, 503, "The attempt could not be saved; please retry.")
 	}
 }
 
@@ -288,20 +295,48 @@ type leetgrinderAPIProblem struct {
 	HistoryURL string               `json:"historyUrl"`
 }
 
+// setCard fills the review fields from the problem's card.
+func (out *leetgrinderAPIProblem) setCard(today leetgrinder.Today, card leetgrinder.Card) {
+	loc := today.Settings.Location()
+	recall := card.Retrievability(today.Now)
+	due := leetgrinder.Date(card.Due, loc).Format(time.DateOnly)
+	last := card.Last.CreatedAt
+	out.Recall, out.LastAttemptedAt = &recall, &last
+	if today.Due(card) || out.TodaysPick {
+		out.Status, out.DueDate = "due", due
+		if !today.Due(card) {
+			// Due only as today's pick: the FSRS date is still ahead.
+			out.DueDate = today.Date.Format(time.DateOnly)
+		}
+		if card.Flag != nil {
+			out.FlagReason = card.Flag.Label()
+		}
+		return
+	}
+	out.Status = "notDue"
+	if card.Reviewable() {
+		out.NextDue = due
+	} else if card.FSRSDue.Before(leetgrinder.EndOfDate(today.Date, loc)) {
+		// Not queued, but a re-solve once FSRS has it due still
+		// counts as a review.
+		out.TodayKind = leetgrinder.KindReview
+	}
+}
+
 func (s *Server) leetgrinderAPIProblem(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
 	if !leetgrinder.ValidSlug(slug) {
-		respond(w, 400, map[string]string{"error": "Invalid problem slug."})
+		respondError(w, 400, "Invalid problem slug.")
 		return
 	}
 	today, err := s.db.LeetgrinderToday(r.Context(), s.clock())
 	if err != nil {
 		log.Printf("leetgrinder: today API: %v", err)
-		respond(w, 503, map[string]string{"error": "Your progress is unavailable; please retry."})
+		respondError(w, 503, "Your progress is unavailable; please retry.")
 		return
 	}
 	problem := today.State.Problem(slug)
-	out := leetgrinderAPIProblem{Slug: slug, Known: problem.Known(), Number: problem.Number, Title: problem.Title, Difficulty: problem.Difficulty, Topics: problem.Topics, Status: "new", HistoryURL: leetgrinder.ProblemURL(slug), AttemptedToday: today.AttemptedOn(slug)}
+	out := leetgrinderAPIProblem{Slug: slug, Known: problem.Known(), Number: problem.Number, Title: problem.Title, Difficulty: problem.Difficulty, Topics: problem.Topics, Status: keyNew, HistoryURL: leetgrinder.ProblemURL(slug), AttemptedToday: today.AttemptedOn(slug)}
 	out.TodaysPick = today.Picked(slug)
 	// Attempts are loaded newest first.
 	for _, a := range today.State.Attempts {
@@ -313,38 +348,15 @@ func (s *Server) leetgrinderAPIProblem(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	loc := today.Settings.Location()
 	if card, ok := today.Card(slug); ok {
-		recall := card.Retrievability(today.Now)
-		due := leetgrinder.Date(card.Due, loc).Format(time.DateOnly)
-		last := card.Last.CreatedAt
-		out.Recall, out.LastAttemptedAt = &recall, &last
-		if today.Due(card) || out.TodaysPick {
-			out.Status, out.DueDate = "due", due
-			if !today.Due(card) {
-				// Due only as today's pick: the FSRS date is still ahead.
-				out.DueDate = today.Date.Format(time.DateOnly)
-			}
-			if card.Flag != nil {
-				out.FlagReason = card.Flag.Label()
-			}
-		} else {
-			out.Status = "notDue"
-			if card.Reviewable() {
-				out.NextDue = due
-			} else if card.FSRSDue.Before(leetgrinder.EndOfDate(today.Date, loc)) {
-				// Not queued, but a re-solve once FSRS has it due still
-				// counts as a review.
-				out.TodayKind = leetgrinder.KindReview
-			}
-		}
+		out.setCard(today, card)
 	}
 	if kind := today.Kind(slug); kind != "" {
 		out.TodayKind = kind
 	}
 	if out.TodayKind == "" {
 		switch out.Status {
-		case "new":
+		case keyNew:
 			out.TodayKind = leetgrinder.KindNew
 		case "due":
 			out.TodayKind = leetgrinder.KindReview
@@ -359,7 +371,7 @@ func (s *Server) leetgrinderAPIProblem(w http.ResponseWriter, r *http.Request) {
 // LeetCode. Curated optimal values are never touched.
 func (s *Server) leetgrinderAPIProblemMetadata(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		respond(w, 415, map[string]string{"error": "application/json required"})
+		respondError(w, 415, "application/json required")
 		return
 	}
 	slug := chi.URLParam(r, "slug")
@@ -368,16 +380,16 @@ func (s *Server) leetgrinderAPIProblemMetadata(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if !leetgrinder.ValidSlug(slug) || input.Normalize() != nil || input.Title == "" {
-		respond(w, 400, map[string]string{"error": "Send a valid slug, number, title, difficulty, and at most 20 topics."})
+		respondError(w, 400, "Send a valid slug, number, title, difficulty, and at most 20 topics.")
 		return
 	}
 	switch err := s.db.SaveLeetgrinderMetadata(r.Context(), slug, input, s.clock()); {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, database.ErrInvalid):
-		respond(w, 400, map[string]string{"error": "Send a valid slug, number, title, difficulty, and at most 20 topics."})
+		respondError(w, 400, "Send a valid slug, number, title, difficulty, and at most 20 topics.")
 	default:
-		respond(w, 503, map[string]string{"error": "The problem could not be saved; please retry."})
+		respondError(w, 503, "The problem could not be saved; please retry.")
 	}
 }
 
@@ -429,7 +441,7 @@ func (s *Server) leetgrinderAPIToday(w http.ResponseWriter, r *http.Request) {
 	today, err := s.db.LeetgrinderToday(r.Context(), s.clock())
 	if err != nil {
 		log.Printf("leetgrinder: today API: %v", err)
-		respond(w, 503, map[string]string{"error": "Your progress is unavailable; please retry."})
+		respondError(w, 503, "Your progress is unavailable; please retry.")
 		return
 	}
 	loc := today.Settings.Location()

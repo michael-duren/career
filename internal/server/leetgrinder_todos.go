@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
@@ -69,7 +70,7 @@ func (s *Server) leetgrinderTodoAddProblem(w http.ResponseWriter, r *http.Reques
 func (s *Server) leetgrinderTodoAddSet(w http.ResponseWriter, r *http.Request) {
 	// The Today page's "build todo set" button prefills the name and problems.
 	q := r.URL.Query()
-	page := leetgrinder.TodosPage{Title: truncateRunes(q.Get("title"), 120), Problems: truncateRunes(q.Get("problems"), 8000)}
+	page := leetgrinder.TodosPage{Title: truncateRunes(q.Get(keyTitle), 120), Problems: truncateRunes(q.Get("problems"), 8000)}
 	renderLeetgrinder(w, r, 200, leetgrinder.TodoAddSet(page))
 }
 
@@ -77,12 +78,11 @@ func (s *Server) leetgrinderCreateTodoSet(w http.ResponseWriter, r *http.Request
 	if !s.leetgrinderForm(w, r) {
 		return
 	}
-	title, raw := r.PostForm.Get("title"), r.PostForm.Get("problems")
+	title, raw := r.PostForm.Get(keyTitle), r.PostForm.Get("problems")
 	slugs, err := leetgrinder.ParseTodoRefs(raw)
 	if err != nil {
 		message := fmt.Sprintf("Enter at most %d LeetCode or NeetCode links or LeetCode slugs.", leetgrinder.MaxTodoRefs)
-		var invalid leetgrinder.InvalidTodoRefError
-		if errors.As(err, &invalid) {
+		if invalid, ok := errors.AsType[leetgrinder.InvalidTodoRefError](err); ok {
 			message = fmt.Sprintf("%q is not a LeetCode or NeetCode link or a LeetCode slug.", invalid.Entry)
 		}
 		renderLeetgrinder(w, r, 400, leetgrinder.TodoAddSet(leetgrinder.TodosPage{Title: title, Problems: raw, Error: message}))

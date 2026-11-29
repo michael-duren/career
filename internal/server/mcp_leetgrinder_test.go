@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -56,44 +57,44 @@ func TestMCPLeetgrinderTools(t *testing.T) {
 		if status != 200 {
 			t.Fatal(status, tokens)
 		}
-		return tokens["access_token"].(string)
+		return as[string](t, tokens["access_token"])
 	}
-	call := connectMCP(t, h, token("write"), 26)
+	call := connectMCP(t, h, token("write"))
 
 	today, failed := call("get_leetgrinder_today", nil)
 	if failed || today["date"] != date || today["met"] != false || today["alsoDue"] != float64(1) {
 		t.Fatal(today)
 	}
-	picks := today["reviewPicks"].([]any)
-	if len(picks) != 1 || picks[0].(map[string]any)["reason"] == "" || today["goal"].(map[string]any)["review"] != float64(1) {
+	picks := as[[]any](t, today["reviewPicks"])
+	if len(picks) != 1 || as[map[string]any](t, picks[0])["reason"] == "" || as[map[string]any](t, today["goal"])["review"] != float64(1) {
 		t.Fatal("picks", today)
 	}
-	picked := picks[0].(map[string]any)["slug"].(string)
+	picked := as[string](t, as[map[string]any](t, picks[0])["slug"])
 
 	reviews, failed := call("list_leetgrinder_reviews", map[string]any{"days": 3})
 	if failed || reviews["total"] != float64(2) {
 		t.Fatal(reviews)
 	}
-	first := reviews["reviews"].([]any)[0].(map[string]any)
+	first := as[map[string]any](t, as[[]any](t, reviews["reviews"])[0])
 	if first["slug"] != picked || first["todaysPick"] != true || first["due"] != true || first["flagged"] != true || first["lastOutcome"] != "struggled" {
 		t.Fatal("review order", reviews)
 	}
 	// days 0 lists only today's; limit caps the list, not the total.
-	if only, failed := call("list_leetgrinder_reviews", map[string]any{"days": 0, "limit": 1}); failed || only["days"] != float64(0) || only["total"] != float64(2) || len(only["reviews"].([]any)) != 1 {
+	if only, callFailed := call("list_leetgrinder_reviews", map[string]any{"days": 0, "limit": 1}); callFailed || only["days"] != float64(0) || only["total"] != float64(2) || len(as[[]any](t, only["reviews"])) != 1 {
 		t.Fatal(only)
 	}
 	for _, bad := range []map[string]any{{"days": 31}, {"days": -1}, {"limit": 101}, {"limit": -1}} {
-		if out, failed := call("list_leetgrinder_reviews", bad); !failed || !strings.Contains(out["error"].(string), "days must be") {
+		if out, callFailed := call("list_leetgrinder_reviews", bad); !callFailed || !strings.Contains(as[string](t, out["error"]), "days must be") {
 			t.Fatal(bad, out)
 		}
 	}
 
 	// Logging from chat: NeetCode links resolve, complexity is required for
 	// a solve, and the attempt counts like any other.
-	if out, failed := call("log_leetgrinder_attempt", map[string]any{"problem": "group-anagrams", "outcome": "solved", "minutes": 20}); !failed || !strings.Contains(out["error"].(string), "complexity") {
+	if out, callFailed := call("log_leetgrinder_attempt", map[string]any{"problem": "group-anagrams", "outcome": "solved", "minutes": 20}); !callFailed || !strings.Contains(as[string](t, out["error"]), "complexity") {
 		t.Fatal(out)
 	}
-	if out, failed := call("log_leetgrinder_attempt", map[string]any{"problem": "https://example.com/x", "outcome": "solved", "minutes": 20}); !failed || !strings.Contains(out["error"].(string), "invalid") {
+	if out, callFailed := call("log_leetgrinder_attempt", map[string]any{"problem": "https://example.com/x", "outcome": "solved", "minutes": 20}); !callFailed || !strings.Contains(as[string](t, out["error"]), "invalid") {
 		t.Fatal(out)
 	}
 	id := uuid.NewString()
@@ -105,19 +106,19 @@ func TestMCPLeetgrinderTools(t *testing.T) {
 	// A problem never seen before is logged with a warning, in case of a typo.
 	freshArgs := map[string]any{"id": uuid.NewString(), "problem": "some-made-up-problem", "outcome": "unfinished", "minutes": 5}
 	fresh, failed := call("log_leetgrinder_attempt", freshArgs)
-	if failed || fresh["kind"] != "new" || !strings.Contains(fresh["warning"].(string), "some-made-up-problem") {
+	if failed || fresh["kind"] != "new" || !strings.Contains(as[string](t, fresh["warning"]), "some-made-up-problem") {
 		t.Fatal(fresh)
 	}
 	// A retry after a lost response still warns: the problem is still unchecked.
-	if again, failed := call("log_leetgrinder_attempt", freshArgs); failed || again["warning"] == nil {
+	if again, callFailed := call("log_leetgrinder_attempt", freshArgs); callFailed || again["warning"] == nil {
 		t.Fatal(again)
 	}
 	// The same id with the same values is not logged twice; changed values are refused.
-	if again, failed := call("log_leetgrinder_attempt", args); failed || again["id"] != id {
+	if again, callFailed := call("log_leetgrinder_attempt", args); callFailed || again["id"] != id {
 		t.Fatal(again)
 	}
 	args["minutes"] = 13
-	if out, failed := call("log_leetgrinder_attempt", args); !failed || !strings.Contains(out["error"].(string), "different values") {
+	if out, callFailed := call("log_leetgrinder_attempt", args); !callFailed || !strings.Contains(as[string](t, out["error"]), "different values") {
 		t.Fatal(out)
 	}
 	var count int
@@ -130,31 +131,31 @@ func TestMCPLeetgrinderTools(t *testing.T) {
 	if failed {
 		t.Fatal(stats)
 	}
-	if topics := stats["topics"].([]any); len(topics) == 0 {
+	if topics := as[[]any](t, stats["topics"]); len(topics) == 0 {
 		t.Fatal("topics", stats)
 	}
-	weeks := stats["weeklyTrends"].([]any)
+	weeks := as[[]any](t, stats["weeklyTrends"])
 	if len(weeks) != trendWeeks {
 		t.Fatal("weeks", trendWeeks, stats)
 	}
-	this := weeks[len(weeks)-1].(map[string]any)
+	this := as[map[string]any](t, weeks[len(weeks)-1])
 	if this["weekOf"] != weekOf || this["problemsSolved"] != float64(1) || this["independentRate"] != float64(1) {
 		t.Fatal("this week", this)
 	}
-	if out, failed := call("get_leetgrinder_stats", map[string]any{"weeks": 27}); !failed {
+	if out, callFailed := call("get_leetgrinder_stats", map[string]any{"weeks": 27}); !callFailed {
 		t.Fatal(out)
 	}
 
 	// A read-only connection reads but cannot log.
-	read := connectMCP(t, h, token("read"), 26)
-	if out, failed := read("get_leetgrinder_today", nil); failed {
+	read := connectMCP(t, h, token("read"))
+	if out, callFailed := read("get_leetgrinder_today", nil); callFailed {
 		t.Fatal(out)
 	}
 	var before, after int
 	if err = db.DB.QueryRow("SELECT count(*) FROM leetgrinder_attempts").Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if out, failed := read("log_leetgrinder_attempt", map[string]any{"problem": "two-sum", "outcome": "unfinished", "minutes": 5}); !failed || !strings.Contains(strings.ToLower(out["error"].(string)), "edit") {
+	if out, callFailed := read("log_leetgrinder_attempt", map[string]any{"problem": "two-sum", "outcome": "unfinished", "minutes": 5}); !callFailed || !strings.Contains(strings.ToLower(as[string](t, out["error"])), "edit") {
 		t.Fatal(out)
 	}
 	if err = db.DB.QueryRow("SELECT count(*) FROM leetgrinder_attempts").Scan(&after); err != nil || after != before {
@@ -189,7 +190,7 @@ func TestMCPLeetgrinderLogFirst(t *testing.T) {
 	if status != 200 {
 		t.Fatal(status, tokens)
 	}
-	call := connectMCP(t, h, tokens["access_token"].(string), 26)
+	call := connectMCP(t, h, as[string](t, tokens["access_token"]))
 	logged, failed := call("log_leetgrinder_attempt", map[string]any{"problem": "two-sum", "outcome": "unfinished", "minutes": 10})
 	if failed || logged["kind"] != "review" {
 		t.Fatal(logged)
@@ -232,14 +233,14 @@ func TestMCPLeetgrinderQuickReview(t *testing.T) {
 	if status != 200 {
 		t.Fatal(status, tokens)
 	}
-	call := connectMCP(t, h, tokens["access_token"].(string), 26)
+	call := connectMCP(t, h, as[string](t, tokens["access_token"]))
 
 	reviews, failed := call("list_leetgrinder_reviews", map[string]any{"days": 0})
 	if failed || reviews["total"] != float64(3) {
 		t.Fatal(reviews)
 	}
-	for _, r := range reviews["reviews"].([]any) {
-		if r := r.(map[string]any); r["suggestedMode"] != "full" || r["requiredMode"] != nil || r["spotCheck"] != nil {
+	for _, r := range as[[]any](t, reviews["reviews"]) {
+		if r := as[map[string]any](t, r); r["suggestedMode"] != "full" || r["requiredMode"] != nil || r["spotCheck"] != nil {
 			t.Fatal("struggled problems suggest a full review", r)
 		}
 	}
@@ -251,7 +252,7 @@ func TestMCPLeetgrinderQuickReview(t *testing.T) {
 		{"problem": "two-sum", "mode": "quick", "outcome": "recalled", "assisted": true, "timeComplexity": "O(n)", "spaceComplexity": "O(n)"},
 		{"problem": "two-sum", "outcome": "recalled", "minutes": 3, "timeComplexity": "O(n)", "spaceComplexity": "O(n)"},
 	} {
-		if out, failed := call("log_leetgrinder_attempt", bad); !failed {
+		if out, callFailed := call("log_leetgrinder_attempt", bad); !callFailed {
 			t.Errorf("accepted %v: %v", bad, out)
 		}
 	}
@@ -266,16 +267,16 @@ func TestMCPLeetgrinderQuickReview(t *testing.T) {
 		t.Fatal(logged)
 	}
 	// A retry with the same id derives nothing new and returns the saved review.
-	if again, failed := call("log_leetgrinder_attempt", map[string]any{"id": logged["id"], "problem": "binary-search", "mode": "quick", "outcome": "partial", "timeComplexity": "O(log n)", "spaceComplexity": "O(n)"}); failed || again["id"] != logged["id"] || again["missed"] != "space" {
+	if again, callFailed := call("log_leetgrinder_attempt", map[string]any{"id": logged["id"], "problem": "binary-search", "mode": "quick", "outcome": "partial", "timeComplexity": "O(log n)", "spaceComplexity": "O(n)"}); callFailed || again["id"] != logged["id"] || again["missed"] != "space" {
 		t.Fatal("partial retry", again)
 	}
 	if logged, failed = call("log_leetgrinder_attempt", map[string]any{"problem": "valid-anagram", "mode": "quick", "outcome": "forgot"}); failed {
 		t.Fatal(logged)
 	}
-	if out, failed := call("log_leetgrinder_attempt", map[string]any{"problem": "valid-anagram", "mode": "quick", "outcome": "recalled", "timeComplexity": "O(n)", "spaceComplexity": "O(1)"}); !failed || !strings.Contains(out["error"].(string), "full re-solve") {
+	if out, callFailed := call("log_leetgrinder_attempt", map[string]any{"problem": "valid-anagram", "mode": "quick", "outcome": "recalled", "timeComplexity": "O(n)", "spaceComplexity": "O(1)"}); !callFailed || !strings.Contains(as[string](t, out["error"]), "full re-solve") {
 		t.Fatal("forgot must block quick mode", out)
 	}
-	if out, failed := call("log_leetgrinder_attempt", map[string]any{"problem": "two-sum", "mode": "quick", "outcome": "recalled", "timeComplexity": "O(n)", "spaceComplexity": "O(n)"}); !failed || !strings.Contains(out["error"].(string), "not due") {
+	if out, callFailed := call("log_leetgrinder_attempt", map[string]any{"problem": "two-sum", "mode": "quick", "outcome": "recalled", "timeComplexity": "O(n)", "spaceComplexity": "O(n)"}); !callFailed || !strings.Contains(as[string](t, out["error"]), "not due") {
 		t.Fatal("recalled problem is no longer due", out)
 	}
 	state, _ := db.LeetgrinderState(ctx)
@@ -287,13 +288,13 @@ func TestMCPLeetgrinderQuickReview(t *testing.T) {
 		t.Fatal(reviews)
 	}
 	found := map[string]map[string]any{}
-	for _, r := range reviews["reviews"].([]any) {
-		found[r.(map[string]any)["slug"].(string)] = r.(map[string]any)
+	for _, r := range as[[]any](t, reviews["reviews"]) {
+		found[as[string](t, as[map[string]any](t, r)["slug"])] = as[map[string]any](t, r)
 	}
 	if r := found["valid-anagram"]; r == nil || r["requiredMode"] != "full" || r["suggestedMode"] != "full" || r["flagged"] != true {
 		t.Fatal("forgot review", r)
 	}
-	if r := found["binary-search"]; r == nil || r["requiredMode"] != nil || r["flagged"] != true || !strings.Contains(r["reason"].(string), "Space complexity missed in quick review") {
+	if r := found["binary-search"]; r == nil || r["requiredMode"] != nil || r["flagged"] != true || !strings.Contains(as[string](t, r["reason"]), "Space complexity missed in quick review") {
 		t.Fatal("partial review", r)
 	}
 	// A spot check of the recalled review stays unnamed until it is due,
@@ -303,13 +304,13 @@ func TestMCPLeetgrinderQuickReview(t *testing.T) {
 	}
 	reviews, failed = call("list_leetgrinder_reviews", map[string]any{"days": 30})
 	listed := false
-	for _, r := range reviews["reviews"].([]any) {
-		r := r.(map[string]any)
+	for _, r := range as[[]any](t, reviews["reviews"]) {
+		r := as[map[string]any](t, r)
 		if r["slug"] != "two-sum" {
 			continue
 		}
 		listed = true
-		if r["spotCheck"] != nil || r["requiredMode"] != nil || strings.Contains(r["reason"].(string), "Spot check") {
+		if r["spotCheck"] != nil || r["requiredMode"] != nil || strings.Contains(as[string](t, r["reason"]), "Spot check") {
 			t.Fatal("pending spot check named", r)
 		}
 	}
@@ -323,7 +324,7 @@ func TestMCPLeetgrinderQuickReview(t *testing.T) {
 		t.Fatal(stats)
 	}
 	today, failed := call("get_leetgrinder_today", nil)
-	if failed || today["done"].(map[string]any)["quick"] != float64(3) || today["done"].(map[string]any)["review"] != float64(0) {
+	if failed || as[map[string]any](t, today["done"])["quick"] != float64(3) || as[map[string]any](t, today["done"])["review"] != float64(0) {
 		t.Fatal(today)
 	}
 }
@@ -357,16 +358,16 @@ func TestMCPLeetgrinderDueSpotCheck(t *testing.T) {
 	if status != 200 {
 		t.Fatal(status, tokens)
 	}
-	call := connectMCP(t, h, tokens["access_token"].(string), 26)
+	call := connectMCP(t, h, as[string](t, tokens["access_token"]))
 	reviews, failed := call("list_leetgrinder_reviews", map[string]any{"days": 0})
 	if failed || reviews["total"] != float64(1) {
 		t.Fatal(reviews)
 	}
-	r := reviews["reviews"].([]any)[0].(map[string]any)
-	if r["slug"] != "two-sum" || r["spotCheck"] != true || r["requiredMode"] != "full" || r["suggestedMode"] != "full" || !strings.HasPrefix(r["reason"].(string), "Spot check of quick review from ") {
+	r := as[map[string]any](t, as[[]any](t, reviews["reviews"])[0])
+	if r["slug"] != "two-sum" || r["spotCheck"] != true || r["requiredMode"] != "full" || r["suggestedMode"] != "full" || !strings.HasPrefix(as[string](t, r["reason"]), "Spot check of quick review from ") {
 		t.Fatal("due spot check", r)
 	}
-	if out, failed := call("log_leetgrinder_attempt", map[string]any{"problem": "two-sum", "mode": "quick", "outcome": "recalled", "timeComplexity": "O(n)", "spaceComplexity": "O(n)"}); !failed || !strings.Contains(out["error"].(string), "spot check") {
+	if out, callFailed := call("log_leetgrinder_attempt", map[string]any{"problem": "two-sum", "mode": "quick", "outcome": "recalled", "timeComplexity": "O(n)", "spaceComplexity": "O(n)"}); !callFailed || !strings.Contains(as[string](t, out["error"]), "spot check") {
 		t.Fatal("due spot check must refuse quick review", out)
 	}
 }

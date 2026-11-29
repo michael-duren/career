@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,11 +16,12 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/michael-duren/career-strategy/internal/config"
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/linkedin"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const testOrigin = "https://example.com"
@@ -32,6 +34,7 @@ type oauthHarness struct {
 }
 
 func newOAuthHarness(t *testing.T, db *database.Store) *oauthHarness {
+	t.Helper()
 	hash, _ := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.MinCost)
 	s := &Server{db: db, config: config.Config{Username: "admin", PasswordHash: string(hash), JWTSecret: "test-secret", PublicOrigin: testOrigin}, attempts: map[string]attempt{}}
 	h := &oauthHarness{t: t, handler: s.RegisterRoutes()}
@@ -57,7 +60,7 @@ func (h *oauthHarness) do(method, target, body string, headers map[string]string
 }
 
 func (h *oauthHarness) register(uris ...string) string {
-	body, _ := json.Marshal(map[string]any{"redirect_uris": uris, "client_name": "Test <client>\u202e", "token_endpoint_auth_method": "client_secret_post"})
+	body := mustJSON(h.t, map[string]any{"redirect_uris": uris, "client_name": "Test <client>\u202e", "token_endpoint_auth_method": "client_secret_post"})
 	w := h.do("POST", "/oauth/register", string(body), map[string]string{"Content-Type": "application/json"}, false)
 	if w.Code != 201 {
 		h.t.Fatal(w.Code, w.Body.String())
@@ -137,7 +140,7 @@ func TestOAuthDiscoveryAndAuthorize(t *testing.T) {
 	}
 
 	for _, bad := range []string{"http://evil.example/cb", "javascript:alert(1)", "https://x.example/cb#frag"} {
-		body, _ := json.Marshal(map[string]any{"redirect_uris": []string{bad}})
+		body := mustJSON(t, map[string]any{"redirect_uris": []string{bad}})
 		if w = h.do("POST", "/oauth/register", string(body), nil, false); w.Code != 400 {
 			t.Fatal(bad, w.Code)
 		}
@@ -202,7 +205,7 @@ func testDB(t *testing.T) *database.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close(); base.DB.Exec("DROP SCHEMA " + schema + " CASCADE"); base.Close() })
+	t.Cleanup(func() { db.Close(); dropSchema(t, base.DB, schema); base.Close() })
 	if err = db.Migrate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -253,9 +256,7 @@ func TestMCPOverOAuth(t *testing.T) {
 
 	exchange := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {testCallback}, "client_id": {clientID}, "code_verifier": {verifier}}
 	bad := url.Values{}
-	for k, v := range exchange {
-		bad[k] = v
-	}
+	maps.Copy(bad, exchange)
 	bad.Set("code_verifier", strings.Repeat("b", 43))
 	if status, out := h.token(bad); status != 400 || out["error"] != "invalid_grant" {
 		t.Fatal("wrong PKCE verifier accepted", status, out)
@@ -270,10 +271,10 @@ func TestMCPOverOAuth(t *testing.T) {
 	if status != 200 || tokens["token_type"] != "Bearer" || tokens["scope"] != mcpScope {
 		t.Fatal(status, tokens)
 	}
-	if status, out := h.token(exchange); status != 400 || out["error"] != "invalid_grant" {
-		t.Fatal("authorization code replayed", status, out)
+	if replayStatus, out := h.token(exchange); replayStatus != 400 || out["error"] != "invalid_grant" {
+		t.Fatal("authorization code replayed", replayStatus, out)
 	}
-	refresh := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens["refresh_token"].(string)}, "client_id": {clientID}}
+	refresh := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {as[string](t, tokens["refresh_token"])}, "client_id": {clientID}}
 	status, rotated := h.token(refresh)
 	if status != 200 || rotated["refresh_token"] == tokens["refresh_token"] {
 		t.Fatal(status, rotated)
@@ -282,22 +283,22 @@ func TestMCPOverOAuth(t *testing.T) {
 		t.Fatal("rotated refresh token reused", status, out)
 	}
 	// Refresh tokens are not access tokens.
-	if w = h.do("POST", "/api/mcp", `{}`, map[string]string{"Authorization": "Bearer " + rotated["refresh_token"].(string)}, false); w.Code != 401 {
+	if w = h.do("POST", "/api/mcp", `{}`, map[string]string{"Authorization": "Bearer " + as[string](t, rotated["refresh_token"])}, false); w.Code != 401 {
 		t.Fatal(w.Code)
 	}
 
-	call := connectMCP(t, h, rotated["access_token"].(string), 26)
-	if out, isErr := call("create_leetgrinder_todo_set", map[string]any{"title": "Read only", "problems": []string{"two-sum"}}); !isErr || !strings.Contains(out["error"].(string), "read-only") {
+	call := connectMCP(t, h, as[string](t, rotated["access_token"]))
+	if out, callErr := call("create_leetgrinder_todo_set", map[string]any{"title": "Read only", "problems": []string{"two-sum"}}); !callErr || !strings.Contains(as[string](t, out["error"]), "read-only") {
 		t.Fatal("read-only token created a todo set", out)
 	}
 	overview, _ := call("get_career_overview", nil)
 	goals, _ := overview["goals"].([]any)
 	counts, _ := overview["counts"].(map[string]any)
-	if len(goals) != 1 || goals[0].(map[string]any)["title"] != "Learn" || counts["note"] != float64(1) || counts["page"] != float64(2) {
+	if len(goals) != 1 || as[map[string]any](t, goals[0])["title"] != "Learn" || counts["note"] != float64(1) || counts["page"] != float64(2) {
 		t.Fatal(overview)
 	}
 	// Mini goals (steps) are listed, not only counted.
-	if steps, _ := goals[0].(map[string]any)["steps"].([]any); len(steps) != 1 || steps[0].(map[string]any)["title"] != "First" || steps[0].(map[string]any)["done"] != false || steps[0].(map[string]any)["id"] != "44444444-4444-4444-8444-444444444444" {
+	if steps, _ := as[map[string]any](t, goals[0])["steps"].([]any); len(steps) != 1 || as[map[string]any](t, steps[0])["title"] != "First" || as[map[string]any](t, steps[0])["done"] != false || as[map[string]any](t, steps[0])["id"] != "44444444-4444-4444-8444-444444444444" {
 		t.Fatal("overview steps", goals[0])
 	}
 	list, _ := call("list_career_entries", map[string]any{"kind": "page", "limit": 1})
@@ -306,44 +307,44 @@ func TestMCPOverOAuth(t *testing.T) {
 	}
 	search, _ := call("search_career_context", map[string]any{"query": "café"})
 	matches, _ := search["matches"].([]any)
-	if len(matches) == 0 || matches[0].(map[string]any)["kind"] != "note" {
+	if len(matches) == 0 || as[map[string]any](t, matches[0])["kind"] != "note" {
 		t.Fatal(search)
 	}
 	for _, match := range matches {
-		if match.(map[string]any)["kind"] == "audio_thought" {
+		if as[map[string]any](t, match)["kind"] == "audio_thought" {
 			t.Fatal("audio thoughts must be opt-in", search)
 		}
 	}
 	search, _ = call("search_career_context", map[string]any{"query": "café", "kind": "audio_thought"})
-	if matches, _ = search["matches"].([]any); len(matches) != 1 || matches[0].(map[string]any)["id"] != "private-run" {
+	if matches, _ = search["matches"].([]any); len(matches) != 1 || as[map[string]any](t, matches[0])["id"] != "private-run" {
 		t.Fatal(search)
 	}
-	if out, isErr := call("search_career_context", map[string]any{"query": "Learn", "kind": "goal"}); !isErr || !strings.Contains(out["error"].(string), "get_career_overview") {
+	if out, callErr := call("search_career_context", map[string]any{"query": "Learn", "kind": "goal"}); !callErr || !strings.Contains(as[string](t, out["error"]), "get_career_overview") {
 		t.Fatal(out)
 	}
 	read, _ := call("read_career_entry", map[string]any{"kind": "note", "id": "systems/nested-note", "length": 10})
 	text, _ := read["text"].(string)
 	revision, _ := read["revision"].(string)
-	if len([]rune(text)) != 10 || revision == "" || read["nextOffset"] != float64(10) || read["totalLength"].(float64) <= 10 {
+	if len([]rune(text)) != 10 || revision == "" || read["nextOffset"] != float64(10) || as[float64](t, read["totalLength"]) <= 10 {
 		t.Fatal(read)
 	}
 	full, _ := call("read_career_entry", map[string]any{"kind": "note", "id": "systems/nested-note", "length": 20000})
 	if body, _ := full["text"].(string); !strings.Contains(body, "<script>") || full["nextOffset"] != nil {
 		t.Fatal("entry text should be complete and unescaped", full)
 	}
-	if out, isErr := call("read_career_entry", map[string]any{"kind": "note", "id": "missing"}); !isErr || !strings.Contains(out["error"].(string), "not found") {
+	if out, callErr := call("read_career_entry", map[string]any{"kind": "note", "id": "missing"}); !callErr || !strings.Contains(as[string](t, out["error"]), "not found") {
 		t.Fatal(out)
 	}
-	if out, isErr := call("list_career_entries", map[string]any{"kind": "secrets"}); !isErr {
+	if out, callErr := call("list_career_entries", map[string]any{"kind": "secrets"}); !callErr {
 		t.Fatal(out)
 	}
-	if out, isErr := call("update_career_entry", map[string]any{"kind": "note", "id": "systems/nested-note", "revision": revision, "fields": map[string]any{"title": "x"}}); !isErr || !strings.Contains(out["error"].(string), "read-only") {
+	if out, callErr := call("update_career_entry", map[string]any{"kind": "note", "id": "systems/nested-note", "revision": revision, "fields": map[string]any{"title": "x"}}); !callErr || !strings.Contains(as[string](t, out["error"]), "read-only") {
 		t.Fatal("read-only token wrote", out)
 	}
-	if out, isErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "Acme"}}}); !isErr || !strings.Contains(out["error"].(string), "read-only") {
+	if out, callErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "Acme"}}}); !callErr || !strings.Contains(as[string](t, out["error"]), "read-only") {
 		t.Fatal("read-only token queued companies", out)
 	}
-	if out, isErr := call("delete_career_entry", map[string]any{"kind": "note", "id": "systems/nested-note", "revision": revision}); !isErr || !strings.Contains(out["error"].(string), "read-only") {
+	if out, callErr := call("delete_career_entry", map[string]any{"kind": "note", "id": "systems/nested-note", "revision": revision}); !callErr || !strings.Contains(as[string](t, out["error"]), "read-only") {
 		t.Fatal("read-only token deleted", out)
 	}
 }
@@ -352,7 +353,10 @@ type toolCall func(name string, args map[string]any) (map[string]any, bool)
 
 // connectMCP opens a Go MCP client session with the bearer token and returns
 // a helper that decodes structured results or the tool error text.
-func connectMCP(t *testing.T, h *oauthHarness, token string, wantTools int) toolCall {
+// mcpToolCount is the number of tools the MCP server registers with every module on.
+const mcpToolCount = 26
+
+func connectMCP(t *testing.T, h *oauthHarness, token string) toolCall {
 	t.Helper()
 	srv := httptest.NewServer(h.handler)
 	t.Cleanup(srv.Close)
@@ -364,7 +368,7 @@ func connectMCP(t *testing.T, h *oauthHarness, token string, wantTools int) tool
 	}
 	t.Cleanup(func() { session.Close() })
 	tools, err := session.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != wantTools {
+	if err != nil || len(tools.Tools) != mcpToolCount {
 		t.Fatal(err, tools)
 	}
 	return func(name string, args map[string]any) (map[string]any, bool) {
@@ -374,10 +378,10 @@ func connectMCP(t *testing.T, h *oauthHarness, token string, wantTools int) tool
 			t.Fatal(name, err)
 		}
 		if res.IsError {
-			return map[string]any{"error": res.Content[0].(*mcp.TextContent).Text}, true
+			return map[string]any{"error": as[*mcp.TextContent](t, res.Content[0]).Text}, true
 		}
 		var out map[string]any
-		b, _ := json.Marshal(res.StructuredContent)
+		b := mustJSON(t, res.StructuredContent)
 		_ = json.Unmarshal(b, &out)
 		return out, false
 	}
@@ -393,7 +397,7 @@ func TestMCPWriteTools(t *testing.T) {
 	if status != 200 || tokens["scope"] != "career:read career:write" {
 		t.Fatal(status, tokens)
 	}
-	call := connectMCP(t, h, tokens["access_token"].(string), 26)
+	call := connectMCP(t, h, as[string](t, tokens["access_token"]))
 	ctx := context.Background()
 
 	company, isErr := call("create_career_entry", map[string]any{"kind": "company", "entry": map[string]any{"title": "Duck Corp!", "category": "Infra", "url": "https://duck.example", "slug": "ignored"}})
@@ -402,7 +406,7 @@ func TestMCPWriteTools(t *testing.T) {
 		t.Fatal(company)
 	}
 	// Generated IDs never collide, even for identical titles.
-	if again, isErr := call("create_career_entry", map[string]any{"kind": "company", "entry": map[string]any{"title": "Duck Corp!", "category": "Infra", "url": "https://duck.example"}}); isErr || again["id"] == companyID {
+	if again, callErr := call("create_career_entry", map[string]any{"kind": "company", "entry": map[string]any{"title": "Duck Corp!", "category": "Infra", "url": "https://duck.example"}}); callErr || again["id"] == companyID {
 		t.Fatal(again)
 	}
 	updated, isErr := call("update_career_entry", map[string]any{"kind": "company", "id": companyID, "revision": company["revision"], "fields": map[string]any{"status": "applied", "body": "Applied via referral."}})
@@ -414,21 +418,21 @@ func TestMCPWriteTools(t *testing.T) {
 		t.Fatal(saved, err)
 	}
 	// A stale revision never overwrites newer edits.
-	if out, isErr := call("update_career_entry", map[string]any{"kind": "company", "id": companyID, "revision": company["revision"], "fields": map[string]any{"status": "offer"}}); !isErr || !strings.Contains(out["error"].(string), "changed since") {
+	if out, callErr := call("update_career_entry", map[string]any{"kind": "company", "id": companyID, "revision": company["revision"], "fields": map[string]any{"status": "offer"}}); !callErr || !strings.Contains(as[string](t, out["error"]), "changed since") {
 		t.Fatal("stale revision accepted", out)
-	} else if strings.Contains(out["error"].(string), "invalid query") {
+	} else if strings.Contains(as[string](t, out["error"]), "invalid query") {
 		t.Fatal("sentinel prefix leaked", out)
 	}
-	if out, isErr := call("update_career_entry", map[string]any{"kind": "company", "id": companyID, "revision": updated["revision"], "fields": map[string]any{"status": "hired"}}); !isErr || !strings.Contains(out["error"].(string), "invalid company enum") {
+	if out, callErr := call("update_career_entry", map[string]any{"kind": "company", "id": companyID, "revision": updated["revision"], "fields": map[string]any{"status": "hired"}}); !callErr || !strings.Contains(as[string](t, out["error"]), "invalid company enum") {
 		t.Fatal("invalid status accepted", out)
 	}
-	if out, isErr := call("update_career_entry", map[string]any{"kind": "company", "id": companyID, "revision": updated["revision"], "fields": map[string]any{"slug": "other"}}); !isErr || !strings.Contains(out["error"].(string), "cannot be changed") {
+	if out, callErr := call("update_career_entry", map[string]any{"kind": "company", "id": companyID, "revision": updated["revision"], "fields": map[string]any{"slug": "other"}}); !callErr || !strings.Contains(as[string](t, out["error"]), "cannot be changed") {
 		t.Fatal("managed field changed", out)
 	}
-	if out, isErr := call("create_career_entry", map[string]any{"kind": "goal", "entry": map[string]any{"title": "Tagged", "startDate": "2026-10-01", "endDate": "2026-10-02", "tags": []any{"x"}}}); !isErr || !strings.Contains(out["error"].(string), "no tags") {
+	if out, callErr := call("create_career_entry", map[string]any{"kind": "goal", "entry": map[string]any{"title": "Tagged", "startDate": "2026-10-01", "endDate": "2026-10-02", "tags": []any{"x"}}}); !callErr || !strings.Contains(as[string](t, out["error"]), "no tags") {
 		t.Fatal("goal tags silently dropped", out)
 	}
-	if out, isErr := call("update_career_entry", map[string]any{"kind": "page", "id": "x", "revision": "r", "fields": map[string]any{"title": "x"}}); !isErr {
+	if out, callErr := call("update_career_entry", map[string]any{"kind": "page", "id": "x", "revision": "r", "fields": map[string]any{"title": "x"}}); !callErr {
 		t.Fatal("page kind writable", out)
 	}
 
@@ -439,28 +443,30 @@ func TestMCPWriteTools(t *testing.T) {
 	goalID, _ := goal["id"].(string)
 	g, err := db.Detail(ctx, "goal", goalID)
 	steps, _ := g.Entry["steps"].([]any)
-	if err != nil || g.Entry["status"] != "planned" || len(steps) != 1 || steps[0].(map[string]any)["done"] != false {
+	if err != nil || g.Entry["status"] != "planned" || len(steps) != 1 || as[map[string]any](t, steps[0])["done"] != false {
 		t.Fatal(g, err)
 	}
-	step := steps[0].(map[string]any)
+	step := as[map[string]any](t, steps[0])
 	step["done"] = true
 	createdAt := g.Entry["createdAt"]
-	oldNote := g.Entry["notes"].([]any)[0].(map[string]any)
-	// Re-sent notes without createdAt keep their original time; null removes dailyHours.
+	oldNote := as[map[string]any](t,
+		// Re-sent notes without createdAt keep their original time; null removes dailyHours.
+		as[[]any](t, g.Entry["notes"])[0])
+
 	resent := map[string]any{"id": oldNote["id"], "body": "Started (edited)"}
-	if out, isErr := call("update_career_entry", map[string]any{"kind": "goal", "id": goalID, "revision": g.Revision, "fields": map[string]any{"status": "active", "dailyHours": nil, "notes": []any{resent}, "steps": []any{step, map[string]any{"title": "Deploy"}}}}); isErr {
+	if out, callErr := call("update_career_entry", map[string]any{"kind": "goal", "id": goalID, "revision": g.Revision, "fields": map[string]any{"status": "active", "dailyHours": nil, "notes": []any{resent}, "steps": []any{step, map[string]any{"title": "Deploy"}}}}); callErr {
 		t.Fatal(out)
 	}
 	g, _ = db.Detail(ctx, "goal", goalID)
 	steps, _ = g.Entry["steps"].([]any)
-	note0 := g.Entry["notes"].([]any)[0].(map[string]any)
-	if g.Entry["status"] != "active" || len(steps) != 2 || steps[0].(map[string]any)["id"] != step["id"] || steps[0].(map[string]any)["done"] != true {
+	note0 := as[map[string]any](t, as[[]any](t, g.Entry["notes"])[0])
+	if g.Entry["status"] != "active" || len(steps) != 2 || as[map[string]any](t, steps[0])["id"] != step["id"] || as[map[string]any](t, steps[0])["done"] != true {
 		t.Fatal(g.Entry)
 	}
 	if _, has := g.Entry["dailyHours"]; has || g.Entry["createdAt"] != createdAt || note0["createdAt"] != oldNote["createdAt"] || note0["body"] != "Started (edited)" {
 		t.Fatal("update lost timestamps or kept removed field", g.Entry)
 	}
-	if out, isErr := call("update_career_entry", map[string]any{"kind": "goal", "id": goalID, "revision": g.Revision, "fields": map[string]any{"steps": []any{map[string]any{"id": 5, "title": "x"}}}}); !isErr || !strings.Contains(out["error"].(string), "must be a string") {
+	if out, callErr := call("update_career_entry", map[string]any{"kind": "goal", "id": goalID, "revision": g.Revision, "fields": map[string]any{"steps": []any{map[string]any{"id": 5, "title": "x"}}}}); !callErr || !strings.Contains(as[string](t, out["error"]), "must be a string") {
 		t.Fatal("non-string child id accepted", out)
 	}
 
@@ -471,7 +477,7 @@ func TestMCPWriteTools(t *testing.T) {
 	}
 	n, err := db.Detail(ctx, "note", noteID)
 	todos, _ := n.Entry["todos"].([]any)
-	if err != nil || len(todos) != 1 || todos[0].(map[string]any)["done"] != false || todos[0].(map[string]any)["id"] == "" {
+	if err != nil || len(todos) != 1 || as[map[string]any](t, todos[0])["done"] != false || as[map[string]any](t, todos[0])["id"] == "" {
 		t.Fatal(n, err)
 	}
 
@@ -489,17 +495,17 @@ func TestMCPWriteTools(t *testing.T) {
 	if isErr || updatedBook["revision"] == book["revision"] {
 		t.Fatal(updatedBook)
 	}
-	if out, isErr := call("update_career_entry", map[string]any{"kind": "book", "id": bookID, "revision": updatedBook["revision"], "fields": map[string]any{"status": "hired"}}); !isErr || !strings.Contains(out["error"].(string), "invalid book enum") {
+	if out, callErr := call("update_career_entry", map[string]any{"kind": "book", "id": bookID, "revision": updatedBook["revision"], "fields": map[string]any{"status": "hired"}}); !callErr || !strings.Contains(as[string](t, out["error"]), "invalid book enum") {
 		t.Fatal("invalid book status accepted", out)
 	}
-	if out, isErr := call("delete_career_entry", map[string]any{"kind": "book", "id": bookID, "revision": book["revision"]}); !isErr || !strings.Contains(out["error"].(string), "changed since") {
+	if out, callErr := call("delete_career_entry", map[string]any{"kind": "book", "id": bookID, "revision": book["revision"]}); !callErr || !strings.Contains(as[string](t, out["error"]), "changed since") {
 		t.Fatal("stale revision deleted", out)
 	}
 	deleted, isErr := call("delete_career_entry", map[string]any{"kind": "book", "id": bookID, "revision": updatedBook["revision"]})
 	if isErr || deleted["deleted"] != true {
 		t.Fatal(deleted)
 	}
-	if _, err := db.Detail(ctx, "book", bookID); !errors.Is(err, database.ErrNotFound) {
+	if _, err = db.Detail(ctx, "book", bookID); !errors.Is(err, database.ErrNotFound) {
 		t.Fatal("book not deleted", err)
 	}
 	for _, item := range []struct{ title, typ, url string }{
@@ -507,18 +513,18 @@ func TestMCPWriteTools(t *testing.T) {
 		{"Short blog post", "paper", "https://example.com/article"},
 	} {
 		t.Run(item.typ, func(t *testing.T) {
-			created, isErr := call("create_career_entry", map[string]any{"kind": "book", "entry": map[string]any{"title": item.title, "type": item.typ, "category": "Systems", "url": item.url, "body": "## Notes\n"}})
-			if isErr {
+			created, callErr := call("create_career_entry", map[string]any{"kind": "book", "entry": map[string]any{"title": item.title, "type": item.typ, "category": "Systems", "url": item.url, "body": "## Notes\n"}})
+			if callErr {
 				t.Fatal("create bookshelf item", created)
 			}
-			id := created["id"].(string)
-			listed, isErr := call("list_career_entries", map[string]any{"kind": "book"})
-			if isErr {
+			id := as[string](t, created["id"])
+			listed, callErr := call("list_career_entries", map[string]any{"kind": "book"})
+			if callErr {
 				t.Fatal("list bookshelf items", listed)
 			}
 			found := false
-			for _, raw := range listed["entries"].([]any) {
-				entry := raw.(map[string]any)
+			for _, raw := range as[[]any](t, listed["entries"]) {
+				entry := as[map[string]any](t, raw)
 				if entry["slug"] == id && entry["type"] == item.typ {
 					found = true
 				}
@@ -526,28 +532,28 @@ func TestMCPWriteTools(t *testing.T) {
 			if !found {
 				t.Fatal("item absent from bookshelf list", listed)
 			}
-			read, isErr := call("read_career_entry", map[string]any{"kind": "book", "id": id})
-			if isErr || read["revision"] != created["revision"] || !strings.Contains(read["text"].(string), `"type": "`+item.typ+`"`) {
+			read, callErr := call("read_career_entry", map[string]any{"kind": "book", "id": id})
+			if callErr || read["revision"] != created["revision"] || !strings.Contains(as[string](t, read["text"]), `"type": "`+item.typ+`"`) {
 				t.Fatal("read bookshelf item", read)
 			}
-			changed, isErr := call("update_career_entry", map[string]any{"kind": "book", "id": id, "revision": read["revision"], "fields": map[string]any{"status": "completed", "body": "## Notes\nRead and noted."}})
-			if isErr {
+			changed, callErr := call("update_career_entry", map[string]any{"kind": "book", "id": id, "revision": read["revision"], "fields": map[string]any{"status": "completed", "body": "## Notes\nRead and noted."}})
+			if callErr {
 				t.Fatal("update bookshelf item", changed)
 			}
-			saved, err := db.Detail(ctx, "book", id)
-			if err != nil || saved.Entry["type"] != item.typ || saved.Entry["status"] != "completed" || saved.Entry["body"] != "## Notes\nRead and noted." {
-				t.Fatal("bookshelf update not saved", saved, err)
+			saved, lookupErr := db.Detail(ctx, "book", id)
+			if lookupErr != nil || saved.Entry["type"] != item.typ || saved.Entry["status"] != "completed" || saved.Entry["body"] != "## Notes\nRead and noted." {
+				t.Fatal("bookshelf update not saved", saved, lookupErr)
 			}
-			deleted, isErr := call("delete_career_entry", map[string]any{"kind": "book", "id": id, "revision": changed["revision"]})
-			if isErr || deleted["deleted"] != true {
+			deleted, callErr := call("delete_career_entry", map[string]any{"kind": "book", "id": id, "revision": changed["revision"]})
+			if callErr || deleted["deleted"] != true {
 				t.Fatal("delete bookshelf item", deleted)
 			}
-			if _, err := db.Detail(ctx, "book", id); !errors.Is(err, database.ErrNotFound) {
-				t.Fatal("bookshelf item remains after delete", err)
+			if _, lookupErr := db.Detail(ctx, "book", id); !errors.Is(lookupErr, database.ErrNotFound) {
+				t.Fatal("bookshelf item remains after delete", lookupErr)
 			}
 		})
 	}
-	if out, isErr := call("delete_career_entry", map[string]any{"kind": "page", "id": "index", "revision": "r"}); !isErr {
+	if out, callErr := call("delete_career_entry", map[string]any{"kind": "page", "id": "index", "revision": "r"}); !callErr {
 		t.Fatal("page kind deletable", out)
 	}
 
@@ -565,10 +571,10 @@ func TestMCPWriteTools(t *testing.T) {
 	if isErr || updatedConn["revision"] == conn["revision"] {
 		t.Fatal(updatedConn)
 	}
-	if out, isErr := call("update_career_entry", map[string]any{"kind": "connection", "id": connID, "revision": updatedConn["revision"], "fields": map[string]any{"email": "not-an-email"}}); !isErr || !strings.Contains(out["error"].(string), "invalid connection email") {
+	if out, callErr := call("update_career_entry", map[string]any{"kind": "connection", "id": connID, "revision": updatedConn["revision"], "fields": map[string]any{"email": "not-an-email"}}); !callErr || !strings.Contains(as[string](t, out["error"]), "invalid connection email") {
 		t.Fatal("invalid email accepted", out)
 	}
-	if out, isErr := call("delete_career_entry", map[string]any{"kind": "connection", "id": connID, "revision": conn["revision"]}); !isErr || !strings.Contains(out["error"].(string), "changed since") {
+	if out, callErr := call("delete_career_entry", map[string]any{"kind": "connection", "id": connID, "revision": conn["revision"]}); !callErr || !strings.Contains(as[string](t, out["error"]), "changed since") {
 		t.Fatal("stale revision deleted", out)
 	}
 	deletedConn, isErr := call("delete_career_entry", map[string]any{"kind": "connection", "id": connID, "revision": updatedConn["revision"]})
@@ -580,7 +586,7 @@ func TestMCPWriteTools(t *testing.T) {
 	}
 
 	// Refresh keeps the owner-chosen scope, whatever scope the client asks for.
-	status, refreshed := h.token(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens["refresh_token"].(string)}, "client_id": {clientID}, "scope": {"career:read"}})
+	status, refreshed := h.token(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {as[string](t, tokens["refresh_token"])}, "client_id": {clientID}, "scope": {"career:read"}})
 	if status != 200 || refreshed["scope"] != "career:read career:write" {
 		t.Fatal(status, refreshed)
 	}
@@ -605,7 +611,7 @@ func TestMCPConnectionCompanies(t *testing.T) {
 	if status != 200 {
 		t.Fatal(status, tokens)
 	}
-	call := connectMCP(t, h, tokens["access_token"].(string), 26)
+	call := connectMCP(t, h, as[string](t, tokens["access_token"]))
 
 	// The fixture adds a third employer, linked to a tracked company.
 	list, isErr := call("list_connection_companies", map[string]any{"limit": 1})
@@ -613,11 +619,11 @@ func TestMCPConnectionCompanies(t *testing.T) {
 	if isErr || len(companies) != 1 || list["total"] != float64(3) || list["nextOffset"] != float64(1) {
 		t.Fatal(list)
 	}
-	acme := companies[0].(map[string]any)
-	if acme["connections"] != float64(2) || acme["lastContactedOn"] != "2026-08-01" || acme["trackedSlug"] != nil || len(acme["people"].([]any)) != 2 {
+	acme := as[map[string]any](t, companies[0])
+	if acme["connections"] != float64(2) || acme["lastContactedOn"] != "2026-08-01" || acme["trackedSlug"] != nil || len(as[[]any](t, acme["people"])) != 2 {
 		t.Fatal(acme)
 	}
-	if out, isErr := call("list_connection_companies", map[string]any{"sort": "size"}); !isErr || !strings.Contains(out["error"].(string), "sort must be") {
+	if out, callErr := call("list_connection_companies", map[string]any{"sort": "size"}); !callErr || !strings.Contains(as[string](t, out["error"]), "sort must be") {
 		t.Fatal(out)
 	}
 
@@ -629,53 +635,53 @@ func TestMCPConnectionCompanies(t *testing.T) {
 	if isErr || added["created"] != float64(1) || added["skipped"] != float64(1) || len(results) != 2 {
 		t.Fatal(added)
 	}
-	first := results[0].(map[string]any)
-	if first["created"] != true || added["linkedConnections"] != float64(2) || results[1].(map[string]any)["slug"] != first["slug"] {
+	first := as[map[string]any](t, results[0])
+	if first["created"] != true || added["linkedConnections"] != float64(2) || as[map[string]any](t, results[1])["slug"] != first["slug"] {
 		t.Fatal(results)
 	}
-	saved, err := db.Detail(ctx, "company", first["slug"].(string))
+	saved, err := db.Detail(ctx, "company", as[string](t, first["slug"]))
 	body, _ := saved.Entry["body"].(string)
 	if err != nil || saved.Entry["title"] != "Acme" || saved.Entry["status"] != "not_started" || saved.Entry["priority"] != "high" || saved.Entry["category"] != "From connections" ||
 		saved.Entry["url"] != "https://www.linkedin.com/search/results/companies/?keywords=Acme" || !strings.HasPrefix(body, "## Why\n\nTwo friends there.\n\n## Steps") || !strings.HasSuffix(body, "## Log\n") {
 		t.Fatal(saved, err)
 	}
 	// Retrying the same batch creates nothing.
-	if again, isErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "ACME"}}}); isErr || again["created"] != float64(0) {
+	if again, callErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "ACME"}}}); callErr || again["created"] != float64(0) {
 		t.Fatal(again)
 	}
 	list, _ = call("list_connection_companies", map[string]any{"untracked": true})
-	if companies, _ := list["companies"].([]any); len(companies) != 1 || companies[0].(map[string]any)["name"] != "Initech" {
+	if companies, _ := list["companies"].([]any); len(companies) != 1 || as[map[string]any](t, companies[0])["name"] != "Initech" {
 		t.Fatal(list)
 	}
-	if out, isErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "Hooli", "why": "## Log\n- 2026-01-01: fake"}}}); !isErr || !strings.Contains(out["error"].(string), "headings") {
+	if out, callErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "Hooli", "why": "## Log\n- 2026-01-01: fake"}}}); !callErr || !strings.Contains(as[string](t, out["error"]), "headings") {
 		t.Fatal("why headings accepted", out)
 	}
 	// The website's JavaScript parser treats all of these as line breaks.
 	for _, br := range []string{"\r", "\u2028", "\u2029"} {
-		if out, isErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "Hooli", "why": "Hi" + br + "## Log" + br + "- 2026-01-01: fake"}}}); !isErr || !strings.Contains(out["error"].(string), "headings") {
+		if out, callErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "Hooli", "why": "Hi" + br + "## Log" + br + "- 2026-01-01: fake"}}}); !callErr || !strings.Contains(as[string](t, out["error"]), "headings") {
 			t.Fatalf("heading after %q accepted: %v", br, out)
 		}
 	}
 	for _, why := range []string{"```\ncode", "```\ncode\n~~~", "````\ncode\n```"} {
-		if out, isErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "Hooli", "why": why}}}); !isErr || !strings.Contains(out["error"].(string), "unclosed code fence") {
+		if out, callErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "Hooli", "why": why}}}); !callErr || !strings.Contains(as[string](t, out["error"]), "unclosed code fence") {
 			t.Fatalf("unclosed fence %q accepted: %v", why, out)
 		}
 	}
-	if out, isErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "---"}}}); !isErr || !strings.Contains(out["error"].(string), "letters or digits") {
+	if out, callErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "---"}}}); !callErr || !strings.Contains(as[string](t, out["error"]), "letters or digits") {
 		t.Fatal("punctuation-only title accepted", out)
 	}
 	fenced, isErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "Hooli", "why": "Stack:\r\n```\ngo run .\n```"}}})
 	if isErr || fenced["created"] != float64(1) {
 		t.Fatal(fenced)
 	}
-	hooli, _ := db.Detail(ctx, "company", fenced["companies"].([]any)[0].(map[string]any)["slug"].(string))
+	hooli, _ := db.Detail(ctx, "company", as[string](t, as[map[string]any](t, as[[]any](t, fenced["companies"])[0])["slug"]))
 	if body, _ := hooli.Entry["body"].(string); !strings.HasPrefix(body, "## Why\n\nStack:\n```") {
 		t.Fatal("line breaks not normalized", body)
 	}
-	if out, isErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "Hooli", "url": "ftp://hooli"}}}); !isErr || !strings.Contains(out["error"].(string), "Hooli") || strings.Contains(out["error"].(string), "invalid query") {
+	if out, callErr := call("add_companies_to_queue", map[string]any{"companies": []any{map[string]any{"title": "Hooli", "url": "ftp://hooli"}}}); !callErr || !strings.Contains(as[string](t, out["error"]), "Hooli") || strings.Contains(as[string](t, out["error"]), "invalid query") {
 		t.Fatal("invalid url accepted", out)
 	}
-	if out, isErr := call("add_companies_to_queue", map[string]any{"companies": []any{}}); !isErr {
+	if out, callErr := call("add_companies_to_queue", map[string]any{"companies": []any{}}); !callErr {
 		t.Fatal("empty batch accepted", out)
 	}
 }

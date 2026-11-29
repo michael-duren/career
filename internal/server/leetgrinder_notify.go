@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder/notify"
@@ -78,7 +79,7 @@ func (s *Server) leetgrinderSaveNtfy(w http.ResponseWriter, r *http.Request) {
 	if !s.leetgrinderForm(w, r) {
 		return
 	}
-	form := leetgrinder.NtfyForm{URL: strings.TrimSpace(r.PostForm.Get("url")), Topic: strings.TrimSpace(r.PostForm.Get("topic")), Revision: r.PostForm.Get("revision"), ClearToken: r.PostForm.Get("clear_token") == "true"}
+	form := leetgrinder.NtfyForm{URL: strings.TrimSpace(r.PostForm.Get("url")), Topic: strings.TrimSpace(r.PostForm.Get("topic")), Revision: r.PostForm.Get(keyRevision), ClearToken: r.PostForm.Get("clear_token") == formTrue}
 	token := strings.TrimSpace(r.PostForm.Get("token"))
 	draft := leetgrinder.NotifyPanel{Ntfy: form}
 	reject := func(status int, message string) {
@@ -140,11 +141,11 @@ func (s *Server) leetgrinderSaveNotifications(w http.ResponseWriter, r *http.Req
 	if !s.leetgrinderForm(w, r) {
 		return
 	}
-	form := leetgrinder.NotificationsForm{Revision: r.PostForm.Get("revision")}
+	form := leetgrinder.NotificationsForm{Revision: r.PostForm.Get(keyRevision)}
 	prefs := map[string]leetgrinder.NotificationPref{}
 	var problem string
 	for _, kind := range leetgrinder.NotificationKinds {
-		d := leetgrinder.NotificationDraft{Kind: kind, Enabled: r.PostForm.Get(kind.Key+"_enabled") == "true", Time: strings.TrimSpace(r.PostForm.Get(kind.Key + "_time")), Priority: r.PostForm.Get(kind.Key + "_priority")}
+		d := leetgrinder.NotificationDraft{Kind: kind, Enabled: r.PostForm.Get(kind.Key+"_enabled") == formTrue, Time: strings.TrimSpace(r.PostForm.Get(kind.Key + "_time")), Priority: r.PostForm.Get(kind.Key + "_priority")}
 		pref := leetgrinder.NotificationPref{Enabled: d.Enabled, Time: d.Time, Priority: d.Priority}
 		if kind.HasThreshold() {
 			d.Threshold = strings.TrimSpace(r.PostForm.Get(kind.Key + "_threshold"))

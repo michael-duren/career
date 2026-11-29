@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
@@ -131,8 +132,9 @@ func TestLeetgrinderGoalDashboardAndReviews(t *testing.T) {
 	w = request("GET", "/leetgrinder/export", nil)
 	var exported struct {
 		DailyGoals []struct {
-			Date        string
-			New, Review int
+			Date   string `json:"date"`
+			New    int    `json:"new"`
+			Review int    `json:"review"`
 		} `json:"dailyGoals"`
 	}
 	if json.Unmarshal(w.Body.Bytes(), &exported) != nil || len(exported.DailyGoals) != 1 || exported.DailyGoals[0].Date != "2026-10-10" || exported.DailyGoals[0].Review != 2 {
@@ -157,7 +159,7 @@ func TestLeetgrinderTodayAPIAndKinds(t *testing.T) {
 	api := func(method, path string, body any) *httptest.ResponseRecorder {
 		var payload string
 		if body != nil {
-			b, _ := json.Marshal(body)
+			b := mustJSON(t, body)
 			payload = string(b)
 		}
 		r := httptest.NewRequest(method, path, strings.NewReader(payload))
@@ -184,19 +186,26 @@ func TestLeetgrinderTodayAPIAndKinds(t *testing.T) {
 		t.Errorf("clean solve: %s", w.Body.String())
 	}
 	var today struct {
-		Date      string `json:"date"`
-		Goal      struct{ New, Review int }
-		Done      struct{ New, Review, Bonus int }
-		Met       bool
-		Remaining int
-		Streak    int
+		Date string     `json:"date"`
+		Goal goalCounts `json:"goal"`
+		Done struct {
+			New    int `json:"new"`
+			Review int `json:"review"`
+			Bonus  int `json:"bonus"`
+		} `json:"done"`
+		Met       bool `json:"met"`
+		Remaining int  `json:"remaining"`
+		Streak    int  `json:"streak"`
 		Picks     []struct {
-			Slug, Title, Difficulty, Reason string
-			Recall                          float64
-			Done                            bool
-		}
-		Due      []struct{ Slug string }
-		DueCount int
+			Slug       string  `json:"slug"`
+			Title      string  `json:"title"`
+			Difficulty string  `json:"difficulty"`
+			Reason     string  `json:"reason"`
+			Recall     float64 `json:"recall"`
+			Done       bool    `json:"done"`
+		} `json:"picks"`
+		Due      []exportSlug `json:"due"`
+		DueCount int          `json:"dueCount"`
 	}
 	for slug, kind := range map[string]string{"never-tried": "new", "two-sum": "review", "valid-anagram": "review"} {
 		if w := api("GET", "/api/leetgrinder/problem/"+slug, nil); !strings.Contains(w.Body.String(), `"todayKind":"`+kind+`"`) {
@@ -338,10 +347,11 @@ func TestLeetgrinderTimezoneChangePreview(t *testing.T) {
 // 20:00 UTC, which is already Oct 11 in Tokyo.
 // With frozenToday, Oct 10 (today in UTC) is already frozen at 5 + 0, unlike
 // the saved goal.
-func zoneFixture(t *testing.T, frozenToday bool) (db *database.Store, now time.Time, post func(url.Values) *httptest.ResponseRecorder) {
+func zoneFixture(t *testing.T, frozenToday bool) (*database.Store, time.Time, func(url.Values) *httptest.ResponseRecorder) {
+	t.Helper()
 	s, store, request := leetgrinderTestServer(t)
 	ctx := context.Background()
-	now = time.Date(2026, 10, 10, 20, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 10, 10, 20, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
 	settings, _ := store.LeetgrinderSettings(ctx)
 	if _, err := store.UpdateLeetgrinderSettings(ctx, settings.Revision, func(v *leetgrinder.Settings) error { v.Timezone = "UTC"; return nil }); err != nil {
@@ -371,7 +381,7 @@ func zoneFixture(t *testing.T, frozenToday bool) (db *database.Store, now time.T
 			t.Fatal(err)
 		}
 	}
-	post = func(v url.Values) *httptest.ResponseRecorder {
+	post := func(v url.Values) *httptest.ResponseRecorder {
 		cur, _ := store.LeetgrinderSettings(ctx)
 		v.Set("revision", cur.Revision)
 		return request("POST", "/leetgrinder/settings/general", v)
@@ -380,8 +390,9 @@ func zoneFixture(t *testing.T, frozenToday bool) (db *database.Store, now time.T
 }
 
 // previewFigures reads the three figures of a table row from a preview page.
-func previewFigures(t *testing.T, body string) (before, after [3]int) {
+func previewFigures(t *testing.T, body string) ([3]int, [3]int) {
 	t.Helper()
+	var before, after [3]int
 	for i, label := range []string{"Current streak", "Longest streak", "Goal-met days, last 8 weeks"} {
 		m := regexp.MustCompile(`(?s)` + label + `</th>\s*<td>(\d+)[^<]*</td>\s*<td>(\d+)[^<]*</td>`).FindStringSubmatch(body)
 		if m == nil {
@@ -390,7 +401,7 @@ func previewFigures(t *testing.T, body string) (before, after [3]int) {
 		before[i], _ = strconv.Atoi(m[1])
 		after[i], _ = strconv.Atoi(m[2])
 	}
-	return
+	return before, after
 }
 
 func todayFigures(t *testing.T, today leetgrinder.Today) [3]int {

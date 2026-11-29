@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"github.com/google/uuid"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
@@ -112,7 +113,7 @@ func TestLeetgrinderNtfySettings(t *testing.T) {
 	}
 
 	// Cross-origin writes are refused.
-	r := httptest.NewRequest("POST", "/leetgrinder/settings/ntfy/test", nil)
+	r := httptest.NewRequest(http.MethodPost, "/leetgrinder/settings/ntfy/test", nil)
 	r.AddCookie(&http.Cookie{Name: "session", Value: s.token()})
 	r.Header.Set("Origin", "https://evil.com")
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -290,8 +291,8 @@ func TestLeetgrinderExportCompleteness(t *testing.T) {
 	}
 
 	// Completion is derived from attempts, so it is not exported; the entry is.
-	if got, err := db.LeetgrinderTodoSet(ctx, set.ID); err != nil || !got.Items[0].Done() || got.Items[0].Problem.Slug != "two-sum" || got.Items[1].Done() {
-		t.Fatalf("todo completion: %+v %v", got.Items, err)
+	if got, lookupErr := db.LeetgrinderTodoSet(ctx, set.ID); lookupErr != nil || !got.Items[0].Done() || got.Items[0].Problem.Slug != "two-sum" || got.Items[1].Done() {
+		t.Fatalf("todo completion: %+v %v", got.Items, lookupErr)
 	}
 	w := request("GET", "/leetgrinder/export", nil)
 	if w.Code != 200 {
@@ -304,31 +305,33 @@ func TestLeetgrinderExportCompleteness(t *testing.T) {
 		}
 	}
 	var exported struct {
-		Version     int                     `json:"version"`
-		Attempts    []json.RawMessage       `json:"attempts"`
-		Problems    []struct{ Slug string } `json:"problems"`
-		DailyGoals  []json.RawMessage       `json:"dailyGoals"`
-		ReviewPlans map[string][]string     `json:"reviewPlans"`
+		Version     int                 `json:"version"`
+		Attempts    []json.RawMessage   `json:"attempts"`
+		Problems    []exportSlug        `json:"problems"`
+		DailyGoals  []json.RawMessage   `json:"dailyGoals"`
+		ReviewPlans map[string][]string `json:"reviewPlans"`
 		Todos       struct {
 			Sets []struct {
-				ID, Title, Description string
-				Metadata               map[string]any
-				CreatedAt              time.Time
-				Items                  []struct {
-					Slug       string
-					SourceData map[string]any
-					CreatedAt  time.Time
-				}
-			}
-			Items []struct{ Slug string }
+				ID          string         `json:"id"`
+				Title       string         `json:"title"`
+				Description string         `json:"description"`
+				Metadata    map[string]any `json:"metadata"`
+				CreatedAt   time.Time      `json:"createdAt"`
+				Items       []struct {
+					Slug       string         `json:"slug"`
+					SourceData map[string]any `json:"sourceData"`
+					CreatedAt  time.Time      `json:"createdAt"`
+				} `json:"items"`
+			} `json:"sets"`
+			Items []exportSlug `json:"items"`
 		} `json:"todos"`
 		Settings struct {
-			Timezone        string
-			Goal            struct{ New, Review int }
-			NtfyURL         string `json:"ntfyUrl"`
-			NtfyTopic       string
-			Notifications   map[string]leetgrinder.NotificationPref
-			AnalysisEnabled bool
+			Timezone        string                                  `json:"timezone"`
+			Goal            goalCounts                              `json:"goal"`
+			NtfyURL         string                                  `json:"ntfyUrl"`
+			NtfyTopic       string                                  `json:"ntfyTopic"`
+			Notifications   map[string]leetgrinder.NotificationPref `json:"notifications"`
+			AnalysisEnabled bool                                    `json:"analysisEnabled"`
 		} `json:"settings"`
 	}
 	if err = json.Unmarshal(w.Body.Bytes(), &exported); err != nil {
@@ -350,7 +353,7 @@ func TestLeetgrinderExportCompleteness(t *testing.T) {
 		}
 	}
 	var goalKeys []map[string]json.RawMessage
-	json.Unmarshal(top["dailyGoals"], &goalKeys)
+	mustUnmarshal(t, top["dailyGoals"], &goalKeys)
 	for _, key := range []string{"date", "new", "review"} {
 		if _, ok := goalKeys[0][key]; !ok {
 			t.Errorf("goal missing %q", key)
@@ -368,7 +371,9 @@ func TestLeetgrinderExportCompleteness(t *testing.T) {
 	if !slices.Equal(exported.ReviewPlans["2026-10-02"], []string{"valid-anagram", "two-sum"}) || !slices.Equal(exported.ReviewPlans["2026-09-30"], []string{"two-sum"}) || len(exported.ReviewPlans) != 3 {
 		t.Fatalf("reviewPlans: %v", exported.ReviewPlans)
 	}
-	if plansJSON := raw[strings.Index(raw, `"reviewPlans"`):]; strings.Index(plansJSON, `"2026-09-30"`) > strings.Index(plansJSON, `"2026-10-01"`) || strings.Index(plansJSON, `"2026-10-01"`) > strings.Index(plansJSON, `"2026-10-02"`) {
+	at := strings.Index(raw, `"reviewPlans"`)
+	fatalIfNegative(t, at, "no reviewPlans in export")
+	if plansJSON := raw[at:]; strings.Index(plansJSON, `"2026-09-30"`) > strings.Index(plansJSON, `"2026-10-01"`) || strings.Index(plansJSON, `"2026-10-01"`) > strings.Index(plansJSON, `"2026-10-02"`) {
 		t.Fatal("review plan dates not in order")
 	}
 	if len(exported.Todos.Sets) != 1 || exported.Todos.Sets[0].ID != set.ID || exported.Todos.Sets[0].Title != "Warmup" || exported.Todos.Sets[0].Description != "easy ones" || exported.Todos.Sets[0].Metadata["source"] != "test" || exported.Todos.Sets[0].CreatedAt.IsZero() {
@@ -381,7 +386,7 @@ func TestLeetgrinderExportCompleteness(t *testing.T) {
 	if len(exported.Todos.Items) != 1 || exported.Todos.Items[0].Slug != "lonely-problem" {
 		t.Fatalf("standalone todos: %+v", exported.Todos.Items)
 	}
-	var slugs []string
+	slugs := make([]string, 0, len(exported.Problems))
 	for _, p := range exported.Problems {
 		slugs = append(slugs, p.Slug)
 	}

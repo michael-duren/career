@@ -19,7 +19,7 @@ func TestHTTPAttributes(t *testing.T) {
 			got = attribute.NewSet(httpAttributes(r)...)
 		})
 	})
-	r.Get("/api/entries/{kind}", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	r.Get("/api/entries/{kind}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
 
 	for _, tc := range []struct {
 		method, path, route, wantMethod string

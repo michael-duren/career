@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
@@ -41,7 +43,7 @@ func TestLeetgrinderNewPicksFromTodos(t *testing.T) {
 		t.Fatal(err)
 	}
 	todayAPI := func() *httptest.ResponseRecorder {
-		r := httptest.NewRequest("GET", "/api/leetgrinder/today", nil)
+		r := httptest.NewRequest(http.MethodGet, "/api/leetgrinder/today", nil)
 		r.Header.Set("Authorization", "Bearer "+plain)
 		rec := httptest.NewRecorder()
 		s.RegisterRoutes().ServeHTTP(rec, r)
@@ -83,19 +85,19 @@ func TestLeetgrinderNewPicksFromTodos(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := todayAPI()
+	type newPick struct {
+		Slug  string `json:"slug"`
+		Title string `json:"title"`
+		Set   string `json:"set"`
+		Done  bool   `json:"done"`
+	}
 	var out struct {
-		NewPicks []struct {
-			Slug, Title, Set string
-			Done             bool
-		} `json:"newPicks"`
+		NewPicks []newPick `json:"newPicks"`
 	}
 	if err = json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != 200 {
 		t.Fatalf("today API: %d %s", rec.Code, rec.Body.String())
 	}
-	want := []struct {
-		Slug, Title, Set string
-		Done             bool
-	}{{"two-sum", "Two Sum", "Blind 75", true}, {"valid-anagram", "Valid Anagram", "Blind 75", false}}
+	want := []newPick{{"two-sum", "Two Sum", "Blind 75", true}, {"valid-anagram", "Valid Anagram", "Blind 75", false}}
 	if !reflect.DeepEqual(out.NewPicks, want) {
 		t.Fatalf("API picks %+v", out.NewPicks)
 	}
@@ -106,8 +108,8 @@ func TestLeetgrinderNewPicksFromTodos(t *testing.T) {
 				NewFromTodos *bool `json:"newFromTodos"`
 			} `json:"settings"`
 		}
-		if w := request("GET", "/leetgrinder/export", nil); json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Settings.NewFromTodos == nil {
-			t.Fatalf("export: %s", w.Body.String())
+		if page := request("GET", "/leetgrinder/export", nil); json.Unmarshal(page.Body.Bytes(), &out) != nil || out.Settings.NewFromTodos == nil {
+			t.Fatalf("export: %s", page.Body.String())
 		}
 		return *out.Settings.NewFromTodos
 	}

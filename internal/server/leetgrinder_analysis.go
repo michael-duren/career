@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
@@ -40,27 +42,31 @@ func (s *Server) analysisPanel(ctx context.Context, settings leetgrinder.Setting
 	return p
 }
 
+// rejectAnalysisSettings re-renders settings with the submitted toggle and revision.
+func (s *Server) rejectAnalysisSettings(w http.ResponseWriter, r *http.Request, enabled bool, revision string, status int, message string) {
+	settings, err := s.db.LeetgrinderSettings(r.Context())
+	if err != nil {
+		message += " Your settings could not be reloaded; your draft is retained below."
+	}
+	page := s.withNotify(r.Context(), leetgrinder.SettingsPage{Settings: settings, Now: s.clock(), General: leetgrinder.NewGeneralForm(settings), Error: message})
+	page.Analysis.Enabled, page.Analysis.Revision = enabled, revision
+	renderLeetgrinder(w, r, status, leetgrinder.SettingsView(s.withAPITokens(r, page)))
+}
+
 func (s *Server) leetgrinderSaveAnalysis(w http.ResponseWriter, r *http.Request) {
 	if !s.leetgrinderForm(w, r) {
 		return
 	}
-	enabled, revision := r.PostForm.Get("enabled"), r.PostForm.Get("revision")
-	// reject re-renders settings with the submitted toggle and revision.
+	enabled, revision := r.PostForm.Get("enabled"), r.PostForm.Get(keyRevision)
 	reject := func(status int, message string) {
-		settings, err := s.db.LeetgrinderSettings(r.Context())
-		if err != nil {
-			message += " Your settings could not be reloaded; your draft is retained below."
-		}
-		page := s.withNotify(r.Context(), leetgrinder.SettingsPage{Settings: settings, Now: s.clock(), General: leetgrinder.NewGeneralForm(settings), Error: message})
-		page.Analysis.Enabled, page.Analysis.Revision = enabled == "true", revision
-		renderLeetgrinder(w, r, status, leetgrinder.SettingsView(s.withAPITokens(r, page)))
+		s.rejectAnalysisSettings(w, r, enabled == formTrue, revision, status, message)
 	}
-	if enabled != "" && enabled != "true" {
+	if enabled != "" && enabled != formTrue {
 		reject(400, "Choose whether to analyse captured code.")
 		return
 	}
 	_, err := s.db.UpdateLeetgrinderSettings(r.Context(), revision, func(settings *leetgrinder.Settings) error {
-		settings.AnalysisEnabled = enabled == "true"
+		settings.AnalysisEnabled = enabled == formTrue
 		return nil
 	})
 	switch {
@@ -121,6 +127,6 @@ func (s *Server) leetgrinderReanalyse(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		renderLeetgrinder(w, r, http.StatusServiceUnavailable, leetgrinder.ReanalyseError(problem, id.String(), "The analysis could not be queued. Please retry."))
 	default:
-		http.Redirect(w, r, leetgrinder.ProblemURL(problem.Slug)+"#"+leetgrinder.AttemptAnchor(id.String()), http.StatusSeeOther)
+		http.Redirect(w, r, leetgrinder.ProblemURL(url.PathEscape(problem.Slug))+"#"+leetgrinder.AttemptAnchor(url.PathEscape(id.String())), http.StatusSeeOther)
 	}
 }

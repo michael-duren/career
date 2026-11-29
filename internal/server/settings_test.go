@@ -13,9 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/michael-duren/career-strategy/internal/config"
 	"github.com/michael-duren/career-strategy/internal/modules"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestSettingsAPI(t *testing.T) {
@@ -37,21 +38,21 @@ func TestSettingsAPI(t *testing.T) {
 		"unknown field":  `{"colour":"red"}`,
 		"null module":    `{"modules":{"notes":null}}`,
 	} {
-		if w := h.do("PATCH", "/api/settings", body, json, true); w.Code != 400 {
+		if w = h.do("PATCH", "/api/settings", body, json, true); w.Code != 400 {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
 	}
 	// A module whose dependency is off has a locked switch.
-	if w := h.do("PATCH", "/api/settings", `{"modules":{"timeline":false,"agents":false}}`, json, true); w.Code != 200 {
+	if w = h.do("PATCH", "/api/settings", `{"modules":{"timeline":false,"agents":false}}`, json, true); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if w := h.do("PATCH", "/api/settings", `{"modules":{"agents":true}}`, json, true); w.Code != 400 || !strings.Contains(w.Body.String(), "Agent context needs Timeline") {
+	if w = h.do("PATCH", "/api/settings", `{"modules":{"agents":true}}`, json, true); w.Code != 400 || !strings.Contains(w.Body.String(), "Agent context needs Timeline") {
 		t.Fatal("locked module turned on:", w.Code, w.Body.String())
 	}
-	if w := h.do("PATCH", "/api/settings", `{"modules":{"timeline":true,"agents":true}}`, json, true); w.Code != 200 {
+	if w = h.do("PATCH", "/api/settings", `{"modules":{"timeline":true,"agents":true}}`, json, true); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if w := h.do("PATCH", "/api/settings", `{"theme":"cobalt"}`, map[string]string{"Origin": "https://evil.example", "Content-Type": "application/json"}, true); w.Code != 403 {
+	if w = h.do("PATCH", "/api/settings", `{"theme":"cobalt"}`, map[string]string{"Origin": "https://evil.example", "Content-Type": "application/json"}, true); w.Code != 403 {
 		t.Fatal("cross-origin patch", w.Code)
 	}
 	w = h.do("PATCH", "/api/settings", `{"modules":{"timeline":false},"moduleOrder":["notes"],"theme":"concrete","setupCompletedAt":"2026-11-20T10:00:00Z"}`, json, true)
@@ -115,7 +116,7 @@ func TestDisabledModulesReturn404(t *testing.T) {
 		if w.Code != 200 || decodeJSON(w, &out) != nil {
 			t.Fatal(w.Code, w.Body.String())
 		}
-		kinds := []string{}
+		kinds := make([]string, 0, len(out.Results))
 		for _, r := range out.Results {
 			kinds = append(kinds, r.Kind)
 		}
@@ -226,7 +227,7 @@ func TestMCPHidesDisabledModules(t *testing.T) {
 	srv := httptest.NewServer(h.handler)
 	t.Cleanup(srv.Close)
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: srv.URL + "/api/mcp", HTTPClient: &http.Client{Transport: bearerTransport{tokens["access_token"].(string)}}, DisableStandaloneSSE: true}, nil)
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: srv.URL + "/api/mcp", HTTPClient: &http.Client{Transport: bearerTransport{as[string](t, tokens["access_token"])}}, DisableStandaloneSSE: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +238,7 @@ func TestMCPHidesDisabledModules(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		names := []string{}
+		names := make([]string, 0, len(list.Tools))
 		for _, tool := range list.Tools {
 			names = append(names, tool.Name)
 		}
@@ -249,9 +250,9 @@ func TestMCPHidesDisabledModules(t *testing.T) {
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		b, _ := json.Marshal(res.StructuredContent)
+		b := mustJSON(t, res.StructuredContent)
 		if res.IsError {
-			return res.Content[0].(*mcp.TextContent).Text, true
+			return as[*mcp.TextContent](t, res.Content[0]).Text, true
 		}
 		return string(b), false
 	}
@@ -347,7 +348,7 @@ func TestAgentContextLeavesOutDisabledModules(t *testing.T) {
 	s := &Server{db: db, config: config.Config{Username: "admin", JWTSecret: "test-secret", PublicOrigin: testOrigin}}
 	handler := s.RegisterRoutes()
 	get := func(path string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("GET", path, nil)
+		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.AddCookie(&http.Cookie{Name: "session", Value: s.token()})
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -417,7 +418,7 @@ func TestModuleGuardFailsClosed(t *testing.T) {
 	s := &Server{db: db, config: config.Config{Username: "admin", JWTSecret: "test-secret", PublicOrigin: testOrigin}}
 	handler := s.RegisterRoutes()
 	for _, path := range []string{"/api/entries/note", "/api/search?q=caf%C3%A9", "/api/agent-context"} {
-		r := httptest.NewRequest("GET", path, nil)
+		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.AddCookie(&http.Cookie{Name: "session", Value: s.token()})
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
