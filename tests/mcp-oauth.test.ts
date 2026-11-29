@@ -5,6 +5,7 @@ import { verifyMcpToken, readMcpAuthConfig, type OAuthConfig } from '../src/lib/
 import { handleCareerMcp } from '../src/lib/mcp-http.ts';
 import { handleMcpDiscovery } from '../src/lib/mcp-discovery.ts';
 import { startOAuthServer } from './fixtures/oauth-server.mjs';
+import { defined } from './defined.ts';
 
 const config: OAuthConfig = {
   mode: 'oauth',
@@ -16,6 +17,9 @@ const config: OAuthConfig = {
   allowedOrigins: ['https://chat.example'],
   serviceIdentities: [{ subject: 'job', clientId: 'scheduler' }],
   tokenProfile: 'at+jwt',
+};
+const noAudit = () => {
+  // These tests do not check audit events.
 };
 const pair = await generateKeyPair('RS256');
 const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(pair.publicKey)), alg: 'RS256', kid: 'test' }] });
@@ -36,7 +40,7 @@ async function mint(claims = {}, header = {}) {
 const req = (token = '', headers = {}, method = 'POST') =>
   new Request(config.resource, { method, headers: { authorization: `Bearer ${token}`, ...headers } });
 
-test('configuration is explicitly enabled, validates endpoints, and has no token fallback', () => {
+void test('configuration is explicitly enabled, validates endpoints, and has no token fallback', () => {
   assert.deepEqual(readMcpAuthConfig({ CAREER_MCP_TOKEN: 'x'.repeat(32) }), { mode: 'disabled' });
   const env = {
     CAREER_MCP_AUTH_MODE: 'oauth',
@@ -60,7 +64,7 @@ test('configuration is explicitly enabled, validates endpoints, and has no token
   }
 });
 
-test('only resource-bound access tokens with an allowed identity and scope can read', async () => {
+void test('only resource-bound access tokens with an allowed identity and scope can read', async () => {
   assert.deepEqual(await verifyMcpToken(await mint(), config, keys), { kind: 'owner', clientId: undefined });
   assert.equal(
     (
@@ -91,19 +95,19 @@ test('only resource-bound access tokens with an allowed identity and scope can r
     let reads = 0;
     const response = await handleCareerMcp(
       req(await mint(claims, header)),
-      async () => {
+      () => {
         reads++;
-        throw new Error('Must not read');
+        return Promise.reject(new Error('Must not read'));
       },
       {
         config,
         verify: (token, c) => verifyMcpToken(token, c, keys),
-        audit: () => {},
+        audit: noAudit,
       },
     );
     assert.equal(response.status, status, JSON.stringify({ claims, header }));
     assert.equal(reads, 0);
-    assert.match(response.headers.get('www-authenticate')!, /resource_metadata=/);
+    assert.match(defined(response.headers.get('www-authenticate')), /resource_metadata=/);
     assert.doesNotMatch(await response.text(), /stranger|website-client/);
   }
   assert.equal(
@@ -123,18 +127,19 @@ test('only resource-bound access tokens with an allowed identity and scope can r
   const valid = await mint();
   const parts = valid.split('.');
   parts[1] = Buffer.from(
-    JSON.stringify({ ...JSON.parse(Buffer.from(parts[1], 'base64url').toString()), scope: 'career:read stolen' }),
+    JSON.stringify({
+      ...JSON.parse(Buffer.from(defined(parts[1]), 'base64url').toString()),
+      scope: 'career:read stolen',
+    }),
   ).toString('base64url');
   await assert.rejects(verifyMcpToken(parts.join('.'), config, keys), { status: 401 });
   await assert.rejects(
-    verifyMcpToken(await mint(), config, async () => {
-      throw new errors.JWKSTimeout();
-    }),
+    verifyMcpToken(await mint(), config, () => Promise.reject(new errors.JWKSTimeout())),
     { status: 503 },
   );
 });
 
-test('public discovery, unauthenticated preflight, origin handling and OAuth error challenges', async () => {
+void test('public discovery, unauthenticated preflight, origin handling and OAuth error challenges', async () => {
   const metadata = handleMcpDiscovery(
     new Request('https://career.example/.well-known/oauth-protected-resource'),
     config,
@@ -147,10 +152,8 @@ test('public discovery, unauthenticated preflight, origin handling and OAuth err
     bearer_methods_supported: ['header'],
   });
   assert.equal(handleMcpDiscovery(new Request(config.resource), { mode: 'disabled' }).status, 503);
-  const options = { config, audit: () => {} };
-  const never = async () => {
-    throw new Error('Must not read');
-  };
+  const options = { config, audit: noAudit };
+  const never = () => Promise.reject(new Error('Must not read'));
   const response = await handleCareerMcp(
     req('', { origin: 'https://chat.example', cookie: 'auth_token=website-jwt' }),
     never,
@@ -158,11 +161,11 @@ test('public discovery, unauthenticated preflight, origin handling and OAuth err
   );
   assert.equal(response.status, 401);
   assert.equal(response.headers.get('access-control-allow-origin'), 'https://chat.example');
-  assert.match(response.headers.get('access-control-expose-headers')!, /WWW-Authenticate/);
+  assert.match(defined(response.headers.get('access-control-expose-headers')), /WWW-Authenticate/);
   assert.equal(response.headers.get('access-control-allow-credentials'), null);
   assert.equal(response.headers.get('vary'), 'Origin');
   assert.match(
-    response.headers.get('www-authenticate')!,
+    defined(response.headers.get('www-authenticate')),
     /https:\/\/career.example\/\.well-known\/oauth-protected-resource\/api\/mcp/,
   );
   assert.equal((await handleCareerMcp(req('', { origin: 'null' }), never, options)).status, 403);
@@ -185,9 +188,7 @@ test('public discovery, unauthenticated preflight, origin handling and OAuth err
   const audit: unknown[] = [];
   const failed = await handleCareerMcp(req('secret'), never, {
     config,
-    verify: async () => {
-      throw new Error('private-provider-error');
-    },
+    verify: () => Promise.reject(new Error('private-provider-error')),
     audit: e => {
       audit.push(e);
     },
@@ -196,7 +197,7 @@ test('public discovery, unauthenticated preflight, origin handling and OAuth err
   assert.doesNotMatch(JSON.stringify(audit) + (await failed.text()), /secret|private-provider-error/);
 });
 
-test('remote JWKS is cached, rotated, and never fetched from token headers', async () => {
+void test('remote JWKS is cached, rotated, and never fetched from token headers', async () => {
   const fixture = await startOAuthServer();
   try {
     const c = {

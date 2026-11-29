@@ -47,7 +47,9 @@ try {
         ready = true;
         break;
       }
-    } catch {}
+    } catch {
+      // The server is still starting; poll again.
+    }
     await pause(250);
   }
   assert.ok(ready, 'App starts and routes MCP through OAuth authentication');
@@ -159,7 +161,9 @@ try {
   await Promise.allSettled(clients.map(client => client.close()));
   try {
     process.kill(-dev.pid, 'SIGTERM');
-  } catch {}
+  } catch {
+    // The server's process group has already exited.
+  }
   await issuer.close();
   await rm(directory, { recursive: true, force: true });
 }

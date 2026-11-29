@@ -14,10 +14,14 @@ import {
   weekMatches,
   weekRange,
 } from '../src/lib/journal.ts';
+import { defined } from './defined.ts';
+
+// The first day group of the first section, the one most date tests read.
+const firstGroup = (body: string, start: string | null) => defined(defined(parseWeekBody(body, start)[0]).groups[0]);
 
 const week = { week: 48, dates: '2026-11-23 to 2026-11-29', tags: ['infra'], body: '' };
 
-test('week ranges read as short dates and keep both months across a month end', () => {
+void test('week ranges read as short dates and keep both months across a month end', () => {
   assert.equal(weekRange('2026-11-23 to 2026-11-29'), 'Nov 23 – 29');
   assert.equal(weekRange('2026-07-27 to 2026-08-02'), 'Jul 27 – Aug 2');
   assert.equal(weekRange('2026-12-28 to 2027-01-03'), 'Dec 28 – Jan 3');
@@ -27,7 +31,7 @@ test('week ranges read as short dates and keep both months across a month end', 
   assert.equal(weekBounds('none'), null);
 });
 
-test('a week body splits into dated days, blockers and notes, always in that order', () => {
+void test('a week body splits into dated days, blockers and notes, always in that order', () => {
   const sections = parseWeekBody(
     '## Notes\n- Remember RAID\n\n## What I did\n\n### Monday — Nov 23\n- Solved 3 graph problems\n- Read DDIA\n  chapter 5\n\n### Wednesday\n* CKA lab\n\n## Blockers\n-\n',
     '2026-11-23',
@@ -36,61 +40,46 @@ test('a week body splits into dated days, blockers and notes, always in that ord
     sections.map(section => section.kind),
     ['what', 'blockers', 'notes'],
   );
-  assert.deepEqual(sections[0].groups, [
+  assert.deepEqual(defined(sections[0]).groups, [
     { label: 'Monday · Nov 23', date: '2026-11-23', items: ['Solved 3 graph problems', 'Read DDIA chapter 5'] },
     { label: 'Wednesday · Nov 25', date: '2026-11-25', items: ['CKA lab'] },
   ]);
-  assert.equal(sectionEmpty(sections[1]), true, 'a lone "-" is the empty template, not an item');
-  assert.deepEqual(sections[2].groups, [{ label: '', items: ['Remember RAID'] }]);
+  assert.equal(sectionEmpty(defined(sections[1])), true, 'a lone "-" is the empty template, not an item');
+  assert.deepEqual(defined(sections[2]).groups, [{ label: '', items: ['Remember RAID'] }]);
 });
 
-test('a heading date wins over its weekday, and undated weeks keep plain day labels', () => {
+void test('a heading date wins over its weekday, and undated weeks keep plain day labels', () => {
   // Friday of the week of Oct 12 is Oct 16; the heading says Oct 17, and the heading wins.
+  assert.equal(firstGroup('## What I did\n### Friday — Oct 17\n- x\n', '2026-10-12').date, '2026-10-17');
   assert.equal(
-    parseWeekBody('## What I did\n### Friday — Oct 17\n- x\n', '2026-10-12')[0].groups[0].date,
-    '2026-10-17',
-  );
-  assert.equal(
-    parseWeekBody('## What I did\n### Thursday — January 1\n- x\n', '2026-12-28')[0].groups[0].date,
+    firstGroup('## What I did\n### Thursday — January 1\n- x\n', '2026-12-28').date,
     '2027-01-01',
     'across the new year',
   );
   // A word that only starts like a month is not a date.
-  assert.equal(
-    parseWeekBody('## What I did\n### Monday — Marketing 2 pager\n- x\n', '2026-10-12')[0].groups[0].date,
-    '2026-10-12',
-  );
-  assert.equal(
-    parseWeekBody('## What I did\n### Monday — Mary 5 call\n- x\n', '2026-10-12')[0].groups[0].date,
-    '2026-10-12',
-  );
-  assert.equal(
-    parseWeekBody('## What I did\n### Tuesday — June 30\n- x\n', '2026-06-29')[0].groups[0].date,
-    '2026-06-30',
-  );
+  assert.equal(firstGroup('## What I did\n### Monday — Marketing 2 pager\n- x\n', '2026-10-12').date, '2026-10-12');
+  assert.equal(firstGroup('## What I did\n### Monday — Mary 5 call\n- x\n', '2026-10-12').date, '2026-10-12');
+  assert.equal(firstGroup('## What I did\n### Tuesday — June 30\n- x\n', '2026-06-29').date, '2026-06-30');
   // A heading whose date sits outside its week keeps the written date.
-  assert.equal(
-    parseWeekBody('## What I did\n### Monday — Oct 19\n- x\n', '2026-10-12')[0].groups[0].date,
-    '2026-10-19',
-  );
-  assert.deepEqual(parseWeekBody('## What I did\n### Tuesday\n- x\n', null)[0].groups[0], {
+  assert.equal(firstGroup('## What I did\n### Monday — Oct 19\n- x\n', '2026-10-12').date, '2026-10-19');
+  assert.deepEqual(firstGroup('## What I did\n### Tuesday\n- x\n', null), {
     label: 'Tuesday',
     date: undefined,
     items: ['x'],
   });
-  assert.deepEqual(parseWeekBody('## What I did\n### Misc\n- x\n', '2026-10-12')[0].groups[0], {
+  assert.deepEqual(firstGroup('## What I did\n### Misc\n- x\n', '2026-10-12'), {
     label: 'Misc',
     items: ['x'],
   });
 });
 
-test('code, tables and custom sections are kept as Markdown instead of mangled into list items', () => {
+void test('code, tables and custom sections are kept as Markdown instead of mangled into list items', () => {
   const sections = parseWeekBody(
     'Intro line\n\n## What I did\n```go\n## not a heading\n```\n\n## Retro\n| a | b |\n',
     '2026-11-23',
   );
-  assert.equal(sections[0].rich, true);
-  assert.match(sections[0].markdown, /## not a heading/);
+  assert.equal(defined(sections[0]).rich, true);
+  assert.match(defined(sections[0]).markdown, /## not a heading/);
   assert.equal(sections.length, 5, 'standard three, then the preamble and Retro in body order');
   assert.deepEqual(
     sections.slice(3).map(section => [section.title, section.rich]),
@@ -99,19 +88,21 @@ test('code, tables and custom sections are kept as Markdown instead of mangled i
       ['Retro', true],
     ],
   );
-  assert.deepEqual(sections[3].groups, [{ label: '', items: ['Intro line'] }]);
+  assert.deepEqual(defined(sections[3]).groups, [{ label: '', items: ['Intro line'] }]);
 });
 
-test('nested, numbered and task lists are kept as Markdown; inline syntax stays in the items', () => {
-  const rich = (body: string) => parseWeekBody(`## Notes\n${body}\n`, '2026-11-23')[2].rich;
+void test('nested, numbered and task lists are kept as Markdown; inline syntax stays in the items', () => {
+  const rich = (body: string) => defined(parseWeekBody(`## Notes\n${body}\n`, '2026-11-23')[2]).rich;
   assert.equal(rich('- a\n  - nested'), true);
   assert.equal(rich('1. first\n2. second'), true);
   assert.equal(rich('- [ ] task'), true);
   assert.equal(rich('- **bold** and `code` and [a](https://example.com)'), false);
-  assert.deepEqual(parseWeekBody('## Notes\n- **bold** item\n', null)[2].groups[0].items, ['**bold** item']);
+  assert.deepEqual(defined(defined(parseWeekBody('## Notes\n- **bold** item\n', null)[2]).groups[0]).items, [
+    '**bold** item',
+  ]);
 });
 
-test('the latest entry is the newest written day, falling back to the start of a week with undated writing', () => {
+void test('the latest entry is the newest written day, falling back to the start of a week with undated writing', () => {
   assert.equal(
     latestEntryDate([
       { dates: '2026-11-16 to 2026-11-22', body: '## What I did\n### Friday\n- done\n' },
@@ -134,14 +125,14 @@ test('the latest entry is the newest written day, falling back to the start of a
   assert.equal(latestEntryDate([]), null);
 });
 
-test('the catch-up note appears only when the latest entry is more than 7 days old', () => {
+void test('the catch-up note appears only when the latest entry is more than 7 days old', () => {
   assert.equal(staleNote('2026-10-16', '2026-11-25'), 'last entry Oct 16 — catch up?');
   assert.equal(staleNote('2026-11-18', '2026-11-25'), null, 'exactly 7 days is not stale');
   assert.equal(staleNote('2026-11-17', '2026-11-25'), 'last entry Nov 17 — catch up?');
   assert.equal(staleNote(null, '2026-11-25'), null);
 });
 
-test('journal search needs every word somewhere in the week or entry', () => {
+void test('journal search needs every word somewhere in the week or entry', () => {
   assert.equal(weekMatches({ ...week, body: 'Fixed the Alloy PR' }, 'alloy pr'), true);
   assert.equal(weekMatches({ ...week, body: 'Fixed the Alloy PR' }, 'alloy loki'), false);
   assert.equal(weekMatches(week, 'w48'), true);
@@ -154,7 +145,7 @@ test('journal search needs every word somewhere in the week or entry', () => {
   assert.equal(personalMatches(entry, 'run'), false);
 });
 
-test('labels: counts, hours and personal dates', () => {
+void test('labels: counts, hours and personal dates', () => {
   assert.equal(journalCounts(15, 2), '15 work weeks · 2 personal');
   assert.equal(journalCounts(1, 0), '1 work week · 0 personal');
   assert.equal(hoursText(2.25), '2.3');
@@ -165,19 +156,21 @@ test('labels: counts, hours and personal dates', () => {
   assert.equal(personalDate(''), 'Undated');
 });
 
-test('log records split bullets into their own parts and keep typed track names', async () => {
+void test('log records split bullets into their own parts and keep typed track names', async () => {
   const { buildLogDocs, trackLabel } = await import('../src/lib/logs.ts');
-  const [doc] = buildLogDocs([
-    {
-      week: 48,
-      year: 2026,
-      slug: '2026/week-48',
-      dates: '2026-11-23 to 2026-11-29',
-      hours: {},
-      tags: [],
-      body: '## What I did\n### Monday — Nov 23\n- Solved 3 graph problems\n- LC: two sum\n  wrapped line\nloose text\n',
-    },
-  ]);
+  const doc = defined(
+    buildLogDocs([
+      {
+        week: 48,
+        year: 2026,
+        slug: '2026/week-48',
+        dates: '2026-11-23 to 2026-11-29',
+        hours: {},
+        tags: [],
+        body: '## What I did\n### Monday — Nov 23\n- Solved 3 graph problems\n- LC: two sum\n  wrapped line\nloose text\n',
+      },
+    ])[0],
+  );
   assert.deepEqual(doc.parts, [
     { label: '', text: 'Solved 3 graph problems' },
     { label: 'LC', text: 'two sum wrapped line loose text' },

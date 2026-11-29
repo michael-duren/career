@@ -29,6 +29,7 @@ import {
   type Connection,
 } from '../src/lib/connections.ts';
 import type { Goal } from '../src/lib/timeline.ts';
+import { defined } from './defined.ts';
 
 const base: Connection = {
   id: 'x',
@@ -42,7 +43,7 @@ const base: Connection = {
 };
 const today = '2026-09-25';
 
-test('cadence falls back to connection date and treats never-contacted people as due', () => {
+void test('cadence falls back to connection date and treats never-contacted people as due', () => {
   assert.equal(nextDue(base, today), undefined);
   assert.equal(nextDue({ ...base, cadenceDays: 30, connectedOn: '2026-09-01' }, today), '2026-10-01');
   assert.equal(
@@ -52,7 +53,7 @@ test('cadence falls back to connection date and treats never-contacted people as
   assert.equal(nextDue({ ...base, cadenceDays: 30 }, today), today);
 });
 
-test('queue holds manual and overdue people, most overdue first', () => {
+void test('queue holds manual and overdue people, most overdue first', () => {
   const queue = catchUpQueue(
     [
       { ...base, id: 'not-due', name: 'Not due', cadenceDays: 90, lastContactedOn: '2026-09-01' },
@@ -73,7 +74,7 @@ test('queue holds manual and overdue people, most overdue first', () => {
   );
 });
 
-test('catching up removes a person from the queue', () => {
+void test('catching up removes a person from the queue', () => {
   const late = { ...base, cadenceDays: 30, lastContactedOn: '2026-06-01', queued: true };
   const done = markCaughtUp(late, today);
   assert.equal(done.lastContactedOn, today);
@@ -81,7 +82,7 @@ test('catching up removes a person from the queue', () => {
   assert.deepEqual(catchUpQueue([done], today), []);
 });
 
-test('formatting helpers', () => {
+void test('formatting helpers', () => {
   assert.equal(relativeDays(undefined, today), 'Never');
   assert.equal(relativeDays(today, today), 'Today');
   assert.equal(relativeDays('2026-09-20', today), '5d ago');
@@ -94,7 +95,7 @@ test('formatting helpers', () => {
   assert.ok(!matchesQuery(base, 'datadog'));
 });
 
-test('connections group by company, most recent touchpoint first, ignoring unlinked people', () => {
+void test('connections group by company, most recent touchpoint first, ignoring unlinked people', () => {
   const groups = connectionsByCompany([
     { ...base, id: 'old', name: 'Old', companySlug: 'grafana-labs', lastContactedOn: '2026-01-01' },
     { ...base, id: 'connected', name: 'Connected', companySlug: 'grafana-labs', connectedOn: '2026-06-01' },
@@ -112,7 +113,7 @@ test('connections group by company, most recent touchpoint first, ignoring unlin
   assert.equal(connectionsByCompany([]).size, 0);
 });
 
-test('avatar stacks cap circles and never show +1', () => {
+void test('avatar stacks cap circles and never show +1', () => {
   assert.deepEqual(avatarStack([], 4), { shown: [], overflow: 0 });
   assert.deepEqual(avatarStack([1, 2, 3, 4], 4), { shown: [1, 2, 3, 4], overflow: 0 });
   assert.deepEqual(avatarStack([1, 2, 3, 4, 5], 4), { shown: [1, 2, 3], overflow: 2 });
@@ -124,7 +125,7 @@ test('avatar stacks cap circles and never show +1', () => {
   assert.deepEqual(avatarStack([1, 2], 1), { shown: [], overflow: 2 });
 });
 
-test('company names normalize like the Go matcher', () => {
+void test('company names normalize like the Go matcher', () => {
   assert.equal(normalizeCompany('Maximus, Inc.'), 'maximus');
   assert.equal(normalizeCompany('The Home Depot'), 'home depot');
   assert.equal(normalizeCompany('AT&T'), 'at and t');
@@ -136,7 +137,7 @@ test('company names normalize like the Go matcher', () => {
   assert.equal(normalizeCompany('Johnson & Co'), 'johnson and');
 });
 
-test('employers group linked people by company and the rest by normalized name, most first', () => {
+void test('employers group linked people by company and the rest by normalized name, most first', () => {
   const people = [
     { ...base, id: 'a', companyName: 'Maximus Inc' },
     { ...base, id: 'b', companyName: 'maximus' },
@@ -157,9 +158,9 @@ test('employers group linked people by company and the rest by normalized name, 
     ],
   );
   const tracked = trackedNames(titles);
-  assert.equal(employerKey(people[4], tracked), 'slug:grafana-labs');
-  assert.equal(employerKey(people[1], tracked), 'name:maximus');
-  assert.equal(employerKey(people[6], tracked), '');
+  assert.equal(employerKey(defined(people[4]), tracked), 'slug:grafana-labs');
+  assert.equal(employerKey(defined(people[1]), tracked), 'name:maximus');
+  assert.equal(employerKey(defined(people[6]), tracked), '');
   // Companies off: no titles, so everyone groups by LinkedIn name, links ignored.
   assert.deepEqual(
     employers(people).map(e => [e.name, e.count, e.slug]),
@@ -172,7 +173,7 @@ test('employers group linked people by company and the rest by normalized name, 
   );
 });
 
-test('new companies get a URL-safe slug and the outreach checklist', () => {
+void test('new companies get a URL-safe slug and the outreach checklist', () => {
   assert.equal(companySlug('Prime Digital Academy'), 'prime-digital-academy');
   assert.equal(companySlug('Café & Co.'), 'cafe-co');
   assert.equal(companySlug('!!!'), '');
@@ -183,7 +184,7 @@ test('new companies get a URL-safe slug and the outreach checklist', () => {
   assert.match(entry.body, /## Log\n$/);
 });
 
-test('queue lanes hold staged people by name and leave snoozed ones out until their date', () => {
+void test('queue lanes hold staged people by name and leave snoozed ones out until their date', () => {
   const people: Connection[] = [
     { ...base, id: 'b', name: 'Bea', stage: 'messaged' },
     { ...base, id: 'a', name: 'Al', stage: 'messaged' },
@@ -200,15 +201,15 @@ test('queue lanes hold staged people by name and leave snoozed ones out until th
       ['referral_ask', []],
     ],
   );
-  assert.equal(isSnoozed(people[2], today), true);
-  assert.equal(isSnoozed(people[3], today), false);
+  assert.equal(isSnoozed(defined(people[2]), today), true);
+  assert.equal(isSnoozed(defined(people[3]), today), false);
   assert.deepEqual(
     snoozedPeople(people, today).map(c => c.id),
     ['s'],
   );
 });
 
-test('queue candidates are linked people without a stage, most recently in touch first', () => {
+void test('queue candidates are linked people without a stage, most recently in touch first', () => {
   const people: Connection[] = [
     { ...base, id: 'old', name: 'Old', companySlug: 'x', lastContactedOn: '2025-01-01' },
     { ...base, id: 'new', name: 'New', companySlug: 'x', lastContactedOn: '2026-09-01' },
@@ -221,7 +222,7 @@ test('queue candidates are linked people without a stage, most recently in touch
   );
 });
 
-test('last contact wording on cards and in the panel', () => {
+void test('last contact wording on cards and in the panel', () => {
   assert.equal(lastContactTag(base), 'NO CONTACT LOGGED');
   assert.equal(lastContactTag({ ...base, lastContactedOn: '2026-09-11' }), 'LAST · SEP 11');
   assert.equal(lastContactNote(base, today), 'never contacted');
@@ -230,7 +231,7 @@ test('last contact wording on cards and in the panel', () => {
   assert.equal(lastContactNote({ ...base, lastContactedOn: today }, today), 'last contact Sep 25 · today');
 });
 
-test('the linked goal comes from goal metadata, preferring an active goal', () => {
+void test('the linked goal comes from goal metadata, preferring an active goal', () => {
   const goal = (id: string, status: Goal['status'], linked: boolean, steps: Goal['steps'] = []): Goal => ({
     id,
     status,

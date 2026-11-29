@@ -4,10 +4,15 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { handleCareerMcp } from '../src/lib/mcp-http.ts';
 import type { Snapshot } from '../src/lib/workspace.ts';
+import { z } from 'zod';
+import { defined } from './defined.ts';
 
 const token = 'test-only-private-career-token-1234567890';
 const url = 'https://career.example/api/mcp';
-const options = { config: { mode: 'legacy' as const, token, allowedOrigins: [] }, audit: () => {} };
+const noAudit = () => {
+  // These tests do not check audit events.
+};
+const options = { config: { mode: 'legacy' as const, token, allowedOrigins: [] }, audit: noAudit };
 function fixture(): Snapshot {
   return {
     revision: 'r1',
@@ -75,11 +80,11 @@ const initialize = {
   params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } },
 };
 
-test('private endpoint fails closed without reading data, independent of browser cookies', async () => {
+void test('private endpoint fails closed without reading data, independent of browser cookies', async () => {
   let reads = 0;
-  const read = async () => {
+  const read = () => {
     reads++;
-    return fixture();
+    return Promise.resolve(fixture());
   };
   for (const [headers, status] of [
     [{ authorization: '' }, 401],
@@ -93,11 +98,11 @@ test('private endpoint fails closed without reading data, independent of browser
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
   }
   assert.equal(
-    (await handleCareerMcp(request(initialize), read, { config: { mode: 'disabled' }, audit: () => {} })).status,
+    (await handleCareerMcp(request(initialize), read, { config: { mode: 'disabled' }, audit: noAudit })).status,
     503,
   );
   assert.equal(
-    (await handleCareerMcp(request(initialize), read, { config: { mode: 'disabled' }, audit: () => {} })).status,
+    (await handleCareerMcp(request(initialize), read, { config: { mode: 'disabled' }, audit: noAudit })).status,
     503,
   );
   assert.equal((await handleCareerMcp(request(null, {}, 'GET'), read, options)).status, 405);
@@ -115,51 +120,65 @@ test('private endpoint fails closed without reading data, independent of browser
   assert.equal(reads, 0);
 });
 
-test('SDK client exercises initialization, read-only discovery, live reads, search, chunking, resources and prompts', async () => {
+void test('SDK client exercises initialization, read-only discovery, live reads, search, chunking, resources and prompts', async () => {
   let snapshot = fixture();
   const client = new Client({ name: 'test', version: '1' });
   const transport = new StreamableHTTPClientTransport(new URL(url), {
     requestInit: { headers: { authorization: `Bearer ${token}` } },
-    fetch: async (input, init) => handleCareerMcp(new Request(input, init), async () => snapshot, options),
+    fetch: (input, init) => handleCareerMcp(new Request(input, init), () => Promise.resolve(snapshot), options),
   });
   await client.connect(transport);
   try {
     const { tools } = await client.listTools();
     assert.equal(tools.length, 4);
-    assert.ok(tools.every(t => t.annotations?.readOnlyHint && t.annotations?.destructiveHint === false));
-    assert.match(client.getInstructions()!, /historical context/);
-    const call = async (name: string, args = {}) => {
+    assert.ok(tools.every(t => t.annotations?.readOnlyHint && t.annotations.destructiveHint === false));
+    assert.match(defined(client.getInstructions()), /historical context/);
+    // Tool results are JSON in the first text content; schema picks out the fields each assertion reads.
+    const call = async <T>(schema: z.ZodType<T>, name: string, args = {}) => {
       const response = await client.callTool({ name, arguments: args });
-      const content = response.content as { type: string; text: string }[];
-      return { response, data: JSON.parse(content[0].text) };
+      const content = defined(z.array(z.object({ type: z.string(), text: z.string() })).parse(response.content)[0]);
+      return { response, data: schema.parse(JSON.parse(content.text)) };
     };
-    const overview = await call('get_career_overview');
-    assert.equal(overview.data.goals[0].startDate, '2026-09-01');
+    const overviewSchema = z.object({
+      goals: z.array(z.object({ startDate: z.string() })),
+      counts: z.object({ personal_journal: z.number() }),
+    });
+    const entriesSchema = z.object({ entries: z.array(z.object({ id: z.string() })), revision: z.string() });
+    const chunkSchema = z.object({ text: z.string(), nextOffset: z.number().nullish() });
+    const overview = await call(overviewSchema, 'get_career_overview');
+    assert.equal(defined(overview.data.goals[0]).startDate, '2026-09-01');
     assert.equal(overview.data.counts.personal_journal, 1);
     snapshot = { ...snapshot, revision: 'r2', data: { ...snapshot.data, goals: [] } };
-    assert.deepEqual((await call('get_career_overview')).data.goals, []);
-    const list = (await call('list_career_entries', { kind: 'personal_journal', limit: 1 })).data;
-    assert.equal(list.entries[0].id, 'reflection');
+    assert.deepEqual((await call(overviewSchema, 'get_career_overview')).data.goals, []);
+    const list = (await call(entriesSchema, 'list_career_entries', { kind: 'personal_journal', limit: 1 })).data;
+    assert.equal(defined(list.entries[0]).id, 'reflection');
     assert.equal(list.revision, 'r2');
-    const search = (await call('search_career_context', { query: 'storage engines' })).data;
-    assert.equal(search.matches[0].id, 'database');
-    const first = (await call('read_career_entry', { kind: 'note', id: 'database', length: 10 })).data;
+    const searchSchema = z.object({ matches: z.array(z.object({ id: z.string() })) });
+    const search = (await call(searchSchema, 'search_career_context', { query: 'storage engines' })).data;
+    assert.equal(defined(search.matches[0]).id, 'database');
+    const first = (await call(chunkSchema, 'read_career_entry', { kind: 'note', id: 'database', length: 10 })).data;
     assert.equal(first.text.length, 10);
     assert.equal(first.nextOffset, 10);
-    const rest = (await call('read_career_entry', { kind: 'note', id: 'database', offset: 10, revision: 'r2' })).data;
-    assert.equal(JSON.parse(first.text + rest.text).body, 'Raft and storage engines');
+    const rest = (
+      await call(chunkSchema, 'read_career_entry', { kind: 'note', id: 'database', offset: 10, revision: 'r2' })
+    ).data;
     assert.equal(
-      (await call('read_career_entry', { kind: 'note', id: 'database', revision: 'r1' })).response.isError,
+      z.object({ body: z.string() }).parse(JSON.parse(first.text + rest.text)).body,
+      'Raft and storage engines',
+    );
+    assert.equal(
+      (await call(z.unknown(), 'read_career_entry', { kind: 'note', id: 'database', revision: 'r1' })).response.isError,
       true,
     );
-    assert.equal((await call('read_career_entry', { kind: 'goal', id: 'goal-1' })).response.isError, true);
+    assert.equal((await call(z.unknown(), 'read_career_entry', { kind: 'goal', id: 'goal-1' })).response.isError, true);
     assert.equal((await client.callTool({ name: 'list_career_entries', arguments: { limit: 500 } })).isError, true);
     const resources = await client.listResources();
-    assert.equal(resources.resources[0].uri, 'career://overview');
+    assert.equal(defined(resources.resources[0]).uri, 'career://overview');
     const resource = await client.readResource({ uri: 'career://overview' });
-    assert.ok('text' in resource.contents[0]);
-    assert.match(resource.contents[0].text, /r2/);
-    assert.equal((await client.listPrompts()).prompts[0].name, 'career_conversation');
+    const content = defined(resource.contents[0]);
+    assert.ok('text' in content);
+    assert.match(content.text, /r2/);
+    assert.equal(defined((await client.listPrompts()).prompts[0]).name, 'career_conversation');
     const prompt = await client.getPrompt({ name: 'career_conversation', arguments: { topic: 'applications' } });
     assert.match(JSON.stringify(prompt), /applications/);
   } finally {
@@ -167,26 +186,19 @@ test('SDK client exercises initialization, read-only discovery, live reads, sear
   }
 });
 
-test('storage failures produce an error instead of an empty career plan or leaked error text', async () => {
+void test('storage failures produce an error instead of an empty career plan or leaked error text', async () => {
   const body = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_career_overview', arguments: {} } };
-  const response = await handleCareerMcp(
-    request(body),
-    async () => {
-      throw new Error('private storage credential');
-    },
-    options,
-  );
-  const result = await response.json();
-  assert.equal(result.result.isError, true);
+  const failingRead = () => Promise.reject(new Error('private storage credential'));
+  const response = await handleCareerMcp(request(body), failingRead, options);
+  const result: unknown = await response.json();
+  assert.equal(z.object({ result: z.object({ isError: z.boolean() }) }).parse(result).result.isError, true);
   assert.doesNotMatch(JSON.stringify(result), /private storage credential/);
   const resource = await handleCareerMcp(
     request({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'career://overview' } }),
-    async () => {
-      throw new Error('private storage credential');
-    },
+    failingRead,
     options,
   );
-  const failed = await resource.json();
-  assert.ok(failed.error);
+  const failed: unknown = await resource.json();
+  assert.ok(z.object({ error: z.unknown() }).parse(failed).error);
   assert.doesNotMatch(JSON.stringify(failed), /private storage credential/);
 });

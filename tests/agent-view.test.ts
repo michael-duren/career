@@ -15,10 +15,10 @@ const goal = (id: string, status: Goal['status'], endDate: string, steps: boolea
   updatedAt: '2026-01-01T00:00:00Z',
   notes: [],
   metadata: {},
-  steps: steps.map((done, i) => ({ id: `${id}-${i}`, title: `Step ${i}`, done })),
+  steps: steps.map((done, i) => ({ id: `${id}-${String(i)}`, title: `Step ${String(i)}`, done })),
 });
 
-test('agent stats count goals, active goals (late ones too) and every step', () => {
+void test('agent stats count goals, active goals (late ones too) and every step', () => {
   const goals = [
     goal('a', 'active', '2026-12-31', [true, false]),
     goal('late', 'active', '2026-11-01', [false]),
@@ -29,7 +29,7 @@ test('agent stats count goals, active goals (late ones too) and every step', () 
   assert.deepEqual(agentStats([], '2026-11-27'), { goals: 0, active: 0, steps: 0 });
 });
 
-test('endpoint and file name follow the format', () => {
+void test('endpoint and file name follow the format', () => {
   assert.equal(agentEndpoint('markdown'), '/api/agent-context?format=markdown');
   assert.equal(agentEndpoint('json'), '/api/agent-context');
   assert.equal(agentFileName('markdown'), 'agent-context.md');
@@ -38,11 +38,11 @@ test('endpoint and file name follow the format', () => {
   assert.equal(padCount(123), '123');
 });
 
-test('the preview keeps short output whole and cuts long output on a line', () => {
+void test('the preview keeps short output whole and cuts long output on a line', () => {
   // The page's defaults: 40 lines.
   assert.equal(previewText(Array.from({ length: 50 }, () => 'l').join('\n')).text.split('\n').length, 40);
   assert.deepEqual(previewText('a\nb'), { text: 'a\nb', truncated: false, hiddenChars: 0 });
-  const lines = Array.from({ length: 100 }, (_, i) => `line ${i}`).join('\n');
+  const lines = Array.from({ length: 100 }, (_, i) => `line ${String(i)}`).join('\n');
   const byLines = previewText(lines, 3);
   assert.equal(byLines.text, 'line 0\nline 1\nline 2');
   assert.equal(byLines.truncated, true);

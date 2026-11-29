@@ -15,7 +15,7 @@ const COPIES: Record<string, string> = {
   'architects-daughter-latin-400-normal.woff2': 'node_modules/@fontsource/architects-daughter/files/',
 };
 
-test('vendored fonts match the @fontsource packages byte for byte', () => {
+void test('vendored fonts match the @fontsource packages byte for byte', () => {
   for (const [file, dir] of Object.entries(COPIES)) {
     assert.ok(
       read(`public/ui/fonts/${file}`).equals(read(dir + file)),
@@ -24,7 +24,7 @@ test('vendored fonts match the @fontsource packages byte for byte', () => {
   }
 });
 
-test('fonts.css declares every vendored font and nothing else', () => {
+void test('fonts.css declares every vendored font and nothing else', () => {
   const css = read('public/ui/fonts.css').toString();
   const urls = [...css.matchAll(/url\(\/ui\/fonts\/([^)]+)\)/g)].map(m => m[1]).sort();
   assert.deepEqual(urls, Object.keys(COPIES).sort());
@@ -38,13 +38,13 @@ test('fonts.css declares every vendored font and nothing else', () => {
 });
 
 // The Leetgrinder layout's inline theme script mirrors ThemeHead.astro (src/lib/theme.ts).
-test('the Go layout theme script uses the same themes, default and storage key', () => {
+void test('the Go layout theme script uses the same themes, default and storage key', () => {
   const templ = read('internal/leetgrinder/views.templ').toString();
-  const script = templ.match(/<script id="theme-init">([\s\S]*?)<\/script>/);
-  assert.ok(script, 'views.templ has no theme-init script');
-  assert.match(script[1], new RegExp(`\\[${THEMES.map(t => `"${t}"`).join(', ')}\\]`));
-  assert.match(script[1], new RegExp(`"${THEME_STORAGE_KEY}"`));
-  assert.match(script[1], new RegExp(`: "${DEFAULT_THEME}"`));
+  const script = /<script id="theme-init">([\s\S]*?)<\/script>/.exec(templ)?.[1];
+  assert.ok(script !== undefined, 'views.templ has no theme-init script');
+  assert.match(script, new RegExp(`\\[${THEMES.map(t => `"${t}"`).join(', ')}\\]`));
+  assert.match(script, new RegExp(`"${THEME_STORAGE_KEY}"`));
+  assert.match(script, new RegExp(`: "${DEFAULT_THEME}"`));
   // It must run before the first stylesheet so a saved theme never flashes the default.
   assert.ok(
     templ.indexOf('<script id="theme-init">') < templ.indexOf('<link rel="stylesheet"'),

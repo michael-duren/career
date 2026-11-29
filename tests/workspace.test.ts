@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { appendDailyEntry, localDate, newWeek } from '../src/lib/workspace.ts';
+import { defined } from './defined.ts';
 
-test('quick entries preserve existing day content, later days and weekly sections', () => {
+void test('quick entries preserve existing day content, later days and weekly sections', () => {
   const source =
     '## What I did\n\n### Monday — Sep 7\nOriginal Monday\n\n### Tuesday — Sep 8\nOriginal Tuesday\n\n## Blockers\nA blocker\n\n## Notes\nA note';
   const result = appendDailyEntry(source, '2026-09-07', '**New reflection**');
@@ -11,19 +12,19 @@ test('quick entries preserve existing day content, later days and weekly section
   assert.ok(result.endsWith('## Blockers\nA blocker\n\n## Notes\nA note'));
 });
 
-test('creates a missing weekday inside What I did, before Blockers', () => {
+void test('creates a missing weekday inside What I did, before Blockers', () => {
   const result = appendDailyEntry('## What I did\n\n## Blockers\nKeep this', '2026-09-11', '- Learned something');
   assert.match(result, /### Friday — Sep 11\n- Learned something\n\n## Blockers/);
 });
 
-test('preserves unstructured journals when adding a daily section', () => {
+void test('preserves unstructured journals when adding a daily section', () => {
   const original = '# Older journal\nSome text\n```js\nconst x = 1;\n```';
   const result = appendDailyEntry(original, '2026-09-11', 'Today');
   assert.ok(result.endsWith(original));
   assert.ok(result.startsWith('## What I did\n\n### Friday — Sep 11\nToday'));
 });
 
-test('week calculation follows the existing April 20 plan start, including year boundaries', () => {
+void test('week calculation follows the existing April 20 plan start, including year boundaries', () => {
   assert.equal(newWeek('2026-04-20').week, 1);
   assert.equal(newWeek('2026-09-11').dates, '2026-09-07 to 2026-09-13');
   assert.equal(newWeek('2026-09-13').week, 21);
@@ -31,12 +32,12 @@ test('week calculation follows the existing April 20 plan start, including year 
   assert.equal(newWeek('2027-01-01').dates, '2026-12-28 to 2027-01-03');
 });
 
-test('local dates use the calendar date, not a UTC truncation', () => {
+void test('local dates use the calendar date, not a UTC truncation', () => {
   const date = new Date(2026, 8, 11, 23, 59);
   assert.equal(localDate(date), '2026-09-11');
 });
 
-test('v1 migration retains saved content and intentionally empty collections', async () => {
+void test('v1 migration retains saved content and intentionally empty collections', async () => {
   const { migrateWorkspace } = await import('../src/lib/workspace.ts');
   const existing = {
     version: 1 as const,
@@ -60,7 +61,7 @@ test('v1 migration retains saved content and intentionally empty collections', a
   assert.equal(migrateWorkspace(migrated, { ...seeds, documents: [] }), migrated);
 });
 
-test('collection edits preserve all other collections and deletions stay deleted', async () => {
+void test('collection edits preserve all other collections and deletions stay deleted', async () => {
   const { migrateWorkspace, updateWorkspaceEntry } = await import('../src/lib/workspace.ts');
   const data = {
     version: 2 as const,
@@ -70,15 +71,18 @@ test('collection edits preserve all other collections and deletions stay deleted
     companies: [],
     documents: [{ id: 'reference', title: 'Reference', description: '', tags: [], body: 'Original' }],
   };
-  const changed = updateWorkspaceEntry(data, 'document', 'reference', { ...data.documents[0], body: 'Edited' });
-  assert.equal(changed.documents[0].body, 'Edited');
+  const changed = updateWorkspaceEntry(data, 'document', 'reference', {
+    ...defined(data.documents[0]),
+    body: 'Edited',
+  });
+  assert.equal(defined(changed.documents[0]).body, 'Edited');
   assert.equal(changed.notes, data.notes);
-  assert.equal(data.documents[0].body, 'Original');
+  assert.equal(defined(data.documents[0]).body, 'Original');
   const removed = updateWorkspaceEntry(changed, 'document', 'reference');
   assert.deepEqual(migrateWorkspace(removed, data).documents, []);
 });
 
-test('v2 does not import bio from files or overwrite an existing saved note', async () => {
+void test('v2 does not import bio from files or overwrite an existing saved note', async () => {
   const { migrateWorkspace } = await import('../src/lib/workspace.ts');
   const bio = { id: 'bio', title: 'Bio', topic: 'General', description: '', tags: [], body: 'File bio' };
   const seed = { version: 2 as const, notes: [bio], weeks: [], books: [], companies: [], documents: [] };
@@ -87,15 +91,18 @@ test('v2 does not import bio from files or overwrite an existing saved note', as
   assert.deepEqual(migrateWorkspace({ version: 1, notes: [savedBio], weeks: [] }, seed).notes, [savedBio]);
 });
 
-test('catalog fixes preserve notes and map existing OSTEP progress', async () => {
+void test('catalog fixes preserve notes and map existing OSTEP progress', async () => {
   const { updateBookCatalog } = await import('../src/lib/workspace.ts');
   const base = { version: 2 as const, notes: [], weeks: [], companies: [], documents: [] };
   const oldTasks = Array.from(
     { length: 14 },
     (_, index) =>
-      `- [${index === 2 ? 'x' : ' '}] ${index === 0 ? 'Intro: Processes & the Process API' : `Old group ${index + 1}`}`,
+      `- [${index === 2 ? 'x' : ' '}] ${index === 0 ? 'Intro: Processes & the Process API' : `Old group ${String(index + 1)}`}`,
   ).join('\n');
-  const chapters = Array.from({ length: 57 }, (_, index) => `- [ ] ${index + 1}. Chapter ${index + 1}`).join('\n');
+  const chapters = Array.from(
+    { length: 57 },
+    (_, index) => `- [ ] ${String(index + 1)}. Chapter ${String(index + 1)}`,
+  ).join('\n');
   const existing = {
     ...base,
     books: [
@@ -118,7 +125,7 @@ test('catalog fixes preserve notes and map existing OSTEP progress', async () =>
     catalogVersion: 1 as const,
     books: [
       {
-        ...existing.books[0],
+        ...defined(existing.books[0]),
         cover: 'https://example.com/cover.jpg',
         body: `## Why\nSeed reason\n\n## Chapters\n${chapters}\n\n## Log\n`,
       },
@@ -126,16 +133,17 @@ test('catalog fixes preserve notes and map existing OSTEP progress', async () =>
   };
   const updated = updateBookCatalog(existing, seed);
   assert.equal(updated.catalogVersion, 1);
-  assert.equal(updated.books[0].body.match(/^- \[[ xX]\]/gm)?.length, 57);
-  assert.match(updated.books[0].body, /- \[x\] 7\. Chapter 7/);
-  assert.match(updated.books[0].body, /My reason/);
-  assert.match(updated.books[0].body, /My note/);
-  assert.equal(updated.books[0].cover, 'https://example.com/cover.jpg');
-  assert.deepEqual(updated.books[0].authors, []);
+  const book = defined(updated.books[0]);
+  assert.equal(book.body.match(/^- \[[ xX]\]/gm)?.length, 57);
+  assert.match(book.body, /- \[x\] 7\. Chapter 7/);
+  assert.match(book.body, /My reason/);
+  assert.match(book.body, /My note/);
+  assert.equal(book.cover, 'https://example.com/cover.jpg');
+  assert.deepEqual(book.authors, []);
   assert.equal(updateBookCatalog(updated, { ...seed, books: [] }), updated);
 });
 
-test('catalog fixes fill missing authors without overwriting user metadata', async () => {
+void test('catalog fixes fill missing authors without overwriting user metadata', async () => {
   const { updateBookCatalog } = await import('../src/lib/workspace.ts');
   const base = { version: 2 as const, notes: [], weeks: [], companies: [], documents: [] };
   const template = {
@@ -156,9 +164,10 @@ test('catalog fixes fill missing authors without overwriting user metadata', asy
     books: [{ ...template, authors: ['Alex Petrov'], cover: 'https://example.com/database.jpg' }],
   };
   const updated = updateBookCatalog(existing, seed);
-  assert.deepEqual(updated.books[0].authors, ['Alex Petrov']);
-  assert.equal(updated.books[0].cover, 'https://example.com/database.jpg');
-  assert.match(updated.books[0].body, /My note/);
+  const book = defined(updated.books[0]);
+  assert.deepEqual(book.authors, ['Alex Petrov']);
+  assert.equal(book.cover, 'https://example.com/database.jpg');
+  assert.match(book.body, /My note/);
   const custom = updateBookCatalog({ ...existing, books: [{ ...template, authors: ['Custom Author'] }] }, seed);
-  assert.deepEqual(custom.books[0].authors, ['Custom Author']);
+  assert.deepEqual(defined(custom.books[0]).authors, ['Custom Author']);
 });

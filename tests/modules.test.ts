@@ -19,13 +19,14 @@ import {
   tabBarHint,
   tabBarModules,
 } from '../src/lib/modules.ts';
+import { defined } from './defined.ts';
 
 const settings = (modules: Record<string, boolean>, moduleOrder: string[] = [...MODULE_IDS]) => ({
   modules: { ...DEFAULT_SETTINGS.modules, ...modules },
   moduleOrder,
 });
 
-test('registry ids are unique and dependencies exist', () => {
+void test('registry ids are unique and dependencies exist', () => {
   assert.deepEqual(
     MODULES.map(m => m.id),
     [...MODULE_IDS],
@@ -34,7 +35,7 @@ test('registry ids are unique and dependencies exist', () => {
     for (const dep of m.dependsOn) assert.ok(MODULE_IDS.includes(dep), `${m.id} depends on unknown ${dep}`);
 });
 
-test('a module whose dependency is off is effectively off and locked', () => {
+void test('a module whose dependency is off is effectively off and locked', () => {
   const s = settings({ timeline: false });
   assert.equal(isEnabled(s, 'timeline'), false);
   assert.equal(isEnabled(s, 'schedule'), false);
@@ -46,18 +47,18 @@ test('a module whose dependency is off is effectively off and locked', () => {
   assert.equal(isEnabled(settings({ timeline: true }), 'schedule'), true);
 });
 
-test('missing switches count as on', () => {
+void test('missing switches count as on', () => {
   assert.equal(isEnabled({ modules: {} }, 'notes'), true);
 });
 
-test('turning off Companies keeps People but hides its catch-up queue', () => {
+void test('turning off Companies keeps People but hides its catch-up queue', () => {
   const s = settings({ companies: false });
   assert.equal(isEnabled(s, 'people'), true);
   assert.equal(partEnabled(s, 'people', 'Catch-up queue'), false);
   assert.equal(partEnabled(settings({}), 'people', 'Catch-up queue'), true);
 });
 
-test('tab bar takes the first 3 enabled modules in the user order', () => {
+void test('tab bar takes the first 3 enabled modules in the user order', () => {
   const order = ['notes', 'leetgrinder', 'journal', 'timeline'];
   assert.deepEqual(
     tabBarModules(settings({}, order)).map(m => m.id),
@@ -78,7 +79,7 @@ test('tab bar takes the first 3 enabled modules in the user order', () => {
   );
 });
 
-test('the More page lists every usable module the tab bar has no room for, in order', () => {
+void test('the More page lists every usable module the tab bar has no room for, in order', () => {
   const order = ['notes', 'leetgrinder', 'journal', 'timeline'];
   assert.deepEqual(
     moreModules(settings({}, order)).map(m => m.id),
@@ -94,7 +95,7 @@ test('the More page lists every usable module the tab bar has no room for, in or
   }
 });
 
-test('maps page paths to modules on whole segments', () => {
+void test('maps page paths to modules on whole segments', () => {
   assert.equal(moduleForPath('/notes')?.id, 'notes');
   assert.equal(moduleForPath('/notes/systems/db')?.id, 'notes');
   assert.equal(moduleForPath('/manage/companies')?.id, 'companies');
@@ -102,7 +103,7 @@ test('maps page paths to modules on whole segments', () => {
   assert.equal(moduleForPath('/'), undefined);
 });
 
-test('setup focus picks pre-select modules', () => {
+void test('setup focus picks pre-select modules', () => {
   const picked = modulesForFocus(['Networking', 'Reflecting']);
   assert.deepEqual(
     MODULE_IDS.filter(id => picked[id]),
@@ -112,7 +113,7 @@ test('setup focus picks pre-select modules', () => {
   );
 });
 
-test('Settings → Modules status: locked, paused with real counts, blocked parts, and users', () => {
+void test('Settings → Modules status: locked, paused with real counts, blocked parts, and users', () => {
   const all = settings({});
   assert.deepEqual(moduleStatus(all, 'timeline'), { text: 'Schedule and Agent context use this', tone: 'quiet' });
   assert.deepEqual(moduleStatus(settings({ agents: false }), 'timeline'), {
@@ -140,23 +141,28 @@ test('Settings → Modules status: locked, paused with real counts, blocked part
   });
 });
 
-test('every module has a description and appears in the menu', () => {
+void test('every module has a description and appears in the menu', () => {
   for (const m of MODULES) {
     assert.ok(MODULE_DESCRIPTIONS[m.id], `${m.id} has no description`);
     assert.equal(appearsIn(m)[0], 'Menu');
   }
-  assert.deepEqual(appearsIn(MODULES.find(m => m.id === 'leetgrinder')!), ['Menu', 'Home', 'Search', 'Reminders']);
-  assert.deepEqual(appearsIn(MODULES.find(m => m.id === 'agents')!), ['Menu']);
+  assert.deepEqual(appearsIn(defined(MODULES.find(m => m.id === 'leetgrinder'))), [
+    'Menu',
+    'Home',
+    'Search',
+    'Reminders',
+  ]);
+  assert.deepEqual(appearsIn(defined(MODULES.find(m => m.id === 'agents'))), ['Menu']);
 });
 
-test('tab bar hint names the module that slides into the last tab', () => {
+void test('tab bar hint names the module that slides into the last tab', () => {
   assert.equal(tabBarHint(settings({})), 'turn off Leetgrinder and Companies slides in');
   assert.equal(tabBarHint(settings({ leetgrinder: false })), 'turn off Companies and People slides in');
   const fewOn = Object.fromEntries(MODULE_IDS.map(id => [id, ['notes', 'journal'].includes(id)]));
   assert.equal(tabBarHint(settings(fewOn)), '');
 });
 
-test('moveModule moves one id and clamps the target', () => {
+void test('moveModule moves one id and clamps the target', () => {
   assert.deepEqual(moveModule(['timeline', 'schedule', 'notes'], 0, 2), ['schedule', 'notes', 'timeline']);
   assert.deepEqual(moveModule(['timeline', 'schedule', 'notes'], 2, 0), ['notes', 'timeline', 'schedule']);
   assert.deepEqual(moveModule(['timeline', 'schedule', 'notes'], 1, 9), ['timeline', 'notes', 'schedule']);

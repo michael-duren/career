@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 
+/** @param {{ resource?: string, tokenLifetime?: number }} [options] */
 export async function startOAuthServer({ resource, tokenLifetime = 120 } = {}) {
   let pair = await generateKeyPair('RS256');
   let kid = randomUUID();
@@ -14,6 +15,7 @@ export async function startOAuthServer({ resource, tokenLifetime = 120 } = {}) {
   const families = new Map();
   const access = new Map();
   const counts = { registrations: 0, exchanges: 0, refreshes: 0, revocations: 0, jwks: 0, machine: 0 };
+  /** @type {string} */
   let issuer;
   const mint = async (claims = {}, options = {}) => {
     const now = Math.floor(Date.now() / 1000);

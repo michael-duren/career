@@ -1,4 +1,0 @@
-# Unit tests: ESLint and strictest tsc cleanup.
-tests/*.ts
-tests/*.mjs
-tests/fixtures/**

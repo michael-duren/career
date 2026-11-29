@@ -15,18 +15,19 @@ import {
   weekSchema,
 } from '../src/lib/scheduler.ts';
 import { proposePlacement } from '../src/lib/scheduler-placement.ts';
+import { defined } from './defined.ts';
 
-test('Monday weeks cross month/year and leap-day boundaries without browser timezone', () => {
+void test('Monday weeks cross month/year and leap-day boundaries without browser timezone', () => {
   assert.equal(mondayOf('2027-01-03'), '2026-12-28');
   assert.equal(mondayOf('2028-03-01'), '2028-02-28');
   assert.equal(addDays('2028-02-28', 2), '2028-03-01');
 });
-test('drag positions snap to quarter hours while labels preserve manual minute precision', () => {
+void test('drag positions snap to quarter hours while labels preserve manual minute precision', () => {
   assert.equal(snapMinutes(68), 75);
   assert.equal(snapMinutes(66), 60);
   assert.equal(clockLabel(1505), '01:05 +1d');
 });
-test('displayClock shows 12-hour times with no leading zero on the hour', () => {
+void test('displayClock shows 12-hour times with no leading zero on the hour', () => {
   assert.equal(displayClock(0), '12:00 AM');
   assert.equal(displayClock(9 * 60), '9:00 AM');
   assert.equal(displayClock(12 * 60), '12:00 PM');
@@ -34,10 +35,10 @@ test('displayClock shows 12-hour times with no leading zero on the hour', () => 
   assert.equal(displayClock(23 * 60 + 59), '11:59 PM');
   assert.equal(displayClock(1505), '1:05 AM +1d');
 });
-test('calendar today follows saved scheduler timezone', () => {
+void test('calendar today follows saved scheduler timezone', () => {
   assert.equal(zonedDate(new Date('2026-09-28T02:00:00Z'), 'America/Chicago'), '2026-09-27');
 });
-test('local editor resolves repeated time early and rejects spring gaps', () => {
+void test('local editor resolves repeated time early and rejects spring gaps', () => {
   assert.equal(localInstant('2026-11-01', '01:30', 'America/Chicago'), '2026-11-01T06:30:00.000Z');
   assert.throws(() => localInstant('2026-03-08', '02:30', 'America/Chicago'), /does not exist/);
   assert.equal(localInstant('2026-09-28', '05:17', 'Asia/Kolkata'), '2026-09-27T23:47:00.000Z');
@@ -48,7 +49,7 @@ test('local editor resolves repeated time early and rejects spring gaps', () => 
   });
 });
 
-test('response parsing normalizes server null collections and rejects malformed revisions', async () => {
+void test('response parsing normalizes server null collections and rejects malformed revisions', async () => {
   const { weekSchema } = await import('../src/lib/scheduler.ts');
   const value = {
     revision: 'r1',
@@ -70,7 +71,7 @@ test('response parsing normalizes server null collections and rejects malformed 
   assert.deepEqual(weekSchema.parse(value).sessions, []);
   assert.equal(weekSchema.safeParse({ ...value, revision: 5 }).success, false);
 });
-test('editor requests preserve revision, minute precision, actual replacement and recurrence scope', async () => {
+void test('editor requests preserve revision, minute precision, actual replacement and recurrence scope', async () => {
   const { weekSchema, draftMutation } = await import('../src/lib/scheduler.ts');
   const week = weekSchema.parse({
     revision: 'r1',
@@ -104,22 +105,18 @@ test('editor requests preserve revision, minute precision, actual replacement an
   const request = draftMutation(draft, week);
   assert.equal(request.revision, 'r1');
   assert.equal(request.action, 'session');
-  if (request.action === 'session') {
-    assert.equal(request.session.plan?.start, '2026-09-28T14:07:00.000Z');
-    assert.equal(request.session.exception, true);
-  }
+  assert.equal(request.session.plan?.start, '2026-09-28T14:07:00.000Z');
+  assert.equal(request.session.exception, true);
   const rule = draftMutation({ ...draft, scope: 'future' }, week);
   assert.equal(rule.action, 'rule');
-  if (rule.action === 'rule') assert.equal(rule.rule.durationMinutes, 75);
+  assert.equal(rule.rule.durationMinutes, 75);
   const actual = draftMutation({ ...draft, mode: 'actual' }, week);
   assert.equal(actual.action, 'actual');
-  if (actual.action === 'actual') {
-    assert.equal(actual.id, 'session');
-    assert.equal(actual.actual.status, 'explicit');
-  }
+  assert.equal(actual.id, 'session');
+  assert.equal(actual.actual.status, 'explicit');
 });
 
-test('unchanged editor times retain the original instants across a repeated hour', async () => {
+void test('unchanged editor times retain the original instants across a repeated hour', async () => {
   const { weekSchema, draftMutation } = await import('../src/lib/scheduler.ts');
   const week = weekSchema.parse({
     revision: 'r1',
@@ -155,8 +152,7 @@ test('unchanged editor times retain the original instants across a repeated hour
     week,
   );
   assert.equal(mutation.action, 'actual');
-  if (mutation.action === 'actual')
-    assert.equal((Date.parse(mutation.actual.end) - Date.parse(mutation.actual.start)) / 3600000, 1);
+  assert.equal((Date.parse(mutation.actual.end) - Date.parse(mutation.actual.start)) / 3600000, 1);
 });
 
 const placementWeek = (day: string, zone = 'America/Chicago', start = '09:00', end = '17:00', nextDay = false) => {
@@ -197,159 +193,164 @@ const placementWeek = (day: string, zone = 'America/Chicago', start = '09:00', e
   });
 };
 
-test('moving a block subtracts the 30-minute grab offset before snapping', () => {
+void test('moving a block subtracts the 30-minute grab offset before snapping', () => {
   const week = placementWeek('2026-10-05');
-  const session = weekSchema.parse({
-    ...week,
-    sessions: [
-      {
-        id: 's',
-        date: '2026-10-05',
-        assignment: { goalId: 'goal', title: 'Learn' },
-        plan: { start: '2026-10-05T14:00:00Z', end: '2026-10-05T15:00:00Z' },
-        actual: null,
-        state: 'accepted',
-        exception: false,
-        conflictIds: [],
-      },
-    ],
-  }).sessions[0];
+  const session = defined(
+    weekSchema.parse({
+      ...week,
+      sessions: [
+        {
+          id: 's',
+          date: '2026-10-05',
+          assignment: { goalId: 'goal', title: 'Learn' },
+          plan: { start: '2026-10-05T14:00:00Z', end: '2026-10-05T15:00:00Z' },
+          actual: null,
+          state: 'accepted',
+          exception: false,
+          conflictIds: [],
+        },
+      ],
+    }).sessions[0],
+  );
   const result = proposePlacement(
     { kind: 'move', session, targetDate: '2026-10-05', startMinute: 570 },
     week,
     new Date('2026-10-01T00:00:00Z'),
   );
   assert.equal(result.kind, 'valid');
-  if (result.kind === 'valid')
-    assert.deepEqual(
-      [result.start, result.end, result.draft.start, result.draft.end],
-      ['2026-10-05T14:30:00.000Z', '2026-10-05T15:30:00.000Z', '09:30', '10:30'],
-    );
+  assert.deepEqual(
+    [result.start, result.end, result.draft.start, result.draft.end],
+    ['2026-10-05T14:30:00.000Z', '2026-10-05T15:30:00.000Z', '09:30', '10:30'],
+  );
 });
 
-test('move and resize retain both computed fold instants and elapsed duration', () => {
+void test('move and resize retain both computed fold instants and elapsed duration', () => {
   const week = placementWeek('2026-11-01', 'America/Chicago', '00:00', '04:00');
-  const session = weekSchema.parse({
-    ...week,
-    sessions: [
-      {
-        id: 's',
-        date: '2026-11-01',
-        assignment: { goalId: 'goal', title: 'Learn' },
-        plan: { start: '2026-11-01T06:30:00Z', end: '2026-11-01T07:30:00Z' },
-        actual: null,
-        state: 'accepted',
-        exception: false,
-        conflictIds: [],
-      },
-    ],
-  }).sessions[0];
+  const session = defined(
+    weekSchema.parse({
+      ...week,
+      sessions: [
+        {
+          id: 's',
+          date: '2026-11-01',
+          assignment: { goalId: 'goal', title: 'Learn' },
+          plan: { start: '2026-11-01T06:30:00Z', end: '2026-11-01T07:30:00Z' },
+          actual: null,
+          state: 'accepted',
+          exception: false,
+          conflictIds: [],
+        },
+      ],
+    }).sessions[0],
+  );
   const now = new Date('2026-10-01T00:00:00Z');
   const moved = proposePlacement({ kind: 'move', session, targetDate: '2026-11-01', startMinute: 90 }, week, now);
   assert.equal(moved.kind, 'valid');
-  if (moved.kind === 'valid') {
+  assert.deepEqual(
+    [moved.start, moved.end, moved.draft.originalStart, moved.draft.originalEnd],
+    ['2026-11-01T06:30:00.000Z', '2026-11-01T07:30:00.000Z', '2026-11-01T06:30:00.000Z', '2026-11-01T07:30:00.000Z'],
+  );
+  const request = draftMutation(moved.draft, week);
+  if (request.action === 'session') {
     assert.deepEqual(
-      [moved.start, moved.end, moved.draft.originalStart, moved.draft.originalEnd],
-      ['2026-11-01T06:30:00.000Z', '2026-11-01T07:30:00.000Z', '2026-11-01T06:30:00.000Z', '2026-11-01T07:30:00.000Z'],
+      [request.session.plan?.start, request.session.plan?.end],
+      ['2026-11-01T06:30:00.000Z', '2026-11-01T07:30:00.000Z'],
     );
-    const request = draftMutation(moved.draft, week);
-    if (request.action === 'session') {
-      assert.deepEqual(
-        [request.session.plan?.start, request.session.plan?.end],
-        ['2026-11-01T06:30:00.000Z', '2026-11-01T07:30:00.000Z'],
-      );
-      assert.equal((Date.parse(request.session.plan!.end) - Date.parse(request.session.plan!.start)) / 60000, 60);
-    }
+    assert.equal(
+      (Date.parse(defined(request.session.plan).end) - Date.parse(defined(request.session.plan).start)) / 60000,
+      60,
+    );
   }
   const resized = proposePlacement({ kind: 'resize', session, edge: 'start', deltaMinutes: 60 }, week, now);
   assert.equal(resized.kind, 'invalid');
-  const secondFold = weekSchema.parse({
-    ...week,
-    sessions: [{ ...session, plan: { start: '2026-11-01T07:30:00Z', end: '2026-11-01T08:30:00Z' } }],
-  }).sessions[0];
+  const secondFold = defined(
+    weekSchema.parse({
+      ...week,
+      sessions: [{ ...session, plan: { start: '2026-11-01T07:30:00Z', end: '2026-11-01T08:30:00Z' } }],
+    }).sessions[0],
+  );
   const secondFoldMove = proposePlacement(
     { kind: 'move', session: secondFold, targetDate: '2026-11-01', startMinute: 105 },
     week,
     now,
   );
   assert.equal(secondFoldMove.kind, 'valid');
-  if (secondFoldMove.kind === 'valid') {
+  assert.deepEqual(
+    [secondFoldMove.start, secondFoldMove.end],
+    ['2026-11-01T07:45:00.000Z', '2026-11-01T08:45:00.000Z'],
+  );
+  const secondFoldMutation = draftMutation(secondFoldMove.draft, week);
+  if (secondFoldMutation.action === 'session')
     assert.deepEqual(
-      [secondFoldMove.start, secondFoldMove.end],
+      [secondFoldMutation.session.plan?.start, secondFoldMutation.session.plan?.end],
       ['2026-11-01T07:45:00.000Z', '2026-11-01T08:45:00.000Z'],
     );
-    const mutation = draftMutation(secondFoldMove.draft, week);
-    if (mutation.action === 'session')
-      assert.deepEqual(
-        [mutation.session.plan?.start, mutation.session.plan?.end],
-        ['2026-11-01T07:45:00.000Z', '2026-11-01T08:45:00.000Z'],
-      );
-  }
-  const nextDay = weekSchema.parse({
-    ...week,
-    sessions: [
-      { ...secondFold, date: '2026-11-02', plan: { start: '2026-11-02T07:30:00Z', end: '2026-11-02T08:30:00Z' } },
-    ],
-  }).sessions[0];
+  const nextDay = defined(
+    weekSchema.parse({
+      ...week,
+      sessions: [
+        { ...secondFold, date: '2026-11-02', plan: { start: '2026-11-02T07:30:00Z', end: '2026-11-02T08:30:00Z' } },
+      ],
+    }).sessions[0],
+  );
   const movedFromOrdinaryDay = proposePlacement(
     { kind: 'move', session: nextDay, targetDate: '2026-11-01', startMinute: 105 },
     week,
     now,
   );
   assert.equal(movedFromOrdinaryDay.kind, 'valid');
-  if (movedFromOrdinaryDay.kind === 'valid')
-    assert.deepEqual(
-      [movedFromOrdinaryDay.start, movedFromOrdinaryDay.end],
-      ['2026-11-01T06:45:00.000Z', '2026-11-01T07:45:00.000Z'],
-    );
-  const ordinarySameDay = weekSchema.parse({
-    ...week,
-    sessions: [{ ...secondFold, plan: { start: '2026-11-01T08:30:00Z', end: '2026-11-01T09:30:00Z' } }],
-  }).sessions[0];
+  assert.deepEqual(
+    [movedFromOrdinaryDay.start, movedFromOrdinaryDay.end],
+    ['2026-11-01T06:45:00.000Z', '2026-11-01T07:45:00.000Z'],
+  );
+  const ordinarySameDay = defined(
+    weekSchema.parse({
+      ...week,
+      sessions: [{ ...secondFold, plan: { start: '2026-11-01T08:30:00Z', end: '2026-11-01T09:30:00Z' } }],
+    }).sessions[0],
+  );
   const movedFromOrdinaryHour = proposePlacement(
     { kind: 'move', session: ordinarySameDay, targetDate: '2026-11-01', startMinute: 105 },
     week,
     now,
   );
   assert.equal(movedFromOrdinaryHour.kind, 'valid');
-  if (movedFromOrdinaryHour.kind === 'valid')
-    assert.deepEqual(
-      [movedFromOrdinaryHour.start, movedFromOrdinaryHour.end],
-      ['2026-11-01T06:45:00.000Z', '2026-11-01T07:45:00.000Z'],
-    );
-  const earlyFoldWithSeconds = weekSchema.parse({
-    ...week,
-    sessions: [{ ...secondFold, plan: { start: '2026-11-01T06:30:45Z', end: '2026-11-01T07:30:45Z' } }],
-  }).sessions[0];
+  assert.deepEqual(
+    [movedFromOrdinaryHour.start, movedFromOrdinaryHour.end],
+    ['2026-11-01T06:45:00.000Z', '2026-11-01T07:45:00.000Z'],
+  );
+  const earlyFoldWithSeconds = defined(
+    weekSchema.parse({
+      ...week,
+      sessions: [{ ...secondFold, plan: { start: '2026-11-01T06:30:45Z', end: '2026-11-01T07:30:45Z' } }],
+    }).sessions[0],
+  );
   const movedFromEarlyFold = proposePlacement(
     { kind: 'move', session: earlyFoldWithSeconds, targetDate: '2026-11-01', startMinute: 105 },
     week,
     now,
   );
   assert.equal(movedFromEarlyFold.kind, 'valid');
-  if (movedFromEarlyFold.kind === 'valid')
-    assert.deepEqual(
-      [movedFromEarlyFold.start, movedFromEarlyFold.end],
-      ['2026-11-01T06:45:00.000Z', '2026-11-01T07:45:00.000Z'],
-    );
+  assert.deepEqual(
+    [movedFromEarlyFold.start, movedFromEarlyFold.end],
+    ['2026-11-01T06:45:00.000Z', '2026-11-01T07:45:00.000Z'],
+  );
   const endResize = proposePlacement(
     { kind: 'resize', session: secondFold, edge: 'end', deltaMinutes: -30 },
     week,
     now,
   );
   assert.equal(endResize.kind, 'valid');
-  if (endResize.kind === 'valid') {
-    assert.deepEqual([endResize.start, endResize.end], ['2026-11-01T07:30:00.000Z', '2026-11-01T08:00:00.000Z']);
-    const mutation = draftMutation(endResize.draft, week);
-    if (mutation.action === 'session')
-      assert.deepEqual(
-        [mutation.session.plan?.start, mutation.session.plan?.end],
-        ['2026-11-01T07:30:00.000Z', '2026-11-01T08:00:00.000Z'],
-      );
-  }
+  assert.deepEqual([endResize.start, endResize.end], ['2026-11-01T07:30:00.000Z', '2026-11-01T08:00:00.000Z']);
+  const endResizeMutation = draftMutation(endResize.draft, week);
+  if (endResizeMutation.action === 'session')
+    assert.deepEqual(
+      [endResizeMutation.session.plan?.start, endResizeMutation.session.plan?.end],
+      ['2026-11-01T07:30:00.000Z', '2026-11-01T08:00:00.000Z'],
+    );
 });
 
-test('placement rejects nonexistent spring wall time', () => {
+void test('placement rejects nonexistent spring wall time', () => {
   const week = placementWeek('2026-03-08', 'America/Chicago', '00:00', '04:00');
   const result = proposePlacement(
     {
@@ -363,84 +364,89 @@ test('placement rejects nonexistent spring wall time', () => {
     new Date('2026-01-01T00:00:00Z'),
   );
   assert.equal(result.kind, 'invalid');
-  if (result.kind === 'invalid') assert.match(result.message, /does not exist/);
+  assert.match(result.message, /does not exist/);
 });
 
-test('spring resize follows elapsed minutes across the clock jump', () => {
+void test('spring resize follows elapsed minutes across the clock jump', () => {
   const week = placementWeek('2026-03-08', 'America/Chicago', '00:00', '04:00');
-  const session = weekSchema.parse({
-    ...week,
-    sessions: [
-      {
-        id: 's',
-        date: '2026-03-08',
-        assignment: { goalId: 'goal', title: 'Learn' },
-        plan: { start: '2026-03-08T07:30:00Z', end: '2026-03-08T08:00:00Z' },
-        actual: null,
-        state: 'accepted',
-        exception: false,
-        conflictIds: [],
-      },
-    ],
-  }).sessions[0];
+  const session = defined(
+    weekSchema.parse({
+      ...week,
+      sessions: [
+        {
+          id: 's',
+          date: '2026-03-08',
+          assignment: { goalId: 'goal', title: 'Learn' },
+          plan: { start: '2026-03-08T07:30:00Z', end: '2026-03-08T08:00:00Z' },
+          actual: null,
+          state: 'accepted',
+          exception: false,
+          conflictIds: [],
+        },
+      ],
+    }).sessions[0],
+  );
   const result = proposePlacement(
     { kind: 'resize', session, edge: 'end', deltaMinutes: 30 },
     week,
     new Date('2026-01-01T00:00:00Z'),
   );
   assert.equal(result.kind, 'valid');
-  if (result.kind === 'valid') {
+  assert.deepEqual(
+    [result.start, result.end, result.draft.start, result.draft.end],
+    ['2026-03-08T07:30:00.000Z', '2026-03-08T08:30:00.000Z', '01:30', '03:30'],
+  );
+  const mutation = draftMutation(result.draft, week);
+  if (mutation.action === 'session')
     assert.deepEqual(
-      [result.start, result.end, result.draft.start, result.draft.end],
-      ['2026-03-08T07:30:00.000Z', '2026-03-08T08:30:00.000Z', '01:30', '03:30'],
+      [mutation.session.plan?.start, mutation.session.plan?.end],
+      ['2026-03-08T07:30:00.000Z', '2026-03-08T08:30:00.000Z'],
     );
-    const mutation = draftMutation(result.draft, week);
-    if (mutation.action === 'session')
-      assert.deepEqual(
-        [mutation.session.plan?.start, mutation.session.plan?.end],
-        ['2026-03-08T07:30:00.000Z', '2026-03-08T08:30:00.000Z'],
-      );
-  }
 });
 
-test('post-midnight actual proposal keeps the owning column date through submission', () => {
+void test('post-midnight actual proposal keeps the owning column date through submission', () => {
   const week = placementWeek('2026-09-27', 'America/Chicago', '09:00', '02:00', true);
-  const session = weekSchema.parse({
-    ...week,
-    sessions: [
-      {
-        id: 's',
-        date: '2026-09-27',
-        assignment: { goalId: 'goal', title: 'Learn' },
-        plan: { start: '2026-09-27T14:00:00Z', end: '2026-09-27T15:00:00Z' },
-        actual: { status: 'explicit', date: '2026-09-27', start: '2026-09-27T14:00:00Z', end: '2026-09-27T15:00:00Z' },
-        state: 'accepted',
-        exception: false,
-        conflictIds: [],
-      },
-    ],
-  }).sessions[0];
+  const session = defined(
+    weekSchema.parse({
+      ...week,
+      sessions: [
+        {
+          id: 's',
+          date: '2026-09-27',
+          assignment: { goalId: 'goal', title: 'Learn' },
+          plan: { start: '2026-09-27T14:00:00Z', end: '2026-09-27T15:00:00Z' },
+          actual: {
+            status: 'explicit',
+            date: '2026-09-27',
+            start: '2026-09-27T14:00:00Z',
+            end: '2026-09-27T15:00:00Z',
+          },
+          state: 'accepted',
+          exception: false,
+          conflictIds: [],
+        },
+      ],
+    }).sessions[0],
+  );
   const result = proposePlacement(
     { kind: 'move', session, targetDate: '2026-09-27', startMinute: 1500 },
     week,
     new Date('2026-10-02T00:00:00Z'),
   );
   assert.equal(result.kind, 'valid');
-  if (result.kind === 'valid') {
+  assert.deepEqual(
+    [result.draft.date, result.draft.startDate, result.start, result.end],
+    ['2026-09-27', '2026-09-28', '2026-09-28T06:00:00.000Z', '2026-09-28T07:00:00.000Z'],
+  );
+  const request = draftMutation(result.draft, week);
+  if (request.action === 'actual')
     assert.deepEqual(
-      [result.draft.date, result.draft.startDate, result.start, result.end],
-      ['2026-09-27', '2026-09-28', '2026-09-28T06:00:00.000Z', '2026-09-28T07:00:00.000Z'],
+      [request.actual.date, request.actual.start, request.actual.end],
+      ['2026-09-27', '2026-09-28T06:00:00.000Z', '2026-09-28T07:00:00.000Z'],
     );
-    const request = draftMutation(result.draft, week);
-    if (request.action === 'actual')
-      assert.deepEqual(
-        [request.actual.date, request.actual.start, request.actual.end],
-        ['2026-09-27', '2026-09-28T06:00:00.000Z', '2026-09-28T07:00:00.000Z'],
-      );
-  }
 });
 
-test('proposal marks overlap but rejects invalid plan geometry and future actual ends', () => {
+void test('proposal marks overlap but rejects invalid plan geometry and future actual ends', () => {
   const base = placementWeek('2026-10-05');
   const week = weekSchema.parse({
     ...base,
@@ -465,7 +471,7 @@ test('proposal marks overlap but rejects invalid plan geometry and future actual
     now,
   );
   assert.equal(conflict.kind, 'valid');
-  if (conflict.kind === 'valid') assert.deepEqual(conflict.conflictIds, ['other']);
+  assert.deepEqual(conflict.conflictIds, ['other']);
   const outside = proposePlacement(
     { kind: 'assignment', assignment, targetDate: '2026-10-05', startMinute: 1005, durationMinutes: 60 },
     week,
@@ -478,10 +484,10 @@ test('proposal marks overlap but rejects invalid plan geometry and future actual
     new Date('2026-10-01T15:00:00Z'),
   );
   assert.equal(actual.kind, 'invalid');
-  if (actual.kind === 'invalid') assert.match(actual.message, /future/);
+  assert.match(actual.message, /future/);
 });
 
-test('moving a past planned session stays a plan edit unless it holds explicit recorded times', () => {
+void test('moving a past planned session stays a plan edit unless it holds explicit recorded times', () => {
   const base = placementWeek('2026-10-05');
   const planned = {
     id: 'past',
@@ -496,12 +502,12 @@ test('moving a past planned session stays a plan edit unless it holds explicit r
   const week = weekSchema.parse({ ...base, sessions: [planned] });
   const later = new Date('2026-10-07T00:00:00Z');
   const moved = proposePlacement(
-    { kind: 'move', session: week.sessions[0], targetDate: '2026-10-05', startMinute: 570 },
+    { kind: 'move', session: defined(week.sessions[0]), targetDate: '2026-10-05', startMinute: 570 },
     week,
     later,
   );
   assert.equal(moved.kind, 'valid');
-  if (moved.kind === 'valid') assert.equal(moved.draft.mode, 'plan');
+  assert.equal(moved.draft.mode, 'plan');
   const recorded = weekSchema.parse({
     ...base,
     sessions: [
@@ -512,15 +518,15 @@ test('moving a past planned session stays a plan edit unless it holds explicit r
     ],
   });
   const asActual = proposePlacement(
-    { kind: 'move', session: recorded.sessions[0], targetDate: '2026-10-05', startMinute: 570 },
+    { kind: 'move', session: defined(recorded.sessions[0]), targetDate: '2026-10-05', startMinute: 570 },
     recorded,
     later,
   );
   assert.equal(asActual.kind, 'valid');
-  if (asActual.kind === 'valid') assert.equal(asActual.draft.mode, 'actual');
+  assert.equal(asActual.draft.mode, 'actual');
 });
 
-test('actual placement allows outside-hours work and reports actual overlap', () => {
+void test('actual placement allows outside-hours work and reports actual overlap', () => {
   const base = placementWeek('2026-09-27');
   const week = weekSchema.parse({
     ...base,
@@ -549,18 +555,18 @@ test('actual placement allows outside-hours work and reports actual overlap', ()
     new Date('2026-10-02T00:00:00Z'),
   );
   assert.equal(result.kind, 'valid');
-  if (result.kind === 'valid')
-    assert.deepEqual(
-      [result.draft.mode, result.start, result.end, result.conflictIds],
-      ['actual', '2026-09-27T08:30:00.000Z', '2026-09-27T09:30:00.000Z', ['other']],
-    );
+  assert.deepEqual(
+    [result.draft.mode, result.start, result.end, result.conflictIds],
+    ['actual', '2026-09-27T08:30:00.000Z', '2026-09-27T09:30:00.000Z', ['other']],
+  );
 });
 
-test('planning rejects an ineligible goal date', () => {
+void test('planning rejects an ineligible goal date', () => {
   const base = placementWeek('2026-10-05');
+  const goal = defined(base.goals[0]);
   const week = weekSchema.parse({
     ...base,
-    goals: [{ ...base.goals[0], goal: { ...base.goals[0].goal, pauses: [{ from: '2026-10-05', to: '2026-10-05' }] } }],
+    goals: [{ ...goal, goal: { ...goal.goal, pauses: [{ from: '2026-10-05', to: '2026-10-05' }] } }],
   });
   const result = proposePlacement(
     {
@@ -574,10 +580,10 @@ test('planning rejects an ineligible goal date', () => {
     new Date('2026-10-01T00:00:00Z'),
   );
   assert.equal(result.kind, 'invalid');
-  if (result.kind === 'invalid') assert.match(result.message, /not eligible/);
+  assert.match(result.message, /not eligible/);
 });
 
-test('display geometry includes early and late actuals and elapsed fold duration', async () => {
+void test('display geometry includes early and late actuals and elapsed fold duration', async () => {
   const { displayAxis, intervalGeometry } = await import('../src/lib/scheduler.ts');
   const week = placementWeek('2026-11-01');
   week.sessions.push({
@@ -591,26 +597,29 @@ test('display geometry includes early and late actuals and elapsed fold duration
     exception: false,
   });
   week.sessions.push({
-    ...week.sessions[0],
+    ...defined(week.sessions[0]),
     id: 'late',
     actual: { status: 'explicit', date: '2026-11-01', start: '2026-11-02T04:00:00Z', end: '2026-11-02T05:00:00Z' },
   });
-  assert.deepEqual(intervalGeometry(week.sessions[0].actual!, '2026-11-01', week.settings.timeZone), {
+  assert.deepEqual(intervalGeometry(defined(defined(week.sessions[0]).actual), '2026-11-01', week.settings.timeZone), {
     top: 90,
     height: 60,
   });
   assert.deepEqual(displayAxis(week), { start: 90, end: 1380 });
 });
-test('quick add uses the selected future day and available remaining duration', async () => {
+void test('quick add uses the selected future day and available remaining duration', async () => {
   const { quickAddSlot } = await import('../src/lib/scheduler.ts');
   const week = placementWeek('2026-11-02');
   assert.deepEqual(quickAddSlot(week, '2026-11-02', new Date('2026-11-02T22:30:00Z'), 60), {
     start: '2026-11-02T22:31:00.000Z',
     end: '2026-11-02T23:00:00.000Z',
   });
-  assert.match(quickAddSlot(week, '2026-11-02', new Date('2026-11-03T00:00:00Z'), 60).reason!, /No valid future slot/);
+  assert.match(
+    defined(quickAddSlot(week, '2026-11-02', new Date('2026-11-03T00:00:00Z'), 60).reason),
+    /No valid future slot/,
+  );
 });
-test('double-click gap fills from the quarter hour to the next block, day end, or one hour', async () => {
+void test('double-click gap fills from the quarter hour to the next block, day end, or one hour', async () => {
   const { gapAt } = await import('../src/lib/scheduler.ts');
   const week = placementWeek('2026-10-05');
   const at = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
@@ -629,7 +638,7 @@ test('double-click gap fills from the quarter hour to the next block, day end, o
   offQuarter.busy.push({ id: 'empty', title: 'Empty', start: '2026-10-05T15:30:00Z', end: '2026-10-05T15:30:00Z' });
   assert.deepEqual(gapAt(offQuarter, '2026-10-05', at('10:07'), before), { start: at('10:00'), end: at('11:00') });
   const invalid = placementWeek('2026-10-05');
-  invalid.days[0].valid = false;
+  defined(invalid.days[0]).valid = false;
   assert.equal(gapAt(invalid, '2026-10-05', at('10:07'), before), null);
   const session = {
     id: 's',
@@ -662,7 +671,7 @@ test('double-click gap fills from the quarter hour to the next block, day end, o
   });
   assert.deepEqual(gapAt(week, '2026-10-05', at('13:50'), before), { start: at('13:45'), end: at('14:45') });
 });
-test('double-click gap is cut at now so the draft can be saved as actual work or a plan', async () => {
+void test('double-click gap is cut at now so the draft can be saved as actual work or a plan', async () => {
   const { gapAt } = await import('../src/lib/scheduler.ts');
   const week = placementWeek('2026-10-05');
   const at = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
@@ -684,7 +693,7 @@ test('double-click gap is cut at now so the draft can be saved as actual work or
   assert.deepEqual(gapAt(week, '2026-10-05', at('10:42'), now), { start: at('10:41'), end: at('11:00') });
   assert.equal(gapAt(week, '2026-10-05', at('10:59') + 0.5, new Date('2026-10-05T15:59:30Z')), null);
 });
-test('double-click gap is unavailable when daylight saving skips or repeats its wall times', async () => {
+void test('double-click gap is unavailable when daylight saving skips or repeats its wall times', async () => {
   const { gapAt } = await import('../src/lib/scheduler.ts');
   const week = placementWeek('2026-03-08', 'America/Chicago', '00:00', '06:00');
   const before = new Date('2026-03-01T00:00:00Z');
@@ -726,7 +735,7 @@ test('double-click gap is unavailable when daylight saving skips or repeats its 
   spanning.busy.push({ id: 'b', title: 'Busy', start: '2026-11-01T04:30:00Z', end: '2026-11-01T06:30:00Z' });
   assert.deepEqual(gapAt(spanning, '2026-11-01', 130, before), { start: 120, end: 180 });
 });
-test('double-click gap follows overnight days, active intervals, and sessions drawn without one', async () => {
+void test('double-click gap follows overnight days, active intervals, and sessions drawn without one', async () => {
   const { gapAt } = await import('../src/lib/scheduler.ts');
   const at = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
   const before = new Date('2026-10-01T00:00:00Z');
@@ -788,7 +797,7 @@ test('double-click gap follows overnight days, active intervals, and sessions dr
   assert.equal(gapAt(week, '2026-10-05', at('09:30'), before), null);
   assert.deepEqual(gapAt(week, '2026-10-05', at('10:07'), before), { start: at('10:00'), end: at('11:00') });
 });
-test('double-click gap stays clear of blocks with second-level edges', async () => {
+void test('double-click gap stays clear of blocks with second-level edges', async () => {
   const { gapAt } = await import('../src/lib/scheduler.ts');
   const week = placementWeek('2026-10-05');
   const before = new Date('2026-10-01T00:00:00Z');
@@ -799,7 +808,7 @@ test('double-click gap stays clear of blocks with second-level edges', async () 
   early.busy.push({ id: 'b', title: 'Busy', start: '2026-10-05T15:00:00Z', end: '2026-10-05T15:20:20Z' });
   assert.deepEqual(gapAt(early, '2026-10-05', 10 * 60 + 25, before), { start: 10 * 60 + 21, end: 11 * 60 + 21 });
 });
-test('a draft with a new subgoal title sends it trimmed and rejects a blank one', () => {
+void test('a draft with a new subgoal title sends it trimmed and rejects a blank one', () => {
   const week = placementWeek('2026-10-05');
   const draft = {
     assignment: { goalId: 'goal', title: 'Learn' },
@@ -837,7 +846,7 @@ test('a draft with a new subgoal title sends it trimmed and rejects a blank one'
   assert.deepEqual([future.action, future.newStep], ['rule', { title: 'Weekly' }]);
 });
 
-test('copying a recurring item snapshots activity and duration without its identity or history', async () => {
+void test('copying a recurring item snapshots activity and duration without its identity or history', async () => {
   const { copySessionItem, pasteSessionItem } = await import('../src/lib/scheduler.ts');
   const week = weekSchema.parse({
     revision: 'r1',
@@ -881,7 +890,6 @@ test('copying a recurring item snapshots activity and duration without its ident
   assert.equal(draft.end, '06:15');
   const mutation = draftMutation(draft, week);
   assert.equal(mutation.action, 'session');
-  if (mutation.action !== 'session') throw new Error('Expected a new session');
   assert.equal(mutation.id, undefined);
   assert.equal(mutation.session.ruleId, undefined);
   assert.equal(mutation.session.actual, null);
@@ -896,7 +904,7 @@ test('copying a recurring item snapshots activity and duration without its ident
   assert.match(unavailable.explanation ?? '', /No valid future slot/);
 });
 
-test('copy uses recorded duration, skipped plans, and unresolved recurrence duration', async () => {
+void test('copy uses recorded duration, skipped plans, and unresolved recurrence duration', async () => {
   const { copySessionItem } = await import('../src/lib/scheduler.ts');
   const week = weekSchema.parse({
     revision: 'r1',
@@ -946,7 +954,7 @@ test('copy uses recorded duration, skipped plans, and unresolved recurrence dura
   });
 });
 
-test("today's todos are the day's planned goal sessions in start order, done or not", () => {
+void test("today's todos are the day's planned goal sessions in start order, done or not", () => {
   const session = (id: string, date: string, start: string, extra: Record<string, unknown> = {}) => ({
     id,
     date,

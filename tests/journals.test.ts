@@ -9,6 +9,7 @@ import {
 } from '../src/lib/workspace.ts';
 import { agentContext, contextMarkdown, journalMarkdown } from '../src/lib/agent-context.ts';
 import { shiftGoal, type Goal } from '../src/lib/timeline.ts';
+import { defined } from './defined.ts';
 
 const workspace = (): Workspace => ({ version: 2, notes: [], documents: [], weeks: [], books: [], companies: [] });
 const goal: Goal = {
@@ -26,7 +27,7 @@ const goal: Goal = {
   metadata: { priority: 'high' },
 };
 
-test('cleanup removes only untouched scaffolding and preserves content and metrics', () => {
+void test('cleanup removes only untouched scaffolding and preserves content and metrics', () => {
   const empty = newWeek('2026-09-12');
   assert.ok(isEmptyStarterWeek({ ...empty, body: '## What I did\n### Monday — Sep 7\n-\n## Blockers\n-\n## Notes\n' }));
   for (const patch of [
@@ -44,13 +45,13 @@ test('cleanup removes only untouched scaffolding and preserves content and metri
   const migrated = migrateJournals(data, '# Biography\nPersonal history');
   assert.deepEqual(migrated.weeks, [written]);
   assert.deepEqual(migrated.goals, data.goals);
-  assert.equal(migrated.personalJournal?.[0].body, '# Biography\nPersonal history');
+  assert.equal(migrated.personalJournal?.[0]?.body, '# Biography\nPersonal history');
   assert.equal(data.weeks.length, 2);
   const deleted = updateWorkspaceEntry(migrated, 'personal', 'bio');
   assert.deepEqual(migrateJournals(deleted, 'Do not resurrect').personalJournal, []);
 });
 
-test('company checklist migration puts relationship building before applying', () => {
+void test('company checklist migration puts relationship building before applying', () => {
   const data = {
     ...workspace(),
     companies: [
@@ -69,8 +70,8 @@ test('company checklist migration puts relationship building before applying', (
     ],
   };
   const migrated = migrateJournals(data, '');
-  const steps = migrated.companies[0].body
-    .split('\n')
+  const steps = defined(migrated.companies[0])
+    .body.split('\n')
     .filter(line => line.startsWith('- ['))
     .map(line => line.slice(6));
   assert.deepEqual(steps, [
@@ -82,7 +83,7 @@ test('company checklist migration puts relationship building before applying', (
   ]);
 });
 
-test('personal entries remain separate from work entries and survive unrelated edits', () => {
+void test('personal entries remain separate from work entries and survive unrelated edits', () => {
   const data = migrateJournals(
     { ...workspace(), weeks: [{ ...newWeek('2026-09-12'), body: 'Work only' }] },
     'Life only',
@@ -101,12 +102,12 @@ test('personal entries remain separate from work entries and survive unrelated e
   assert.doesNotMatch(journalMarkdown(updated, 'personal'), /Work only/);
 });
 
-test('agent goals track moves, details, and deletions without reviving historical plans', () => {
+void test('agent goals track moves, details, and deletions without reviving historical plans', () => {
   const data = { ...workspace(), goals: [goal] };
   const moved = { ...data, goals: [shiftGoal(goal, 30, 'move')] };
   const context = agentContext({ data: moved, revision: 'r2' });
-  assert.equal(context.goals[0].startDate, '2026-10-01');
-  assert.deepEqual(context.goals[0].steps, goal.steps);
+  assert.equal(defined(context.goals[0]).startDate, '2026-10-01');
+  assert.deepEqual(defined(context.goals[0]).steps, goal.steps);
   assert.match(contextMarkdown({ data: moved, revision: 'r2' }), /2026-10-01 → 2026-12-31/);
   assert.match(contextMarkdown({ data: moved, revision: 'r2' }), /Implement Raft/);
   assert.match(contextMarkdown({ data: moved, revision: 'r2' }), /Keep scope small/);
@@ -115,11 +116,11 @@ test('agent goals track moves, details, and deletions without reviving historica
   assert.doesNotMatch(contextMarkdown({ data: removed, revision: 'r3' }), /Build a database/);
 });
 
-test('complete context includes every journal and reference body without truncation', () => {
+void test('complete context includes every journal and reference body without truncation', () => {
   const body = 'An entry\n```js\nexample\n```\n' + 'long text '.repeat(1000) + 'THE END';
   const data = migrateJournals(workspace(), body);
   const markdown = contextMarkdown({ data, revision: 'revision' });
   assert.ok(markdown.includes(body));
   assert.match(markdown, /````markdown/);
-  assert.equal(agentContext({ data, revision: 'revision' }).journals.personal[0].body, body);
+  assert.equal(agentContext({ data, revision: 'revision' }).journals.personal[0]?.body, body);
 });

@@ -93,20 +93,6 @@ try {
     }
     throw new Error(`Timed out: ${expression}`);
   };
-  const click = async text => {
-    await wait(
-      `Array.from(document.querySelectorAll('button')).some(b => b.textContent.trim() === ${JSON.stringify(text)} && !b.disabled)`,
-    );
-    await evaluate(
-      `Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === ${JSON.stringify(text)}).click()`,
-    );
-    await pause(150);
-  };
-  async function type(selector, text) {
-    await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
-    await send('Input.insertText', { text });
-    await pause(100);
-  }
   await send('Page.enable');
   await send('Network.enable');
   await send('Network.setCookie', { name: 'session', value: session, url: base, httpOnly: true, sameSite: 'Lax' });

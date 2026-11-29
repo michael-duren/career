@@ -27,12 +27,12 @@ import { formatTime } from '../src/lib/format.ts';
 
 const ids = [...MODULE_IDS];
 
-test('the header and modules.ts agree on the settings event and channel names', () => {
+void test('the header and modules.ts agree on the settings event and channel names', () => {
   assert.equal(SHELL_EVENT, SETTINGS_EVENT);
   assert.equal(SHELL_CHANNEL, SETTINGS_CHANNEL);
 });
 
-test('menuOrder matches enabledModules: user order, dependencies applied by effective', () => {
+void test('menuOrder matches enabledModules: user order, dependencies applied by effective', () => {
   const cases: Settings[] = [
     DEFAULT_SETTINGS,
     { ...DEFAULT_SETTINGS, moduleOrder: ['notes', 'leetgrinder', 'timeline'] },
@@ -50,7 +50,7 @@ test('menuOrder matches enabledModules: user order, dependencies applied by effe
   assert.deepEqual(menuOrder({ modules: { notes: false }, moduleOrder: [] }, ['notes', 'audio']), ['audio']);
 });
 
-test('the tab bar takes the first menu modules, like tabBarModules', () => {
+void test('the tab bar takes the first menu modules, like tabBarModules', () => {
   for (const settings of [
     DEFAULT_SETTINGS,
     { ...DEFAULT_SETTINGS, moduleOrder: ['notes', 'audio'], modules: { ...DEFAULT_SETTINGS.modules, timeline: false } },
@@ -63,7 +63,7 @@ test('the tab bar takes the first menu modules, like tabBarModules', () => {
   }
 });
 
-test('currentTab marks a showing tab, else More for pages it lists, else nothing', () => {
+void test('currentTab marks a showing tab, else More for pages it lists, else nothing', () => {
   const tab = (id: string, routes: string, hidden = false) => ({ hidden, dataset: { moduleId: id, routes } });
   const tabs = [
     tab('home', '/'),
@@ -79,7 +79,7 @@ test('currentTab marks a showing tab, else More for pages it lists, else nothing
   assert.equal(currentTab(tabs, '/2026/career-study-plan'), undefined);
 });
 
-test('validSettings accepts settings payloads and rejects anything else', () => {
+void test('validSettings accepts settings payloads and rejects anything else', () => {
   assert.equal(validSettings(DEFAULT_SETTINGS), true);
   assert.equal(validSettings({ ...DEFAULT_SETTINGS, effective: { notes: true } }), true);
   for (const bad of [
@@ -96,14 +96,14 @@ test('validSettings accepts settings payloads and rejects anything else', () => 
   }
 });
 
-test('fitCount counts the leading links that fit, gaps included', () => {
+void test('fitCount counts the leading links that fit, gaps included', () => {
   assert.equal(fitCount([50, 50, 50], 170, 10), 3);
   assert.equal(fitCount([50, 50, 50], 169, 10), 2);
   assert.equal(fitCount([50, 50, 50], 49, 10), 0);
   assert.equal(fitCount([], 0, 10), 0);
 });
 
-test('formatClock is 12-hour like formatTime', () => {
+void test('formatClock is 12-hour like formatTime', () => {
   for (const [h, m, text] of [
     [0, 5, '12:05 AM'],
     [11, 59, '11:59 AM'],
@@ -119,7 +119,7 @@ test('formatClock is 12-hour like formatTime', () => {
   }
 });
 
-test('currentLink matches whole path segments like moduleForPath', () => {
+void test('currentLink matches whole path segments like moduleForPath', () => {
   const items = [
     { dataset: { routes: '/' } },
     ...MODULES.map(m => ({ dataset: { routes: m.routes.join(' ') }, id: m.id })),
@@ -139,21 +139,29 @@ test('currentLink matches whole path segments like moduleForPath', () => {
   assert.equal(currentLink([{ dataset: {} }], '/notes'), undefined);
 });
 
-test('saveSettings announces the saved settings on the window and to other tabs', async t => {
+void test('saveSettings announces the saved settings on the window and to other tabs', async t => {
   const saved = { ...DEFAULT_SETTINGS, modules: { ...DEFAULT_SETTINGS.modules, notes: false } };
   const g = globalThis as unknown as { window?: EventTarget; fetch: typeof fetch };
   const realFetch = g.fetch;
   g.window = new EventTarget();
-  g.fetch = async () => new Response(JSON.stringify(saved), { status: 200 });
+  g.fetch = () => Promise.resolve(new Response(JSON.stringify(saved), { status: 200 }));
   t.after(() => {
     delete g.window;
     g.fetch = realFetch;
   });
   const other = new BroadcastChannel(SETTINGS_CHANNEL);
-  t.after(() => other.close());
-  const broadcast = new Promise(resolve =>
-    other.addEventListener('message', event => resolve((event as MessageEvent).data), { once: true }),
-  );
+  t.after(() => {
+    other.close();
+  });
+  const broadcast = new Promise<unknown>(resolve => {
+    other.addEventListener(
+      'message',
+      event => {
+        resolve(event.data);
+      },
+      { once: true },
+    );
+  });
   let detail: unknown;
   g.window.addEventListener(SETTINGS_EVENT, event => {
     detail = (event as CustomEvent).detail;

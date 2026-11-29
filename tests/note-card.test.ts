@@ -9,8 +9,10 @@ import {
   topicCounts,
   withoutTitleHeading,
 } from '../src/lib/note-card.ts';
+import { defined } from './defined.ts';
+import type { Note } from '../src/lib/workspace.ts';
 
-test('note stats prefer the list summary and fall back to the body', () => {
+void test('note stats prefer the list summary and fall back to the body', () => {
   assert.equal(countWords('  one two\n\nthree  '), 3);
   assert.equal(countWords('   '), 0);
   assert.deepEqual(noteStats({ body: '', summary: { wordCount: 450, todoCount: 3, todoDone: 1 } }), {
@@ -32,7 +34,7 @@ test('note stats prefer the list summary and fall back to the body', () => {
   assert.deepEqual(noteStats({ body: '' }), { words: 0, minutes: 0, todos: 0, todosDone: 0 });
 });
 
-test('note topics are counted and listed alphabetically', () => {
+void test('note topics are counted and listed alphabetically', () => {
   assert.deepEqual(topicCounts([{ topic: 'SRE' }, { topic: 'Go' }, { topic: 'SRE' }]), [
     { name: 'Go', count: 1 },
     { name: 'SRE', count: 2 },
@@ -40,13 +42,19 @@ test('note topics are counted and listed alphabetically', () => {
   assert.deepEqual(topicCounts([]), []);
 });
 
-test('notes filter by one topic and search, newest update first', () => {
+void test('notes filter by one topic and search, newest update first', () => {
   const note = (
     title: string,
     topic: string,
     updatedAt?: string,
     extra: { description?: string; tags?: string[] } = {},
-  ) => ({ title, topic, description: extra.description ?? '', tags: extra.tags ?? [], updatedAt });
+  ): Pick<Note, 'title' | 'topic' | 'description' | 'tags' | 'updatedAt'> => ({
+    title,
+    topic,
+    description: extra.description ?? '',
+    tags: extra.tags ?? [],
+    ...(updatedAt === undefined ? {} : { updatedAt }),
+  });
   const notes = [
     note('Raft', 'Systems', '2026-11-01T00:00:00Z', { tags: ['consensus'] }),
     note('Indexes', 'Databases', '2026-11-20T00:00:00Z', { description: 'B-tree pages' }),
@@ -80,10 +88,10 @@ test('notes filter by one topic and search, newest update first', () => {
     filterNotes([note('b', 'X', 'same'), note('a', 'X', 'same')], null, '').map(n => n.title),
     ['a', 'b'],
   );
-  assert.equal(matchesNoteSearch(notes[0], '   '), true);
+  assert.equal(matchesNoteSearch(defined(notes[0]), '   '), true);
 });
 
-test('note card dates are short, with the year only for past years', () => {
+void test('note card dates are short, with the year only for past years', () => {
   const now = new Date(2026, 10, 27, 12);
   assert.equal(noteCardDate(new Date(2026, 10, 25, 12).toISOString(), now), 'Nov 25');
   assert.equal(noteCardDate(new Date(2025, 0, 3, 12).toISOString(), now), 'Jan 3 2025');
@@ -91,7 +99,7 @@ test('note card dates are short, with the year only for past years', () => {
   assert.equal(noteCardDate('nope', now), '');
 });
 
-test('the reader drops a leading heading that repeats the note title', () => {
+void test('the reader drops a leading heading that repeats the note title', () => {
   assert.equal(withoutTitleHeading('# Raft consensus\n\nLeader election.', 'Raft consensus'), 'Leader election.');
   assert.equal(withoutTitleHeading('\n# Raft consensus #\r\nBody', ' Raft consensus'), 'Body');
   assert.equal(withoutTitleHeading('# Raft consensus', 'Raft consensus'), '');

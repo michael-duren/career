@@ -45,7 +45,9 @@ try {
         ready = true;
         break;
       }
-    } catch {}
+    } catch {
+      // The server is still starting; poll again.
+    }
     await setTimeout(100);
   }
   assert.ok(ready, `Go service did not become ready: ${errors}`);
@@ -153,8 +155,15 @@ try {
     'Go HTTP smoke passed: readiness, cookie login, scoped CRUD, conflicts, origin checks, core protection, excluded MCP routes.',
   );
 } finally {
-  if (revision) await request('/api/entries/note', 'DELETE', { id, revision }).catch(() => {});
-  if (goalRevision) await request('/api/goals', 'DELETE', { id: goalId, revision: goalRevision }).catch(() => {});
+  // Cleanup is best effort: a failed delete must not hide the test's own result.
+  if (revision)
+    await request('/api/entries/note', 'DELETE', { id, revision }).catch(() => {
+      // Best effort, see above.
+    });
+  if (goalRevision)
+    await request('/api/goals', 'DELETE', { id: goalId, revision: goalRevision }).catch(() => {
+      // Best effort, see above.
+    });
   if (child.exitCode === null && child.signalCode === null) {
     const stopped = new Promise(resolve => child.once('exit', resolve));
     child.kill('SIGTERM');

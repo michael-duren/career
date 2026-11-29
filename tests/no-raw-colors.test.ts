@@ -51,7 +51,7 @@ const PATTERNS: { name: string; re: RegExp }[] = [
   // In-page links and ids (href="#feed", id="#added") are not colors.
   {
     name: 'hex color',
-    re: /(?<!(?:href|id|for)=["'])(?<=[:'"=\[\s(,]|^)#(?=[0-9a-fA-F]*[a-fA-F])[0-9a-fA-F]{3,8}\b|#[0-9]{6}(?:[0-9]{2})?\b|(?<=(?::\s*|['"=\[]))#[0-9]{3,4}\b/g,
+    re: /(?<!(?:href|id|for)=["'])(?<=[:'"=[\s(,]|^)#(?=[0-9a-fA-F]*[a-fA-F])[0-9a-fA-F]{3,8}\b|#[0-9]{6}(?:[0-9]{2})?\b|(?<=(?::\s*|['"=[]))#[0-9]{3,4}\b/g,
   },
   // rgb()/hsl()/oklch()… with literal channels; rgba(var(--ink-rgb), …) builds on a token and is fine.
   { name: 'color function', re: /\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch)\((?!\s*var\()/gi },
@@ -83,14 +83,14 @@ export function rawColors(file: string, text: string): string[] {
     for (const { name, re } of PATTERNS) {
       for (const match of line.matchAll(re)) {
         if (ALLOWED.some(allow => allow.file === file && allow.match.test(match[0]))) continue;
-        found.push(`${file}:${i + 1}: ${match[0]} (${name})`);
+        found.push(`${file}:${String(i + 1)}: ${match[0]} (${name})`);
       }
     }
   });
   return found;
 }
 
-test('the patterns catch raw colors and leave tokens and issue numbers alone', () => {
+void test('the patterns catch raw colors and leave tokens and issue numbers alone', () => {
   const hits = (text: string) => rawColors('x.tsx', text).length;
   for (const bad of [
     'color: #fff;',
@@ -132,14 +132,14 @@ test('the patterns catch raw colors and leave tokens and issue numbers alone', (
   }
 });
 
-test('no raw colors outside the token file', () => {
+void test('no raw colors outside the token file', () => {
   const found = SCAN.flatMap(dir => files(dir)).flatMap(file =>
     rawColors(relative(ROOT, join(ROOT, file)), readFileSync(join(ROOT, file), 'utf8')),
   );
   assert.deepEqual(found, [], `Use the theme tokens (public/ui/tokens.css) instead:\n${found.join('\n')}`);
 });
 
-test('every allowance still matches something, so stale ones get removed', () => {
+void test('every allowance still matches something, so stale ones get removed', () => {
   for (const allow of ALLOWED) {
     const text = readFileSync(join(ROOT, allow.file), 'utf8');
     const used = PATTERNS.some(({ re }) => [...text.matchAll(re)].some(match => allow.match.test(match[0])));

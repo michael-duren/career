@@ -14,6 +14,7 @@ import {
   type Goal,
 } from '../src/lib/timeline.ts';
 import { updateWorkspaceEntry, type Workspace } from '../src/lib/workspace.ts';
+import { defined } from './defined.ts';
 const goal: Goal = {
   status: 'planned',
   dependsOn: [],
@@ -28,7 +29,7 @@ const goal: Goal = {
   metadata: { focus: 'OS' },
   steps: [{ id: 'step', title: 'Memory', done: false }],
 };
-test('moving preserves duration and associated goal data across leap days', () => {
+void test('moving preserves duration and associated goal data across leap days', () => {
   const moved = shiftGoal(goal, 29, 'move');
   assert.equal(moved.startDate, '2028-03-01');
   assert.equal(
@@ -40,20 +41,20 @@ test('moving preserves duration and associated goal data across leap days', () =
   assert.deepEqual(moved.steps, goal.steps);
   assert.deepEqual(shiftGoal(moved, -29, 'move'), goal);
 });
-test('resizing cannot invert dates and allows a one-day goal', () => {
+void test('resizing cannot invert dates and allows a one-day goal', () => {
   assert.equal(shiftGoal(goal, 999, 'start').startDate, goal.endDate);
   assert.equal(shiftGoal(goal, -999, 'end').endDate, goal.startDate);
   assert.equal(shiftGoal(goal, -10, 'start').endDate, goal.endDate);
   assert.equal(shiftGoal(goal, 10, 'end').startDate, goal.startDate);
 });
-test('calendar month spans clamp month ends and cross years', () => {
+void test('calendar month spans clamp month ends and cross years', () => {
   assert.equal(monthOffset('2028-01-31', 1), '2028-02-29');
   assert.equal(monthOffset('2026-01-31', 1), '2026-02-28');
   for (const span of [6, 12, 24, 60, 120])
     assert.ok(dayNumber(monthOffset('2026-09-01', span)) > dayNumber('2026-09-01'));
   assert.equal(monthOffset('2026-09-01', 120), '2036-09-01');
 });
-test('other workspace edits preserve goals', () => {
+void test('other workspace edits preserve goals', () => {
   const workspace: Workspace = {
     version: 2,
     notes: [],
@@ -75,7 +76,7 @@ test('other workspace edits preserve goals', () => {
   assert.equal(changed.notes.length, 1);
 });
 
-test('workload counts inclusive overlap and excludes the saved version of the draft', async () => {
+void test('workload counts inclusive overlap and excludes the saved version of the draft', async () => {
   const { workloadFor } = await import('../src/lib/timeline.ts');
   const draft = { ...goal, startDate: '2026-09-01', endDate: '2026-09-03', dailyHours: 2 };
   const result = workloadFor(
@@ -97,14 +98,14 @@ test('workload counts inclusive overlap and excludes the saved version of the dr
     ],
   );
 });
-test('workload retains unknown estimates and zero-hour estimates distinctly', async () => {
+void test('workload retains unknown estimates and zero-hour estimates distinctly', async () => {
   const { workloadFor } = await import('../src/lib/timeline.ts');
   const result = workloadFor([{ ...goal, id: 'unknown' }], { ...goal, dailyHours: 0 });
-  assert.equal(result.segments[0].unknown, 1);
+  assert.equal(defined(result.segments[0]).unknown, 1);
   assert.equal(result.peakHours, 0);
   assert.equal(result.peakCount, 2);
 });
-test('workload splits at boundaries instead of allocating a day for every date', async () => {
+void test('workload splits at boundaries instead of allocating a day for every date', async () => {
   const { workloadFor } = await import('../src/lib/timeline.ts');
   assert.equal(
     workloadFor([], { ...goal, startDate: '1900-01-01', endDate: '2200-12-31', dailyHours: 1 }).segments.length,
@@ -113,14 +114,14 @@ test('workload splits at boundaries instead of allocating a day for every date',
   assert.equal(shiftGoal({ ...goal, dailyHours: 2.5 }, 10, 'move').dailyHours, 2.5);
 });
 
-test('workload stays bounded by weekday patterns across centuries and many goals', async () => {
+void test('workload stays bounded by weekday patterns across centuries and many goals', async () => {
   const { workloadFor } = await import('../src/lib/timeline.ts');
   const draft = { ...goal, startDate: '1900-01-01', endDate: '2200-12-31', dailyHours: 1, selectedWeekdays: [1, 3, 5] };
-  const goals = Array.from({ length: 100 }, (_, index) => ({ ...draft, id: `goal-${index}` }));
+  const goals = Array.from({ length: 100 }, (_, index) => ({ ...draft, id: `goal-${String(index)}` }));
   assert.ok(workloadFor(goals, { ...draft, id: 'draft' }).segments.length <= 7);
 });
 
-test('workload groups selected and unselected weekdays without expanding dates', async () => {
+void test('workload groups selected and unselected weekdays without expanding dates', async () => {
   const { workloadFor } = await import('../src/lib/timeline.ts');
   const result = workloadFor([], {
     ...goal,
@@ -138,7 +139,7 @@ test('workload groups selected and unselected weekdays without expanding dates',
   );
 });
 
-test('timeline daily average clips goals to the view, adds overlapping hours and includes empty days', () => {
+void test('timeline daily average clips goals to the view, adds overlapping hours and includes empty days', () => {
   const start = dayNumber('2026-09-01'),
     end = dayNumber('2026-09-11');
   const result = timelineHours(
@@ -153,7 +154,7 @@ test('timeline daily average clips goals to the view, adds overlapping hours and
   assert.deepEqual(result, { total: 18, average: 1.8, unknown: 0 });
   assert.deepEqual(timelineHours([], start, end), { total: 0, average: 0, unknown: 0 });
 });
-test('timeline hours mark unestimated visible goals without treating zero-hour goals as unknown', () => {
+void test('timeline hours mark unestimated visible goals without treating zero-hour goals as unknown', () => {
   const start = dayNumber(goal.startDate),
     end = dayNumber(goal.endDate) + 1;
   assert.deepEqual(timelineHours([goal, { ...goal, id: 'zero', dailyHours: 0 }], start, end), {
@@ -163,7 +164,7 @@ test('timeline hours mark unestimated visible goals without treating zero-hour g
   });
 });
 
-test('timeline hours default missing weekdays to every day', () => {
+void test('timeline hours default missing weekdays to every day', () => {
   const start = dayNumber('2026-09-07'),
     end = dayNumber('2026-09-14');
   assert.deepEqual(
@@ -172,7 +173,7 @@ test('timeline hours default missing weekdays to every day', () => {
   );
 });
 
-test('timeline hours count only selected weekdays and allow an empty selection', () => {
+void test('timeline hours count only selected weekdays and allow an empty selection', () => {
   const start = dayNumber('2026-09-07'),
     end = dayNumber('2026-09-14');
   assert.deepEqual(
@@ -188,7 +189,7 @@ test('timeline hours count only selected weekdays and allow an empty selection',
   );
 });
 
-test('timeline hours clip selected weekdays to partial goal ranges', () => {
+void test('timeline hours clip selected weekdays to partial goal ranges', () => {
   const start = dayNumber('2026-09-07'),
     end = dayNumber('2026-09-14');
   assert.deepEqual(
@@ -201,7 +202,7 @@ test('timeline hours clip selected weekdays to partial goal ranges', () => {
   );
 });
 
-test('timeline calculations reject invalid and duplicate ISO weekdays', () => {
+void test('timeline calculations reject invalid and duplicate ISO weekdays', () => {
   const start = dayNumber('2026-09-07'),
     end = dayNumber('2026-09-14');
   for (const selectedWeekdays of [[0], [8], [1.5], [1, 1]]) {
@@ -217,7 +218,7 @@ test('timeline calculations reject invalid and duplicate ISO weekdays', () => {
   }
 });
 
-test('late means neither done nor dropped, ending before today, with steps still open', () => {
+void test('late means neither done nor dropped, ending before today, with steps still open', () => {
   const today = '2028-05-01';
   assert.equal(goalState({ ...goal, status: 'active' }, today), 'late');
   assert.equal(goalState({ ...goal, status: 'planned' }, today), 'late');
@@ -232,7 +233,7 @@ test('late means neither done nor dropped, ending before today, with steps still
   assert.equal(goalTag({ ...goal, status: 'dropped' }, today), 'dropped');
   assert.equal(goalTag({ ...goal, status: 'done', steps: [] }, today), 'done');
 });
-test('tags and progress come from status and steps', () => {
+void test('tags and progress come from status and steps', () => {
   const steps = [
     { id: 'a', title: 'A', done: true },
     { id: 'b', title: 'B', done: false },
@@ -246,7 +247,7 @@ test('tags and progress come from status and steps', () => {
   assert.equal(goalProgress({ ...goal, steps: [] }), 0);
   assert.equal(goalProgress({ ...goal, status: 'done', steps }), 1);
 });
-test('header counts count late goals under their status too and skip dropped ones', () => {
+void test('header counts count late goals under their status too and skip dropped ones', () => {
   const goals: Goal[] = [
     { ...goal, id: 'a', status: 'active' },
     { ...goal, id: 'b', status: 'active', endDate: '2028-12-31' },
@@ -256,7 +257,7 @@ test('header counts count late goals under their status too and skip dropped one
   ];
   assert.deepEqual(timelineCounts(goals, '2028-06-01'), { active: 2, planned: 1, done: 1, late: 1 });
 });
-test('fit range covers every goal month, at least six months, across years', () => {
+void test('fit range covers every goal month, at least six months, across years', () => {
   const goals: Goal[] = [
     { ...goal, startDate: '2026-09-26', endDate: '2027-01-09' },
     { ...goal, id: 'x', startDate: '2027-01-04', endDate: '2027-05-04' },

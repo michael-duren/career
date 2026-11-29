@@ -22,7 +22,7 @@ const goal = (id: string, startDate: string, endDate: string, status: Goal['stat
   ],
 });
 
-test('goal pace compares logged hours with hours expected through today', () => {
+void test('goal pace compares logged hours with hours expected through today', () => {
   const pace = goalPace(
     goal('g', '2026-10-05', '2026-10-18'),
     { totalHours: 5, weekHours: { '2026-10-05': 5 } },
@@ -30,11 +30,9 @@ test('goal pace compares logged hours with hours expected through today', () => 
     '2026-10-05',
   );
   assert.deepEqual(pace, { logged: 5, thisWeek: 5, expectedToDate: 3, plannedTotal: 14, stepsDone: 1, stepsTotal: 2 });
-  assert.equal(
-    goalPace({ ...goal('u', '2026-10-05', '2026-10-18'), dailyHours: undefined }, undefined, '2026-10-07', '2026-10-05')
-      .expectedToDate,
-    undefined,
-  );
+  const unknownHours = goal('u', '2026-10-05', '2026-10-18');
+  delete unknownHours.dailyHours;
+  assert.equal(goalPace(unknownHours, undefined, '2026-10-07', '2026-10-05').expectedToDate, undefined);
   assert.equal(
     goalPace(goal('f', '2026-11-01', '2026-11-18'), undefined, '2026-10-07', '2026-10-05').expectedToDate,
     0,

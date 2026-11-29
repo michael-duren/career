@@ -14,8 +14,15 @@ import {
 } from '../public/ui/site-search.js';
 import { ITEM_TYPE_PATHS } from '../public/ui/item-type-icons.js';
 import { MODULES } from '../src/lib/modules.ts';
+import { z } from 'zod';
+import { defined } from './defined.ts';
 
-test('search groups cover exactly the modules with search results, in registry order', () => {
+// groupResults is plain JavaScript, so its result is parsed to the fields the tests read.
+const groupsSchema = z.array(
+  z.object({ label: z.string(), results: z.array(z.object({ id: z.string() })), total: z.number() }),
+);
+
+void test('search groups cover exactly the modules with search results, in registry order', () => {
   const searchable = MODULES.filter(m => m.search).map(m => m.id);
   assert.deepEqual(REGISTRY_ORDER, searchable);
   assert.deepEqual(GROUP_LABELS, {
@@ -33,11 +40,11 @@ test('search groups cover exactly the modules with search results, in registry o
   assert.deepEqual(Object.keys(GROUP_LABELS).sort(), [...searchable, ''].sort());
 });
 
-test('sign out clears recent searches', () => {
+void test('sign out clears recent searches', () => {
   assert.match(readFileSync('src/lib/auth.ts', 'utf8'), new RegExp(`removeItem\\(['"]${RECENT_KEY}['"]\\)`));
 });
 
-test('results link to their pages', () => {
+void test('results link to their pages', () => {
   assert.equal(resultHref({ kind: 'goal', id: 'a b' }), '/timeline?goal=a%20b');
   assert.equal(resultHref({ kind: 'session', id: 's1' }), '/weekly-scheduler');
   assert.equal(resultHref({ kind: 'run', id: 'run-one' }), '/audio-thoughts?id=run-one');
@@ -48,7 +55,7 @@ test('results link to their pages', () => {
   assert.equal(resultHref({ kind: 'week', id: '2026/week-01' }), '/journal?id=2026%2Fweek-01');
 });
 
-test('the context line is the metadata for title matches, else the text around the match', () => {
+void test('the context line is the metadata for title matches, else the text around the match', () => {
   assert.equal(
     contextLine({ titleMatch: true, context: 'Active · Sep 14 → Dec 31', excerpt: '- [x] Step' }),
     'Active · Sep 14 → Dec 31',
@@ -69,7 +76,7 @@ test('the context line is the metadata for title matches, else the text around t
   assert.equal(contextLine({ titleMatch: false, context: '#1 · Easy', excerpt: '' }), '#1 · Easy');
 });
 
-test('groups follow the saved module order, documents last, with totals from every kind', () => {
+void test('groups follow the saved module order, documents last, with totals from every kind', () => {
   const results = [
     { kind: 'document', module: '', id: 'd' },
     { kind: 'week', module: 'journal', id: 'w' },
@@ -77,27 +84,29 @@ test('groups follow the saved module order, documents last, with totals from eve
     { kind: 'personal', module: 'journal', id: 'p' },
     { kind: 'note', module: 'notes', id: 'n' },
   ];
-  const groups = groupResults(results, { document: 1, week: 7, personal: 2, goal: 1, note: 1 }, ['notes', 'journal']);
+  const groups = groupsSchema.parse(
+    groupResults(results, { document: 1, week: 7, personal: 2, goal: 1, note: 1 }, ['notes', 'journal']),
+  );
   assert.deepEqual(
     groups.map(g => g.label),
     ['Notes', 'Journal', 'Goals', 'Documents'],
   );
   assert.deepEqual(
-    groups[1].results.map((r: { id: string }) => r.id),
+    defined(groups[1]).results.map(r => r.id),
     ['w', 'p'],
   );
-  assert.equal(groups[1].total, 9);
+  assert.equal(defined(groups[1]).total, 9);
   // Without totals the shown results count.
-  assert.equal(groupResults(results)[0].total, 1);
+  assert.equal(defined(groupsSchema.parse(groupResults(results))[0]).total, 1);
 });
 
-test('recent searches put the latest first without repeats', () => {
+void test('recent searches put the latest first without repeats', () => {
   assert.deepEqual(addRecent(['raft', 'Grafana'], ' grafana '), ['grafana', 'raft']);
   assert.deepEqual(addRecent(['a'], '  '), ['a']);
-  assert.equal(addRecent(['a', 'b', 'c', 'd', 'e'], 'f').length, RECENT_LIMIT);
+  assert.equal(z.array(z.string()).parse(addRecent(['a', 'b', 'c', 'd', 'e'], 'f')).length, RECENT_LIMIT);
 });
 
-test('book results draw their item type icon, the same marks as the Bookshelf', () => {
+void test('book results draw their item type icon, the same marks as the Bookshelf', () => {
   assert.equal(resultIconPath({ kind: 'book', type: 'paper' }), ITEM_TYPE_PATHS.paper);
   assert.equal(resultIconPath({ kind: 'book', type: 'course' }), ITEM_TYPE_PATHS.course);
   assert.equal(resultIconPath({ kind: 'book', type: 'book' }), ITEM_TYPE_PATHS.book);
