@@ -23,6 +23,7 @@ One registry shared by frontend and backend (define in TypeScript, mirror the id
 | `notes` | Notes / NOTES | `/notes` | | notes | | |
 | `audio` | Audio thoughts / AUDIO | `/audio-thoughts` | | transcripts | | |
 | `agents` | Agent context / AGENTS | `/agents` | | | | `timeline` |
+| `napkin` | Napkin math / NAPKIN | `/napkin` | Last round + drill | | | |
 
 Home, Search, Settings and Setup are always on.
 
@@ -58,7 +59,7 @@ The setup flow's focus picks pre-select modules:
 
 | Focus | Turns on |
 | --- | --- |
-| Interview prep | leetgrinder, timeline, schedule, companies |
+| Interview prep | leetgrinder, timeline, schedule, companies, napkin |
 | Learning | bookshelf, notes, timeline |
 | Networking | people, companies |
 | Planning my time | timeline, schedule, agents |

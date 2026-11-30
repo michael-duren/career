@@ -19,6 +19,7 @@ const API_PROBES: Record<ModuleId, string[]> = {
   notes: [],
   audio: [],
   agents: ['/api/agent-context'],
+  napkin: ['/api/napkin/summary', '/api/napkin/numbers'],
 };
 
 const settingsSchema = z.object({ modules: z.record(z.string(), z.boolean()) });

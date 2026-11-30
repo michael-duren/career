@@ -128,7 +128,7 @@ test('the five steps save the picked modules, theme and first goal', async ({ pa
     // 2 Modules: pre-set from the focus, suggested tags, dependency locks.
     await expect(page.getByText('Setup · step 2 of 5')).toBeVisible();
     await expect(heading(page)).toBeFocused();
-    await expect(main(page).getByText('2 of 10 on')).toBeVisible();
+    await expect(main(page).getByText('2 of 11 on')).toBeVisible();
     const row = (id: string) => main(page).locator(`li[data-module-id="${id}"]`);
     await expect(main(page).getByRole('switch', { name: 'Journal' })).toHaveAttribute('aria-checked', 'true');
     await expect(row('journal')).toContainText('suggested');
@@ -138,7 +138,7 @@ test('the five steps save the picked modules, theme and first goal', async ({ pa
     await expect(main(page).getByRole('switch', { name: 'Agent context' })).toBeEnabled();
     await main(page).getByRole('switch', { name: 'Agent context' }).click();
     await main(page).getByRole('switch', { name: 'Audio thoughts' }).click();
-    await expect(main(page).getByText('3 of 10 on')).toBeVisible();
+    await expect(main(page).getByText('3 of 11 on')).toBeVisible();
     await next(page).click();
 
     // 3 Connect: only what the on modules use.
@@ -228,7 +228,7 @@ test('Settings → General runs setup again, starting from the saved modules', a
     await main(page).getByRole('link', { name: 'RUN SETUP AGAIN' }).click();
     await expect(page).toHaveURL(/\/setup$/);
     await next(page).click();
-    await expect(main(page).getByText('9 of 10 on')).toBeVisible();
+    await expect(main(page).getByText('10 of 11 on')).toBeVisible();
     await expect(main(page).getByRole('switch', { name: 'Notes' })).toHaveAttribute('aria-checked', 'false');
     await expect(main(page).getByText('suggested')).toHaveCount(0);
   } finally {

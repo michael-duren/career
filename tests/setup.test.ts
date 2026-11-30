@@ -38,6 +38,7 @@ void test('focus picks suggest their modules; no picks suggests everything', () 
     'leetgrinder',
     'companies',
     'people',
+    'napkin',
   ]);
   assert.deepEqual(onIds(suggestedModules(['Reflecting'])), ['journal', 'audio']);
   assert.deepEqual(onIds(suggestedModules([])), [...MODULE_IDS]);

@@ -59,7 +59,7 @@ test.describe('wide enough for every header link', () => {
     const original = await readSettings(page);
     const journalLink = page.locator('[data-app-menu] > li[data-module-id="journal"]');
     try {
-      await expect(main(page).getByText('10 of 10 on')).toBeVisible();
+      await expect(main(page).getByText('11 of 11 on')).toBeVisible();
       await expect(journalLink).toBeVisible();
       const row = (id: string) => main(page).locator(`li[data-module-id="${id}"]`).first();
       await expect(row('timeline')).toContainText('Schedule and Agent context use this');
@@ -73,7 +73,7 @@ test.describe('wide enough for every header link', () => {
       await expect(row('journal')).toContainText(
         journalCount ? `paused · ${String(journalCount)} ${journalCount === 1 ? 'entry' : 'entries'} kept` : 'paused',
       );
-      await expect(main(page).getByText('9 of 10 on')).toBeVisible();
+      await expect(main(page).getByText('10 of 11 on')).toBeVisible();
       await expect(journalLink).toHaveAttribute('hidden', '');
       await expect(page.locator('#app-more-menu li[data-module-id="journal"]')).toHaveCount(0);
       await expect.poll(async () => (await readSettings(page)).modules.journal).toBe(false);
@@ -83,7 +83,7 @@ test.describe('wide enough for every header link', () => {
       await expect(main(page).getByRole('switch', { name: 'Schedule' })).toBeDisabled();
       await expect(row('schedule')).toContainText('needs Timeline');
       await expect(row('agents')).toContainText('needs Timeline');
-      await expect(main(page).getByText('6 of 10 on')).toBeVisible();
+      await expect(main(page).getByText('7 of 11 on')).toBeVisible();
       await expect(preview(page).locator('li')).toHaveText(['HOME', 'LEET', 'COMPANIES', 'PEOPLE', 'MORE']);
       await expect.poll(async () => (await readSettings(page)).effective.schedule).toBe(false);
 
@@ -113,10 +113,10 @@ test('quick changes save one at a time, in order', async ({ page }) => {
     await route.continue();
   });
   try {
-    await expect(main(page).getByText('10 of 10 on')).toBeVisible();
+    await expect(main(page).getByText('11 of 11 on')).toBeVisible();
     await main(page).getByRole('switch', { name: 'Notes' }).click();
     await main(page).getByRole('switch', { name: 'Bookshelf' }).click();
-    await expect(main(page).getByText('8 of 10 on')).toBeVisible();
+    await expect(main(page).getByText('9 of 11 on')).toBeVisible();
     // The second change waits for the first to answer.
     await page.waitForTimeout(300);
     expect(bodies).toEqual([{ modules: { notes: false } }]);
@@ -128,7 +128,7 @@ test('quick changes save one at a time, in order', async ({ page }) => {
         return [saved.modules.notes, saved.modules.bookshelf];
       })
       .toEqual([false, false]);
-    await expect(main(page).getByText('8 of 10 on')).toBeVisible();
+    await expect(main(page).getByText('9 of 11 on')).toBeVisible();
   } finally {
     release(undefined);
     await page.unrouteAll({ behavior: 'wait' });
@@ -138,7 +138,7 @@ test('quick changes save one at a time, in order', async ({ page }) => {
 
 test('a failed save says so and shows what is really saved', async ({ page }) => {
   await page.goto('/settings/modules');
-  await expect(main(page).getByText('10 of 10 on')).toBeVisible();
+  await expect(main(page).getByText('11 of 11 on')).toBeVisible();
   await page.route('**/api/settings', route =>
     route.request().method() === 'PATCH'
       ? route.fulfill({
@@ -162,7 +162,7 @@ test('the module order changes by keyboard and by dragging, and fills the tab ba
     await notes.focus();
     await page.keyboard.press('Home');
     await expect(orderList(page).locator('li').first()).toContainText('Notes');
-    await expect(main(page).getByRole('button', { name: /^Move Notes, position 1 of 10/ })).toBeFocused();
+    await expect(main(page).getByRole('button', { name: /^Move Notes, position 1 of 11/ })).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(orderList(page).locator('li').nth(1)).toContainText('Notes');
     await expect(preview(page).locator('li')).toHaveText(['HOME', 'TIMELINE', 'NOTES', 'SCHEDULE', 'MORE']);

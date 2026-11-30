@@ -41,6 +41,7 @@ test('lists Home and every module with the current page marked', async ({ page }
     'NOTES',
     'AUDIO',
     'AGENTS',
+    'NAPKIN',
   ]);
   await expect(menu(page).locator('[aria-current="page"]')).toHaveText(['BOOKS']);
   await expect(page.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings/modules');
@@ -64,7 +65,7 @@ test('the Go-rendered Leetgrinder pages get the same header with LEET current', 
 
 test('the menu follows module changes without a reload, in this tab and others', async ({ page, context }) => {
   await page.goto('/books');
-  await expect(inlineLinks(page)).toHaveCount(11);
+  await expect(inlineLinks(page)).toHaveCount(12);
   await page.evaluate(() => {
     (window as unknown as { sameDocument: boolean }).sameDocument = true;
   });
@@ -78,7 +79,16 @@ test('the menu follows module changes without a reload, in this tab and others',
       saved,
     );
     // Turning Timeline off also hides Schedule and Agents (they depend on it).
-    await expect(inlineLinks(page)).toHaveText(['HOME', 'LEET', 'COMPANIES', 'PEOPLE', 'BOOKS', 'JOURNAL', 'AUDIO']);
+    await expect(inlineLinks(page)).toHaveText([
+      'HOME',
+      'LEET',
+      'COMPANIES',
+      'PEOPLE',
+      'BOOKS',
+      'JOURNAL',
+      'AUDIO',
+      'NAPKIN',
+    ]);
 
     // ...and a career-settings BroadcastChannel message from another tab.
     const other = await context.newPage();
@@ -102,6 +112,7 @@ test('the menu follows module changes without a reload, in this tab and others',
       'JOURNAL',
       'AUDIO',
       'AGENTS',
+      'NAPKIN',
     ]);
     expect(await page.evaluate(() => (window as unknown as { sameDocument?: boolean }).sameDocument)).toBe(true);
     await other.close();
@@ -118,7 +129,7 @@ test('links that do not fit move into MORE +, which opens, navigates and closes'
   await expect(moreMenu.locator('[data-module-id]')).not.toHaveCount(0);
   const inline = await inlineLinks(page).count();
   expect(inline).toBeGreaterThan(0);
-  expect(inline).toBeLessThan(11);
+  expect(inline).toBeLessThan(12);
   // Everything still fits on one row without horizontal scroll.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   // LEET is in the overflow here, so MORE + carries the current-page underline.
@@ -139,7 +150,7 @@ test('links that do not fit move into MORE +, which opens, navigates and closes'
 
   // Wider again: every link returns to the bar and MORE + hides.
   await page.setViewportSize({ width: 1920, height: 800 });
-  await expect(inlineLinks(page)).toHaveCount(11);
+  await expect(inlineLinks(page)).toHaveCount(12);
   await expect(more).toBeHidden();
 });
 
@@ -398,7 +409,7 @@ test.describe('phone (< 768px)', () => {
     await page.goto('/more');
     const original = await readSettings(page);
     const more = page.getByRole('navigation', { name: 'More pages' });
-    await expect(more.getByRole('link')).toHaveCount(7);
+    await expect(more.getByRole('link')).toHaveCount(8);
     await expect(more.getByRole('link').first()).toContainText('Companies');
     try {
       const saved = await patchSettings(page, { modules: { leetgrinder: false } });
@@ -408,7 +419,7 @@ test.describe('phone (< 768px)', () => {
       );
       await expect(visibleTabs(page)).toHaveText(['HOME', 'TIMELINE', 'SCHEDULE', 'COMPANIES', 'MORE']);
       await expect(more.getByRole('link').first()).toContainText('People');
-      await expect(page.getByRole('link', { name: /Modules/ })).toContainText('9 of 10 on');
+      await expect(page.getByRole('link', { name: /Modules/ })).toContainText('10 of 11 on');
       // The next page draws the same tabs.
       await page.goto('/books');
       await expect(visibleTabs(page)).toHaveText(['HOME', 'TIMELINE', 'SCHEDULE', 'COMPANIES', 'MORE']);

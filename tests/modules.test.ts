@@ -83,12 +83,12 @@ void test('the More page lists every usable module the tab bar has no room for, 
   const order = ['notes', 'leetgrinder', 'journal', 'timeline'];
   assert.deepEqual(
     moreModules(settings({}, order)).map(m => m.id),
-    ['timeline', 'schedule', 'companies', 'people', 'bookshelf', 'audio', 'agents'],
+    ['timeline', 'schedule', 'companies', 'people', 'bookshelf', 'audio', 'agents', 'napkin'],
   );
   // Turning a tab's module off pulls the next module into the bar and out of More.
   assert.deepEqual(
     moreModules(settings({ leetgrinder: false, people: false }, order)).map(m => m.id),
-    ['schedule', 'companies', 'bookshelf', 'audio', 'agents'],
+    ['schedule', 'companies', 'bookshelf', 'audio', 'agents', 'napkin'],
   );
   for (const s of [settings({}), settings({ timeline: false }, order)]) {
     assert.deepEqual([...tabBarModules(s), ...moreModules(s)], enabledModules(s));

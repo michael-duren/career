@@ -15,7 +15,7 @@ import (
 var migrations embed.FS
 
 // SchemaVersion is the migration version this build expects.
-const SchemaVersion = 37
+const SchemaVersion = 38
 
 var (
 	errSchemaNewer      = errors.New("database schema is newer than application")

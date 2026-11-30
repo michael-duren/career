@@ -155,6 +155,7 @@ func (s *Server) RegisterRoutes() http.Handler {
 	s.registerSchedulerGoogle(r)
 	s.registerLeetgrinder(r)
 	s.registerLeetgrinderExtension(r)
+	s.registerNapkin(r)
 	s.registerStatic(r)
 	return r
 }

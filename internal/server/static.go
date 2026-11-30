@@ -18,7 +18,7 @@ import (
 var staticPages = map[string]string{
 	"/": "index.html", "/login": "login/index.html", "/books": "books/index.html",
 	"/companies": "companies/index.html", "/connections": "connections/index.html",
-	"/agents": "agents/index.html", "/timeline": "timeline/index.html",
+	"/agents": "agents/index.html", "/timeline": "timeline/index.html", "/napkin": "napkin/index.html",
 	"/journal": "journal/index.html", "/journal/new": "journal/new/index.html", "/notes": "notes/index.html", "/audio-thoughts": "audio-thoughts/index.html",
 	"/manage/books":     "manage/books/index.html",
 	"/manage/companies": "manage/companies/index.html",

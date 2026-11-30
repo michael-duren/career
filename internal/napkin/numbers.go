@@ -109,7 +109,7 @@ func NumbersSheet() Sheet {
 				{Label: "Memory", Value: "up to ~1 TB per node", Scale: "scale near 1 TB"},
 				{Label: "Read latency", Value: "< 1 ms", Scale: "needs < 0.5 ms? scale"},
 			}},
-			{Name: "Database (Postgres / MySQL)", Icon: "db", Rows: []SheetRow{
+			{Name: "Database (Postgres / MySQL)", Icon: "database", Rows: []SheetRow{
 				{Label: "Reads", Value: "up to 50k TPS"},
 				{Label: "Writes", Value: "10k–20k TPS, simple writes", Scale: "scale > 10k sustained"},
 				{Label: "Storage", Value: "64 TiB (Aurora 256)", Scale: "shard near 50 TiB"},

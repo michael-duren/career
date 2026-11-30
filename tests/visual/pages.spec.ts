@@ -43,6 +43,7 @@ const PAGES: Shot[] = [
   { name: 'notes', path: '/notes' },
   { name: 'audio-thoughts', path: '/audio-thoughts' },
   { name: 'agents', path: '/agents' },
+  { name: 'napkin', path: '/napkin' },
   { name: 'settings-modules', path: '/settings/modules' },
   { name: 'login', path: '/login', signedOut: true },
 ];

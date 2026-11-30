@@ -1,6 +1,7 @@
 # Napkin math
 
-Status: spec, not built. Module id `napkin`, label **Napkin math**, short **NAPKIN**, route `/napkin`.
+Status: in progress. The engine (`internal/napkin`), storage, API and module registration are built; the
+pages are not yet. Module id `napkin`, label **Napkin math**, short **NAPKIN**, route `/napkin`.
 
 **Reference:** `docs/napkin/reference/poc.html`, a self-contained prototype (open it in a browser). It is
 the behavior and content reference. Its look is close to Architect but not exact: the build must use the
@@ -473,7 +474,23 @@ with `grade_status = 'pending'`, so a restart resumes grading.
 | `GET` | `/api/napkin/history` | finished rounds, newest first, paged |
 | `GET` | `/api/napkin/numbers` | the sheet |
 
-Locked tiers: starting a drill of a locked tier returns 403. Scenarios are always allowed.
+Locked tiers: starting a drill of a locked tier returns 403, and so does a practice drill of a skill in a
+locked tier. Scenarios are always allowed.
+
+As built (`internal/server/napkin.go`, response types in `internal/napkin/play/view.go`):
+
+- A round view lists the answered steps, each with its question and reveal, then the next step's question.
+  Later steps are left out because a scenario prompt can quote an earlier answer ("Do link creations (3.5k/s
+  peak) need…"); answering a step returns the next one's question as `next`. `stepCount` gives the total.
+- Steps are answered in order: answering a later step, or reading the reveal of an unanswered one, returns 409.
+- A design step's question carries the capacity sketch only once the steps before it are answered, since the
+  sketch holds their answers.
+- Until AI grading lands, a design answer is stored as a self-check (`grade_source = 'self'`, status `self`);
+  `ticks` with `save` stores the self-check score and locks the ticks (409 after).
+- A drill's skills are drawn with weights from the answers given before the round started, so a round
+  regenerates the same way however many answers come later.
+- `GET /api/napkin/rounds/current` answers `{ "round": null }` when nothing is in progress.
+- `regrade` and `dictation` are not routed yet (AI grading and dictation issues).
 
 ## Later
 - **MCP tools:** `get_napkin_summary`, `start_napkin_round`, `answer_napkin_step`. An assistant can then

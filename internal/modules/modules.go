@@ -60,6 +60,7 @@ var Registry = []Module{
 	{ID: "notes", Label: "Notes", Short: "NOTES", Pages: []string{"/notes"}, Kinds: []string{"note"}},
 	{ID: "audio", Label: "Audio thoughts", Short: "AUDIO", Pages: []string{"/audio-thoughts", "/running"}, API: []string{"/api/running"}, Kinds: []string{"run"}},
 	{ID: "agents", Label: "Agent context", Short: "AGENTS", Pages: []string{"/agents"}, API: []string{"/api/agent-context"}, DependsOn: []string{"timeline"}},
+	{ID: "napkin", Label: "Napkin math", Short: "NAPKIN", Pages: []string{"/napkin"}, API: []string{"/api/napkin"}},
 }
 
 // Themes are the accepted theme names (src/lib/theme.ts); the first is the default.

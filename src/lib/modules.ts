@@ -23,6 +23,7 @@ export const MODULE_IDS = [
   'notes',
   'audio',
   'agents',
+  'napkin',
 ] as const;
 export type ModuleId = (typeof MODULE_IDS)[number];
 
@@ -198,6 +199,18 @@ export const MODULES: readonly ModuleDef[] = [
     apiPrefixes: ['/api/agent-context'],
     dependsOn: ['timeline'],
   },
+  {
+    id: 'napkin',
+    label: 'Napkin math',
+    short: 'NAPKIN',
+    icon: 'napkin',
+    routes: ['/napkin'],
+    homeSection: 'Last round + drill',
+    kinds: [],
+    mcpTools: [],
+    apiPrefixes: ['/api/napkin'],
+    dependsOn: [],
+  },
 ];
 
 export function moduleById(id: ModuleId): ModuleDef {
@@ -286,6 +299,7 @@ export const MODULE_DESCRIPTIONS: Record<ModuleId, string> = {
   notes: 'Ideas, questions and references by topic',
   audio: 'Voice memos, transcribed on your homelab',
   agents: 'Your goals as Markdown or JSON for AI assistants',
+  napkin: 'Back-of-envelope math drills for system design interviews',
 };
 
 /** What GET /api/counts counts for a module, singular and plural ("paused · 7 recordings kept"). */
@@ -363,7 +377,7 @@ export function moveModule(order: ModuleId[], from: number, to: number): ModuleI
 
 /** Setup focus picks and the modules each turns on. */
 export const FOCUS_SUGGESTIONS: Record<string, ModuleId[]> = {
-  'Interview prep': ['leetgrinder', 'timeline', 'schedule', 'companies'],
+  'Interview prep': ['leetgrinder', 'timeline', 'schedule', 'companies', 'napkin'],
   Learning: ['bookshelf', 'notes', 'timeline'],
   Networking: ['people', 'companies'],
   'Planning my time': ['timeline', 'schedule', 'agents'],

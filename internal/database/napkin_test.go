@@ -1,0 +1,137 @@
+package database
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/michael-duren/career-strategy/internal/napkin/play"
+)
+
+func TestNapkinRoundLifecycle(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	if _, err := s.CurrentNapkinRound(ctx); !errors.Is(err, ErrNotFound) {
+		t.Fatal("current round with none stored:", err)
+	}
+	r, err := s.CreateNapkinRound(ctx, "drill", "tier:1", -42, "2026", 2)
+	if err != nil || r.ID == 0 || r.Seed != -42 || r.StepCount != 2 || r.FinishedAt != nil || r.StartedAt.IsZero() || r.Answers == nil {
+		t.Fatal(r, err)
+	}
+	raw, value := "1.2k", 1200.0
+	first := play.Answer{Skill: "per_sec", Tier: 1, Raw: &raw, Value: &value, Score: new(100), Points: 10, Source: play.SourceAuto, Status: play.StatusFinal, OpenBook: true}
+	for _, c := range []struct {
+		index int
+		want  error
+	}{{1, ErrNapkinOutOfOrder}, {2, ErrNotFound}, {-1, ErrNotFound}} {
+		if err = s.SaveNapkinAnswer(ctx, r.ID, c.index, first); !errors.Is(err, c.want) {
+			t.Fatalf("step %d: %v", c.index, err)
+		}
+	}
+	if err = s.SaveNapkinAnswer(ctx, r.ID+100, 0, first); !errors.Is(err, ErrNotFound) {
+		t.Fatal("missing round:", err)
+	}
+	if err = s.SaveNapkinAnswer(ctx, r.ID, 0, first); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SaveNapkinAnswer(ctx, r.ID, 0, first); !errors.Is(err, ErrNapkinAnswered) {
+		t.Fatal("answered twice:", err)
+	}
+	current, err := s.CurrentNapkinRound(ctx)
+	if err != nil || current.ID != r.ID || len(current.Answers) != 1 || *current.Answers[0].Raw != raw || *current.Answers[0].Value != value || !current.Answers[0].OpenBook || current.Answers[0].Feedback != nil {
+		t.Fatal(current, err)
+	}
+	skipped := play.Answer{Skill: "nic", Tier: 1, Skipped: true, Source: play.SourceAuto, Status: play.StatusFinal}
+	if err = s.SaveNapkinAnswer(ctx, r.ID, 1, skipped); err != nil {
+		t.Fatal(err)
+	}
+	done, err := s.NapkinRound(ctx, r.ID)
+	if err != nil || done.FinishedAt == nil || len(done.Answers) != 2 || !done.Answers[1].Skipped || done.Answers[1].Score != nil || done.Answers[1].Raw != nil {
+		t.Fatal(done, err)
+	}
+	if _, err = s.CurrentNapkinRound(ctx); !errors.Is(err, ErrNotFound) {
+		t.Fatal("a finished round is current:", err)
+	}
+	if _, err = s.NapkinRound(ctx, r.ID+100); !errors.Is(err, ErrNotFound) {
+		t.Fatal("missing round:", err)
+	}
+}
+
+func TestNapkinTicks(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	r, err := s.CreateNapkinRound(ctx, "scenario", "shortener", 1, "2026", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SaveNapkinAnswer(ctx, r.ID, 0, play.Answer{Skill: "peak_rate", Tier: 5, Score: new(80), Points: 24, Source: play.SourceAuto, Status: play.StatusFinal}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SaveNapkinTicks(ctx, r.ID, 0, play.Ticks{}, false, 0); !errors.Is(err, play.ErrTicksLocked) {
+		t.Fatal("ticks on an auto-graded step:", err)
+	}
+	text := "scale reads"
+	if err = s.SaveNapkinAnswer(ctx, r.ID, 1, play.Answer{Skill: "design", Tier: 5, Raw: &text, Source: play.SourceSelf, Status: play.StatusFinal}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SaveNapkinTicks(ctx, r.ID, 1, play.Ticks{Points: []string{"read_path"}, Flags: []string{}}, false, 25); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.NapkinRound(ctx, r.ID)
+	if a := got.Answers[1]; a.Feedback == nil || a.Feedback.Saved || a.Feedback.Ticks.Points[0] != "read_path" || a.Score != nil {
+		t.Fatal("unsaved ticks:", a)
+	}
+	if err = s.SaveNapkinTicks(ctx, r.ID, 1, play.Ticks{Points: []string{"read_path", "one_primary"}, Flags: []string{}}, true, 45); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.NapkinRound(ctx, r.ID)
+	if a := got.Answers[1]; !a.Feedback.Saved || len(a.Feedback.Ticks.Points) != 2 || a.Score == nil || *a.Score != 45 {
+		t.Fatal("saved ticks:", a)
+	}
+	if err = s.SaveNapkinTicks(ctx, r.ID, 1, play.Ticks{}, true, 0); !errors.Is(err, play.ErrTicksLocked) {
+		t.Fatal("ticks after saving:", err)
+	}
+}
+
+func TestNapkinAnswersAndHistory(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	ids := make([]int64, 0, 3)
+	for i := range 3 {
+		r, err := s.CreateNapkinRound(ctx, "drill", "mixed", int64(i), "2026", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.SaveNapkinAnswer(ctx, r.ID, 0, play.Answer{Skill: "nic", Tier: 1, Score: new(10 * i), Points: i, Source: play.SourceAuto, Status: play.StatusFinal}); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, r.ID)
+	}
+	open, err := s.CreateNapkinRound(ctx, "drill", "tier:1", 9, "2026", 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := s.NapkinAnswers(ctx, nil)
+	if err != nil || len(all) != 3 || *all[0].Score != 0 || *all[2].Score != 20 {
+		t.Fatal(all, err)
+	}
+	before, err := s.NapkinAnswers(ctx, &open.StartedAt)
+	if err != nil || len(before) != 3 {
+		t.Fatal(before, err)
+	}
+	past := open.StartedAt.Add(-time.Hour)
+	none, err := s.NapkinAnswers(ctx, &past)
+	if err != nil || len(none) != 0 {
+		t.Fatal(none, err)
+	}
+
+	page, more, err := s.NapkinHistory(ctx, 2, 0)
+	if err != nil || !more || len(page) != 2 || page[0].ID != ids[2] || page[1].ID != ids[1] || len(page[0].Answers) != 1 || *page[0].Answers[0].Score != 20 {
+		t.Fatal(page, more, err)
+	}
+	page, more, err = s.NapkinHistory(ctx, 2, 2)
+	if err != nil || more || len(page) != 1 || page[0].ID != ids[0] {
+		t.Fatal(page, more, err)
+	}
+}
