@@ -1,0 +1,363 @@
+{
+  "scenario": "leaderboard",
+  "seed": 1,
+  "version": "2026",
+  "facts": [
+    {
+      "label": "Contests",
+      "value": "500k",
+      "icon": "id"
+    },
+    {
+      "label": "Users per contest",
+      "value": "≤ 100k",
+      "icon": "users"
+    },
+    {
+      "label": "Row",
+      "value": "36 B id + 4 B score",
+      "icon": "size"
+    },
+    {
+      "label": "Live viewers",
+      "value": "1M",
+      "icon": "users"
+    },
+    {
+      "label": "Refresh",
+      "value": "every 5 s",
+      "icon": "clock"
+    }
+  ],
+  "steps": [
+    {
+      "skill": "size_total",
+      "kind": "number",
+      "prompt": "Total leaderboard data?",
+      "hint": "GB, TB…",
+      "unit": "bytes",
+      "answer": 2000000000000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "accepted": [
+        1538461538461.5383,
+        2600000000000
+      ],
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one cache node (~1 TB)",
+          "max": 1000000000000,
+          "type": "meter",
+          "unit": "bytes",
+          "value": 2000000000000,
+          "warn": 800000000000
+        }
+      ],
+      "solution": [
+        "500k × 100k × 40 B",
+        "= 2 TB"
+      ],
+      "know": [
+        "10¹² B = 1 TB"
+      ]
+    },
+    {
+      "skill": "cache_fit",
+      "kind": "choice",
+      "prompt": "Keep it all in a cache (sorted sets)?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "accepted": null,
+      "options": [
+        {
+          "label": "Yes, on one node.",
+          "correct": false,
+          "note": "2 TB is past ~1 TB."
+        },
+        {
+          "label": "Yes, sharded by contest.",
+          "correct": true,
+          "note": "Right: ≈ 2 nodes by memory."
+        },
+        {
+          "label": "No, too big for memory.",
+          "correct": false,
+          "note": "TB-scale caches are routine."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one cache node (~1 TB)",
+          "max": 1000000000000,
+          "type": "meter",
+          "unit": "bytes",
+          "value": 2000000000000,
+          "warn": 800000000000
+        }
+      ],
+      "solution": [
+        "2 TB vs ~1 TB per node"
+      ],
+      "know": [
+        "Cache: up to ~1 TB per node"
+      ]
+    },
+    {
+      "skill": "per_sec",
+      "kind": "number",
+      "prompt": "Leaderboard reads per second?",
+      "hint": "per second",
+      "unit": "rate",
+      "answer": 200000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "accepted": [
+        153846.15384615384,
+        260000
+      ],
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one cache node (100k–200k ops/s)",
+          "max": 200000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 200000,
+          "warn": 100000
+        }
+      ],
+      "solution": [
+        "1M ÷ 5 s = 200k/s"
+      ],
+      "know": null
+    },
+    {
+      "skill": "cache_nodes",
+      "kind": "int",
+      "prompt": "Cache nodes, considering both memory and ops?",
+      "hint": "nodes",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 2,
+        "exact": false,
+        "lo": 2,
+        "hi": 3
+      },
+      "accepted": [
+        2,
+        3
+      ],
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 2,
+          "icon": "cache",
+          "label": "cache nodes",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "memory → 2",
+        "ops 200k/s ÷ 100k → 2",
+        "take the larger: 2"
+      ],
+      "know": [
+        "Cache: 100k–200k ops/s per node",
+        "Cache: up to ~1 TB per node"
+      ]
+    },
+    {
+      "skill": "bottleneck",
+      "kind": "choice",
+      "prompt": "What set that count?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "accepted": null,
+      "options": [
+        {
+          "label": "Network bandwidth",
+          "correct": false,
+          "note": "Small responses; not the limit."
+        },
+        {
+          "label": "Operations per second",
+          "correct": true,
+          "note": "ops 2 vs memory 2"
+        },
+        {
+          "label": "Memory",
+          "correct": false,
+          "note": "memory 2 vs ops 2"
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "constraints": [
+            {
+              "label": "memory",
+              "nodes": 2,
+              "icon": "cache"
+            },
+            {
+              "label": "ops/s",
+              "nodes": 2,
+              "icon": "rate"
+            }
+          ],
+          "type": "duel"
+        }
+      ],
+      "solution": [
+        "memory → 2, ops → 2"
+      ],
+      "know": [
+        "Cache: 100k–200k ops/s per node"
+      ]
+    }
+  ],
+  "sketch": {
+    "type": "sketch",
+    "components": [
+      {
+        "name": "Cache",
+        "count": "2 nodes",
+        "reason": "ops/s",
+        "icon": "cache"
+      },
+      {
+        "name": "Data",
+        "count": "2 TB",
+        "reason": "shard by contest",
+        "icon": "size"
+      },
+      {
+        "name": "Database",
+        "count": "scores of record",
+        "reason": "writes are light",
+        "icon": "database"
+      }
+    ]
+  },
+  "design": {
+    "prompt": "Non-functional requirements: a new score shows up in rankings within **2 s**, during a 100k-user contest watched by **1M** viewers. Which direction do you scale, and why? What tells you whether to scale reads or writes, and where is the contention?",
+    "context": [
+      {
+        "label": "Leaderboard data",
+        "value": "2 TB"
+      },
+      {
+        "label": "Live viewers",
+        "value": "1M"
+      },
+      {
+        "label": "Leaderboard reads",
+        "value": "200k/s"
+      },
+      {
+        "label": "Cache nodes",
+        "value": "2"
+      },
+      {
+        "label": "Nodes by memory",
+        "value": "2"
+      },
+      {
+        "label": "Nodes by ops/s",
+        "value": "2"
+      }
+    ],
+    "points": [
+      {
+        "id": "hot_sorted_set",
+        "text": "One contest is one sorted set: a hot key, all its writes land on one node",
+        "concept": "contention",
+        "weight": 25
+      },
+      {
+        "id": "top_n_snapshot",
+        "text": "Reads dominate (~200k/s): serve a top-N snapshot refreshed about every second, cached or behind a CDN",
+        "concept": "read_scaling",
+        "weight": 20
+      },
+      {
+        "id": "contest_per_node",
+        "text": "Spread contests across nodes; keep each contest whole on one node so ranks stay exact",
+        "concept": "partitioning",
+        "weight": 15
+      },
+      {
+        "id": "zrank",
+        "text": "A personal rank is ZRANK, O(log n): cheap per request",
+        "concept": "caching",
+        "weight": 10
+      },
+      {
+        "id": "async_scores",
+        "text": "2 s freshness allows async score updates through a queue",
+        "concept": "async",
+        "weight": 15
+      },
+      {
+        "id": "signals",
+        "text": "Signals: ops/s on the hottest node, p99, replica lag",
+        "concept": "signals",
+        "weight": 15
+      }
+    ],
+    "flags": [
+      {
+        "id": "shard_by_user",
+        "text": "Shards one contest's sorted set by user (breaks ranking)"
+      },
+      {
+        "id": "order_by",
+        "text": "Runs ORDER BY on the database for every view"
+      },
+      {
+        "id": "strong_consistency",
+        "text": "Requires strong consistency for every viewer"
+      }
+    ],
+    "model": "Reads dominate: 1M viewers refreshing every 5 s is about 200k/s, so the read path decides the node count (2), not the 2 TB of data. The contention is that one contest is one sorted set, so its writes all land on one node; at a 100k-user contest that's still modest, so I keep each contest whole on one node and spread contests across nodes. Most viewers want the top of the board, so I'd publish a top-N snapshot every second and cache it, and answer personal ranks with ZRANK. Two seconds of freshness lets submissions update scores asynchronously through a queue. I'd watch the hottest node's ops/s, p99 and replica lag.",
+    "followUp": "The biggest contest grows to 1M users. Does one sorted set still work?"
+  }
+}

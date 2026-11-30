@@ -110,7 +110,7 @@ func chat(r *rand.Rand) Round {
 		{"Connection tier", fmt.Sprintf("%d servers", ws), "connections, not CPU", skills.IconConnection},
 		{"Kafka", "3 brokers", "replication, not throughput", skills.IconQueue},
 		{"Message store", "partitioned", mRate + " writes", skills.IconDatabase},
-		{"Latency", "~5 ms / ~100 ms", "same region / cross region", skills.IconClock},
+		{"Latency", "~" + napkin.FormatMs(inRegion) + " / ~" + napkin.FormatMs(crossRegion), "same region / cross region", skills.IconClock},
 	}}
 
 	design := DesignQuestion{
@@ -140,9 +140,9 @@ func chat(r *rand.Rand) Round {
 			"That also solves ordering: I only need order within a conversation, so keying both the Kafka topic and the store by conversation keeps each conversation on one partition and avoids a global sequence. "+
 			"The connection tier scales by sockets, about %d servers at ~100k each, with a presence service mapping users to servers. "+
 			"Big groups fan out asynchronously through the queue. "+
-			"In-region delivery is ~5 ms and a cross-region hop adds ~100 ms, both far inside 1 s. "+
+			"In-region delivery is ~%s and a cross-region recipient is ~%s, both far inside 1 s. "+
 			"I'd watch consumer lag, sockets per server, and writes per shard.",
-			mRate, ws),
+			mRate, ws, napkin.FormatMs(inRegion), napkin.FormatMs(crossRegion)),
 		FollowUp: "A 50,000-member group gets a message. Walk me through the fan-out.",
 	}
 	return Round{Facts: facts, Steps: steps, Sketch: sketch, Design: design}

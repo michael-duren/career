@@ -16,7 +16,7 @@ const (
 	IconPen skills.Icon = "pen"
 )
 
-// RedFlagPenalty is the points each red flag found costs; the score never goes below 0.
+// RedFlagPenalty is the points each red flag found costs. The grader must floor the total at 0.
 const RedFlagPenalty = 10
 
 // Text several scenarios share.
@@ -74,8 +74,8 @@ type ContextValue struct {
 	Value string `json:"value"`
 }
 
-// KeyPoint is one rubric line. ID is stable across rounds, so stored verdicts and ticks survive a
-// change of wording.
+// KeyPoint is one rubric line. ID is stable across rounds but unique only within its scenario
+// (`signals` appears in all four), so stored verdicts and ticks key by (scenario, id).
 type KeyPoint struct {
 	ID      string  `json:"id"`
 	Text    string  `json:"text"`
@@ -98,8 +98,9 @@ type SketchComponent struct {
 	Icon   skills.Icon `json:"icon"`
 }
 
-// Sketch is the capacity sketch a scenario ends on: clients, then each component. It marshals to
-// the frontend's CapacitySketch (src/lib/napkin/visuals.ts).
+// Sketch is the capacity sketch a scenario ends on: one box per component. The client draws the
+// clients box in front of them. It marshals to the frontend's CapacitySketch
+// (src/lib/napkin/visuals.ts).
 type Sketch struct {
 	Components []SketchComponent
 }

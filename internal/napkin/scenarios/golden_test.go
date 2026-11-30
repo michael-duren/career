@@ -12,9 +12,10 @@ import (
 	"github.com/michael-duren/career-strategy/internal/napkin/skills"
 )
 
-var update = flag.Bool("update", false, "rewrite testdata/shortener.json from the template")
+var update = flag.Bool("update", false, "rewrite testdata/<scenario>.json from the templates")
 
-var goldenPath = filepath.Join("testdata", "shortener.json")
+// goldenPath is the file that pins one scenario's round.
+func goldenPath(id string) string { return filepath.Join("testdata", id+".json") }
 
 const goldenSeed = 1
 
@@ -60,9 +61,9 @@ type goldenOption struct {
 	Note    string `json:"note"`
 }
 
-func generateGolden(t *testing.T) goldenRound {
+func generateGolden(t *testing.T, id string) goldenRound {
 	t.Helper()
-	rd, err := Generate("shortener", goldenSeed, napkin.SheetVersion)
+	rd, err := Generate(id, goldenSeed, napkin.SheetVersion)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,29 +83,37 @@ func generateGolden(t *testing.T) goldenRound {
 		}
 	}
 	return goldenRound{
-		Scenario: "shortener", Seed: goldenSeed, Version: napkin.SheetVersion,
+		Scenario: id, Seed: goldenSeed, Version: napkin.SheetVersion,
 		Facts: rd.Facts, Steps: steps, Sketch: rd.Sketch, Design: rd.Design,
 	}
 }
 
-// TestGoldenRound pins one whole URL-shortener round across processes and Go releases: a change in
+// TestGoldenRound pins one whole round per scenario across processes and Go releases: a change in
 // draw order, a formula, the wording or the standard library's PCG or Shuffle would change every
 // stored seed's round. Run `go test ./internal/napkin/scenarios -run TestGoldenRound -update` after an
 // intended change (which also needs a new sheet version) and review the diff.
 func TestGoldenRound(t *testing.T) {
-	got := generateGolden(t)
+	for _, s := range Scenarios() {
+		t.Run(s.ID, func(t *testing.T) { checkGolden(t, s.ID) })
+	}
+}
+
+func checkGolden(t *testing.T, id string) {
+	t.Helper()
+	got := generateGolden(t, id)
+	path := goldenPath(id)
 	if *update {
 		data, err := json.MarshalIndent(got, "", "  ")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = os.WriteFile(goldenPath, append(data, '\n'), 0o600); err != nil {
+		if err = os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
 
-	raw, err := os.ReadFile(goldenPath)
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("%v (run with -update to create it)", err)
 	}
@@ -123,7 +132,7 @@ func TestGoldenRound(t *testing.T) {
 	}
 	for k := range want {
 		if !reflect.DeepEqual(have[k], want[k]) {
-			t.Errorf("%q differs from %s\n got %v\nwant %v", k, goldenPath, have[k], want[k])
+			t.Errorf("%q differs from %s\n got %v\nwant %v", k, path, have[k], want[k])
 		}
 	}
 	if len(have) != len(want) {

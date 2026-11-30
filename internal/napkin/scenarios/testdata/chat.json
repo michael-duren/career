@@ -1,0 +1,467 @@
+{
+  "scenario": "chat",
+  "seed": 1,
+  "version": "2026",
+  "facts": [
+    {
+      "label": "DAU",
+      "value": "100M",
+      "icon": "users"
+    },
+    {
+      "label": "Online at peak",
+      "value": "10%",
+      "icon": "connection"
+    },
+    {
+      "label": "Messages/user/day",
+      "value": "40",
+      "icon": "rate"
+    },
+    {
+      "label": "Peak factor",
+      "value": "3×",
+      "icon": "rate"
+    },
+    {
+      "label": "Message size",
+      "value": "~1 KB",
+      "icon": "size"
+    },
+    {
+      "label": "Delivery",
+      "value": "via Kafka between servers",
+      "icon": "queue"
+    }
+  ],
+  "steps": [
+    {
+      "skill": "concurrency",
+      "kind": "number",
+      "prompt": "Concurrent WebSocket connections at peak?",
+      "hint": "connections",
+      "unit": "count",
+      "answer": 10000000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "accepted": [
+        7692307.692307692,
+        13000000
+      ],
+      "options": [],
+      "path": null,
+      "visuals": null,
+      "solution": [
+        "100M × 0.1 = 10M"
+      ],
+      "know": [
+        "App server: 100k+ concurrent connections"
+      ]
+    },
+    {
+      "skill": "ws_servers",
+      "kind": "int",
+      "prompt": "How many connection servers?",
+      "hint": "servers",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 100,
+        "exact": false,
+        "lo": 84,
+        "hi": 200
+      },
+      "accepted": [
+        84,
+        200
+      ],
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 100,
+          "icon": "connection",
+          "label": "servers at 100k connections",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "10M ÷ 100k ≈ 100"
+      ],
+      "know": [
+        "App server: 100k+ concurrent connections"
+      ]
+    },
+    {
+      "skill": "peak_rate",
+      "kind": "number",
+      "prompt": "Peak messages per second?",
+      "hint": "per second",
+      "unit": "rate",
+      "answer": 138888.8888888889,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "accepted": [
+        106837.60683760684,
+        180555.5555555556
+      ],
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "if each is a DB write: vs one primary",
+          "max": 20000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 138888.8888888889,
+          "warn": 10000
+        }
+      ],
+      "solution": [
+        "100M × 40 = 4B/day",
+        "÷ 10⁵ × 3 ≈ 120k/s"
+      ],
+      "know": [
+        "86,400 s/day ≈ 10⁵"
+      ]
+    },
+    {
+      "skill": "db_writes",
+      "kind": "choice",
+      "prompt": "Every message is persisted. At 139k/s, what does storage need?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "accepted": null,
+      "options": [
+        {
+          "label": "A queue in front of one primary.",
+          "correct": false,
+          "note": "A queue does not raise sustained write capacity."
+        },
+        {
+          "label": "One Postgres primary.",
+          "correct": false,
+          "note": "Missed bottleneck: 139k/s is past 10–20k writes/s."
+        },
+        {
+          "label": "Partition writes, e.g. by conversation id.",
+          "correct": true,
+          "note": "Right: sustained writes past one primary."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "label": "writes vs one primary",
+          "max": 20000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 138888.8888888889,
+          "warn": 10000
+        }
+      ],
+      "solution": [
+        "139k/s vs 10–20k per primary",
+        "≈ 10+ shards' worth"
+      ],
+      "know": [
+        "DB primary: 10–20k simple writes/s"
+      ]
+    },
+    {
+      "skill": "brokers",
+      "kind": "int",
+      "prompt": "Brokers needed for 139k/s messages, throughput only?",
+      "hint": "brokers (throughput only)",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 1,
+        "exact": false,
+        "lo": 1,
+        "hi": 3
+      },
+      "accepted": [
+        1,
+        3
+      ],
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 1,
+          "icon": "queue",
+          "label": "brokers for throughput",
+          "type": "nodes"
+        },
+        {
+          "label": "msgs vs one broker",
+          "max": 1000000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 138888.8888888889,
+          "warn": 800000
+        }
+      ],
+      "solution": [
+        "139k/s vs ~800k per broker → 1",
+        "run 3 anyway for replication"
+      ],
+      "know": [
+        "Kafka: ~1M msgs/s per broker, scale near 800k"
+      ]
+    },
+    {
+      "skill": "path_latency",
+      "kind": "number",
+      "prompt": "Server-side delivery latency in one region?",
+      "hint": "milliseconds",
+      "unit": "ms",
+      "answer": 4,
+      "full": 2,
+      "zero": 8,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "accepted": [
+        2,
+        8
+      ],
+      "options": [],
+      "path": {
+        "hops": [
+          {
+            "label": "sender's connection server",
+            "icon": "connection"
+          },
+          {
+            "label": "Kafka",
+            "icon": "queue"
+          },
+          {
+            "label": "recipient's connection server",
+            "icon": "connection"
+          }
+        ],
+        "type": "path"
+      },
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "hop to Kafka",
+              "ms": 0.5,
+              "icon": "server"
+            },
+            {
+              "label": "Kafka publish → consume",
+              "ms": 3,
+              "icon": "queue"
+            },
+            {
+              "label": "hop to socket",
+              "ms": 0.5,
+              "icon": "connection"
+            }
+          ],
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "Kafka publish to consume ≈ 1–5 ms",
+        "two same-AZ hops ≈ 1 ms",
+        "≈ 4 ms"
+      ],
+      "know": [
+        "Kafka: 1–5 ms end to end in region"
+      ]
+    },
+    {
+      "skill": "budget",
+      "kind": "number",
+      "prompt": "Same message, but the recipient is connected in another region. Rough server-side latency now?",
+      "hint": "milliseconds",
+      "unit": "ms",
+      "answer": 104,
+      "full": 1.5,
+      "zero": 5,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "accepted": [
+        69.33333333333333,
+        156
+      ],
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "in-region path",
+              "ms": 4,
+              "icon": "queue"
+            },
+            {
+              "label": "cross-region hop",
+              "ms": 100,
+              "icon": "globe"
+            }
+          ],
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "in-region path ≈ 4 ms",
+        "+ cross-region hop ≈ 100 ms",
+        "≈ 104 ms"
+      ],
+      "know": [
+        "Cross-region: 50–150 ms · cross-AZ: 1–2 ms · same AZ: \u003c 1 ms"
+      ]
+    }
+  ],
+  "sketch": {
+    "type": "sketch",
+    "components": [
+      {
+        "name": "Connection tier",
+        "count": "100 servers",
+        "reason": "connections, not CPU",
+        "icon": "connection"
+      },
+      {
+        "name": "Kafka",
+        "count": "3 brokers",
+        "reason": "replication, not throughput",
+        "icon": "queue"
+      },
+      {
+        "name": "Message store",
+        "count": "partitioned",
+        "reason": "139k/s writes",
+        "icon": "database"
+      },
+      {
+        "name": "Latency",
+        "count": "~4 ms / ~104 ms",
+        "reason": "same region / cross region",
+        "icon": "clock"
+      }
+    ]
+  },
+  "design": {
+    "prompt": "Non-functional requirements: messages arrive **in order within a conversation**, **99.9%** delivered within **1 s**, 99.95% availability. Which direction do you scale, and why? What tells you whether to scale reads or writes, and where is the contention?",
+    "context": [
+      {
+        "label": "Concurrent connections",
+        "value": "10M"
+      },
+      {
+        "label": "Connection servers",
+        "value": "100"
+      },
+      {
+        "label": "Peak messages",
+        "value": "139k/s"
+      },
+      {
+        "label": "Kafka brokers for throughput",
+        "value": "1"
+      },
+      {
+        "label": "In-region delivery, server side",
+        "value": "4 ms"
+      },
+      {
+        "label": "Cross-region delivery, server side",
+        "value": "104 ms"
+      }
+    ],
+    "points": [
+      {
+        "id": "partition_store",
+        "text": "Writes (~139k/s peak) are past one primary: partition the message store by conversation id",
+        "concept": "write_scaling",
+        "weight": 25
+      },
+      {
+        "id": "per_conversation_order",
+        "text": "Ordering only matters per conversation: key Kafka partitions and the store by conversation, so order comes from one partition",
+        "concept": "consistency",
+        "weight": 20
+      },
+      {
+        "id": "connection_tier",
+        "text": "Connection servers scale by open sockets (~100k each, 100 servers), with a presence map to route to the right one",
+        "concept": "partitioning",
+        "weight": 15
+      },
+      {
+        "id": "group_fanout",
+        "text": "Large groups: fan out through the queue (or on read) instead of synchronous writes to every member",
+        "concept": "async",
+        "weight": 15
+      },
+      {
+        "id": "cross_region",
+        "text": "A cross-region recipient adds ~100 ms, well inside 1 s: route between regions, no global sync",
+        "concept": "latency",
+        "weight": 10
+      },
+      {
+        "id": "signals",
+        "text": "Signals: consumer lag, connections per server vs 100k, write rate per shard",
+        "concept": "signals",
+        "weight": 15
+      }
+    ],
+    "flags": [
+      {
+        "id": "one_primary",
+        "text": "One database primary for all messages"
+      },
+      {
+        "id": "global_sequence",
+        "text": "A single global sequence for every message"
+      },
+      {
+        "id": "polling",
+        "text": "Clients poll for new messages instead of holding a connection"
+      }
+    ],
+    "model": "Peak traffic is about 139k/s messages, past what one primary sustains, so the message store is partitioned by conversation id. That also solves ordering: I only need order within a conversation, so keying both the Kafka topic and the store by conversation keeps each conversation on one partition and avoids a global sequence. The connection tier scales by sockets, about 100 servers at ~100k each, with a presence service mapping users to servers. Big groups fan out asynchronously through the queue. In-region delivery is ~4 ms and a cross-region recipient is ~104 ms, both far inside 1 s. I'd watch consumer lag, sockets per server, and writes per shard.",
+    "followUp": "A 50,000-member group gets a message. Walk me through the fan-out."
+  }
+}
