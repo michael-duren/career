@@ -153,6 +153,11 @@ linters:
       - path: ^internal/server/(leetgrinder|leetgrinder_todos|static)\.go$
         linters: [gosec]
         text: G710
+      # G404: Napkin rounds are regenerated from a stored seed (docs/napkin/spec.md, "Architecture"),
+      # so they need a seeded PRNG; nothing generated is secret.
+      - path: ^internal/napkin/
+        linters: [gosec]
+        text: G404
       # Tests repeat literals and build fixtures inline on purpose.
       - path: _test\.go
         linters:
