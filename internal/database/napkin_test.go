@@ -3,11 +3,61 @@ package database
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/michael-duren/career-strategy/internal/napkin/play"
 )
+
+// TestNapkinConcurrentAnswers races answers to one step: exactly one is stored and the rest get
+// ErrNapkinAnswered; on the last step, the round finishes once.
+func TestNapkinConcurrentAnswers(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	const racers = 8
+	r, err := s.CreateNapkinRound(ctx, "drill", "tier:1", 7, "2026", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	race := func(index int) []error {
+		errs := make([]error, racers)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for i := range racers {
+			wg.Go(func() {
+				<-start
+				errs[i] = s.SaveNapkinAnswer(ctx, r.ID, index, play.Answer{Skill: "nic", Tier: 1, Score: new(i), Points: i, Source: play.SourceAuto, Status: play.StatusFinal})
+			})
+		}
+		close(start)
+		wg.Wait()
+		return errs
+	}
+	for index := range 2 {
+		stored := 0
+		for _, err := range race(index) {
+			switch {
+			case err == nil:
+				stored++
+			case !errors.Is(err, ErrNapkinAnswered):
+				t.Fatalf("step %d: %v", index, err)
+			}
+		}
+		if stored != 1 {
+			t.Fatalf("step %d stored %d times", index, stored)
+		}
+	}
+	got, err := s.NapkinRound(ctx, r.ID)
+	if err != nil || len(got.Answers) != 2 || got.FinishedAt == nil {
+		t.Fatal(got, err)
+	}
+	// The round finished in the winning answer's transaction: no later racer moved the time.
+	var answeredAt time.Time
+	if err = s.DB.QueryRowContext(ctx, "SELECT answered_at FROM napkin_answers WHERE round_id=$1 AND step_index=1", r.ID).Scan(&answeredAt); err != nil || !answeredAt.Equal(*got.FinishedAt) {
+		t.Fatal("finished_at", got.FinishedAt, "answered_at", answeredAt, err)
+	}
+}
 
 func TestNapkinRoundLifecycle(t *testing.T) {
 	s := testStore(t)

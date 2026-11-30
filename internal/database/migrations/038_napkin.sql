@@ -22,7 +22,7 @@ CREATE TABLE napkin_answers (
   tier        INT NOT NULL,
   raw         TEXT,                    -- answer text; null when skipped; up to 3,000 chars for design steps
   value       DOUBLE PRECISION,
-  score       INT,                     -- null while grade_status = 'pending'
+  score       INT,                     -- null when skipped, while grade_status = 'pending', and on a design step until graded or its self-check is saved
   points      INT NOT NULL DEFAULT 0,
   grade_source TEXT NOT NULL DEFAULT 'auto' CHECK (grade_source IN ('auto', 'self', 'ai')),
   grade_status TEXT NOT NULL DEFAULT 'final' CHECK (grade_status IN ('final', 'pending', 'failed')),

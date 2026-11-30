@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/michael-duren/career-strategy/internal/napkin"
 	"github.com/michael-duren/career-strategy/internal/napkin/scenarios"
@@ -299,6 +301,38 @@ func TestGrade(t *testing.T) {
 	}
 }
 
+func TestGradePointsByTier(t *testing.T) {
+	cases := []struct {
+		skill    string
+		tier     int
+		openBook bool
+		points   int
+	}{
+		{"per_sec", 1, false, 10},
+		{"avg_rate", 2, false, 15},
+		{"path_latency", 3, false, 20},
+		{"db_reads", 4, false, 25},
+		{"per_sec", 1, true, 8},       // 7.5 rounds up
+		{"avg_rate", 2, true, 11},     // 11.25
+		{"path_latency", 3, true, 15}, // 15
+		{"db_reads", 4, true, 19},     // 18.75
+	}
+	for _, c := range cases {
+		st, err := skills.Generate(c.skill, 3, napkin.SheetVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Kind != skills.KindNumber {
+			t.Fatalf("%s is not a number step", c.skill)
+		}
+		step := Step{Step: st, Tier: c.tier}
+		a, err := step.Grade(Submission{Raw: new(napkin.FormatUnit(st.Answer, st.Unit)), OpenBook: c.openBook})
+		if err != nil || a.Score == nil || *a.Score != 100 || a.Points != c.points || a.Tier != c.tier {
+			t.Errorf("%s tier %d open book %v: %+v %v, want %d points", c.skill, c.tier, c.openBook, a, err, c.points)
+		}
+	}
+}
+
 func TestCheckTicks(t *testing.T) {
 	r, err := Build(Template{Kind: KindScenario, Scenario: "shortener"}, 3, napkin.SheetVersion, Progress{})
 	if err != nil {
@@ -332,6 +366,86 @@ var answerKeyFields = []string{
 	`"followUp"`, `"context"`, `"Options"`,
 }
 
+// questionLeak returns the first answer-key value of step s that the question JSON raw carries:
+// the formatted truth or the number itself, an option note, a solution line, or the design
+// rubric (ids, texts, context, model answer, follow-up). It returns "" when there is none.
+func questionLeak(t *testing.T, raw []byte, s Step) string {
+	t.Helper()
+	var texts, tokens, ids []string
+	var numbers []float64
+	switch s.Kind {
+	case skills.KindNumber:
+		tokens = append(tokens, napkin.FormatUnit(s.Answer, s.Unit))
+		numbers = append(numbers, s.Answer)
+	case skills.KindInt:
+		numbers = append(numbers, float64(s.Int.Answer))
+	case skills.KindChoice:
+		for _, o := range s.Options {
+			texts = append(texts, o.Note)
+		}
+	}
+	// Short solution lines are generic verdicts ("shard"), and some echo an option label every
+	// question shows; neither is checked.
+	for _, line := range s.Solution {
+		if utf8.RuneCountInString(line) >= 12 && !slices.ContainsFunc(s.Options, func(o napkin.Option) bool { return strings.Contains(o.Label, line) }) {
+			texts = append(texts, line)
+		}
+	}
+	if d := s.Design; d != nil {
+		texts = append(texts, d.Model, d.FollowUp)
+		for _, p := range d.Points {
+			ids, texts = append(ids, p.ID), append(texts, p.Text)
+		}
+		for _, f := range d.Flags {
+			ids, texts = append(ids, f.ID), append(texts, f.Text)
+		}
+		for _, c := range d.Context {
+			texts = append(texts, c.Label+" · "+c.Value)
+		}
+	}
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var walk func(key string, v any) string
+	walk = func(key string, v any) string {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, child := range x {
+				if leak := walk(k, child); leak != "" {
+					return leak
+				}
+			}
+		case []any:
+			for _, child := range x {
+				if leak := walk(key, child); leak != "" {
+					return leak
+				}
+			}
+		case string:
+			if slices.Contains(ids, x) {
+				return "rubric id " + x
+			}
+			for _, token := range tokens {
+				if regexp.MustCompile(`(^|[^\pL\pN.])` + regexp.QuoteMeta(token) + `($|[^\pL\pN.])`).MatchString(x) {
+					return "the answer " + strconv.Quote(token)
+				}
+			}
+			for _, text := range texts {
+				if text != "" && strings.Contains(x, text) {
+					return strconv.Quote(text)
+				}
+			}
+		case float64:
+			if key != "index" && key != "tier" && slices.Contains(numbers, x) {
+				return "the answer " + strconv.FormatFloat(x, 'g', -1, 64)
+			}
+		}
+		return ""
+	}
+	return walk("", doc)
+}
+
 func TestQuestionsCarryNoAnswerKey(t *testing.T) {
 	rounds := make([]Round, 0, 5*len(scenarios.Scenarios())+len(skills.Skills()))
 	for _, s := range scenarios.Scenarios() {
@@ -350,6 +464,16 @@ func TestQuestionsCarryNoAnswerKey(t *testing.T) {
 		}
 		rounds = append(rounds, r)
 	}
+	everyTierOpen := Compute(slices.Concat(repeat(5, counted("nic", 1, 100)), repeat(5, counted("avg_rate", 2, 100)), repeat(5, counted("fanout", 3, 100))))
+	for seed := range uint64(5) {
+		for _, tmpl := range []Template{{Kind: KindDrill, Tier: 1}, {Kind: KindDrill, Tier: 2}, {Kind: KindDrill, Tier: 3}, {Kind: KindDrill, Tier: 4}, {Kind: KindDrill}} {
+			r, err := Build(tmpl, seed, napkin.SheetVersion, everyTierOpen)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rounds = append(rounds, r)
+		}
+	}
 	for _, r := range rounds {
 		for i, s := range r.Steps {
 			raw, err := json.Marshal(r.Question(i, i))
@@ -362,12 +486,8 @@ func TestQuestionsCarryNoAnswerKey(t *testing.T) {
 					t.Fatalf("%s step %d question carries %s: %s", s.Skill, i, key, text)
 				}
 			}
-			if s.Kind == skills.KindChoice {
-				for _, o := range s.Options {
-					if o.Note != "" && strings.Contains(text, o.Note) {
-						t.Fatalf("choice question carries a note: %s", text)
-					}
-				}
+			if leak := questionLeak(t, raw, s); leak != "" {
+				t.Fatalf("%s step %d question carries %s: %s", s.Skill, i, leak, text)
 			}
 			if !strings.Contains(text, `"options":[`) {
 				t.Fatalf("options not an array: %s", text)

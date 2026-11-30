@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/modules"
@@ -94,6 +96,193 @@ func noAnswerKey(t *testing.T, body string) {
 		if strings.Contains(body, key) {
 			t.Fatalf("unanswered round carries %s: %s", key, body)
 		}
+	}
+}
+
+// napkinSecrets are the answer-key values of the steps not yet answered: texts that must not
+// appear in any string, formatted answers that must not appear as a whole token, ids no string
+// may equal, and numbers no numeric field may hold.
+type napkinSecrets struct {
+	texts   []string
+	tokens  []string
+	ids     []string
+	numbers []float64
+}
+
+// minSecretText is the shortest solution line checked: shorter lines are generic verdicts
+// ("shard"). Lines that echo an option label, which every question shows, are not checked either.
+const minSecretText = 12
+
+// containsToken reports whether text appears in s with no letter, digit or point either side.
+func containsToken(s, text string) bool {
+	return regexp.MustCompile(`(^|[^\pL\pN.])` + regexp.QuoteMeta(text) + `($|[^\pL\pN.])`).MatchString(s)
+}
+
+// hiddenSecrets collects the answer key of every step from index from on.
+func hiddenSecrets(r play.Round, from int) napkinSecrets {
+	var s napkinSecrets
+	for _, st := range r.Steps[from:] {
+		switch st.Kind {
+		case skills.KindNumber:
+			s.tokens = append(s.tokens, napkin.FormatUnit(st.Answer, st.Unit))
+			s.numbers = append(s.numbers, st.Answer)
+		case skills.KindInt:
+			s.numbers = append(s.numbers, float64(st.Int.Answer))
+		case skills.KindChoice:
+			for _, o := range st.Options {
+				s.texts = append(s.texts, o.Note)
+			}
+		case play.KindDesign:
+		}
+		for _, line := range st.Solution {
+			if utf8.RuneCountInString(line) >= minSecretText && !slices.ContainsFunc(st.Options, func(o napkin.Option) bool { return strings.Contains(o.Label, line) }) {
+				s.texts = append(s.texts, line)
+			}
+		}
+		if d := st.Design; d != nil {
+			s.texts = append(s.texts, d.Model, d.FollowUp)
+			for _, p := range d.Points {
+				s.ids, s.texts = append(s.ids, p.ID), append(s.texts, p.Text)
+			}
+			for _, f := range d.Flags {
+				s.ids, s.texts = append(s.ids, f.ID), append(s.texts, f.Text)
+			}
+			for _, c := range d.Context {
+				s.texts = append(s.texts, c.Label+" · "+c.Value)
+			}
+		}
+	}
+	return s
+}
+
+// numericKeys may hold any number: they count steps, not answers.
+var numericKeys = []string{"id", "index", "tier", "stepCount"}
+
+// noLeak fails when body, outside the reveals and summary of answered steps, carries a value of
+// the answer key of a step not yet answered.
+func noLeak(t *testing.T, label string, body []byte, secrets napkinSecrets) {
+	t.Helper()
+	var doc any
+	mustUnmarshal(t, body, &doc)
+	var walk func(key string, v any)
+	walk = func(key string, v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, child := range x {
+				if k != "reveal" && k != "summary" {
+					walk(k, child)
+				}
+			}
+		case []any:
+			for _, child := range x {
+				walk(key, child)
+			}
+		case string:
+			for _, id := range secrets.ids {
+				if x == id {
+					t.Fatalf("%s: %q carries rubric id %q: %s", label, key, id, body)
+				}
+			}
+			for _, token := range secrets.tokens {
+				if containsToken(x, token) {
+					t.Fatalf("%s: %q carries answer %q: %s", label, key, token, body)
+				}
+			}
+			for _, text := range secrets.texts {
+				if text != "" && strings.Contains(x, text) {
+					t.Fatalf("%s: %q carries %q: %s", label, key, text, body)
+				}
+			}
+		case float64:
+			if !slices.Contains(numericKeys, key) && slices.Contains(secrets.numbers, x) {
+				t.Fatalf("%s: %q carries answer %v: %s", label, key, x, body)
+			}
+		}
+	}
+	walk("", doc)
+}
+
+// TestNapkinNoAnswerValuesBeforeAnswering plays tier, mixed and scenario rounds and checks every
+// body sent before a step is answered for that step's answer key: starts, the current round,
+// mid-round replays, `next` questions, the design question and the 400 and 409 errors.
+func TestNapkinNoAnswerValuesBeforeAnswering(t *testing.T) {
+	c, db := newNapkinClient(t)
+	ctx := context.Background()
+	for _, start := range [][2]string{{"drill", "tier:1"}, {"drill", "mixed"}, {"scenario", "shortener"}, {"scenario", "chat"}} {
+		w := c.post("/api/napkin/rounds", map[string]string{"kind": start[0], "template": start[1]})
+		c.want(w, 201, nil)
+		var v napkinView
+		mustUnmarshal(t, w.Body.Bytes(), &v)
+		saved, err := db.NapkinRound(ctx, v.ID)
+		noErr(t, err)
+		tmpl, err := play.ParseTemplate(saved.Kind, saved.Template)
+		noErr(t, err)
+		before, err := db.NapkinAnswers(ctx, &saved.StartedAt)
+		noErr(t, err)
+		round, err := play.Build(tmpl, uint64(saved.Seed), saved.SheetVersion, play.Compute(before))
+		noErr(t, err)
+		label := start[1]
+		noLeak(t, label+" start", w.Body.Bytes(), hiddenSecrets(round, 0))
+		noLeak(t, label+" current", c.get("/api/napkin/rounds/current").Body.Bytes(), hiddenSecrets(round, 0))
+
+		for i, st := range round.Steps {
+			secrets := hiddenSecrets(round, i)
+			check := func(what string, w *httptest.ResponseRecorder, code int) {
+				t.Helper()
+				c.want(w, code, nil)
+				noLeak(t, fmt.Sprintf("%s step %d %s", label, i, what), w.Body.Bytes(), secrets)
+			}
+			check("replay", c.get(fmt.Sprintf("/api/napkin/rounds/%d", v.ID)), 200)
+			check("read unanswered", c.get(stepURL(v.ID, i)), 409)
+			if i+1 < len(round.Steps) {
+				check("read past", c.get(stepURL(v.ID, i+1)), 409)
+				check("answer past", c.post(stepURL(v.ID, i+1), map[string]any{"raw": "lots"}), 409)
+				check("ticks past", c.post(stepURL(v.ID, i+1)+"/ticks", map[string]any{"points": []string{"signals"}}), 409)
+			}
+			check("ticks unanswered", c.post(stepURL(v.ID, i)+"/ticks", map[string]any{"points": []string{"signals"}, "flags": []string{"bogus"}}), 409)
+			switch st.Kind {
+			case skills.KindChoice:
+				check("bad answer", c.post(stepURL(v.ID, i), map[string]any{"option": 7}), 400)
+			case play.KindDesign:
+				check("bad answer", c.post(stepURL(v.ID, i), map[string]any{"raw": "  "}), 400)
+			default:
+				check("bad answer", c.post(stepURL(v.ID, i), map[string]any{"raw": "lots"}), 400)
+			}
+			w := c.post(stepURL(v.ID, i), map[string]any{"skip": true})
+			c.want(w, 200, nil)
+			if i+1 < len(round.Steps) {
+				noLeak(t, fmt.Sprintf("%s step %d next", label, i), w.Body.Bytes(), hiddenSecrets(round, i+1))
+			}
+		}
+	}
+}
+
+// TestNapkinOrderBeforeValidation checks that a step not yet reached answers 409 before its
+// answer or ticks are validated, so a 400 cannot reveal its kind, unit or rubric.
+func TestNapkinOrderBeforeValidation(t *testing.T) {
+	c, _ := newNapkinClient(t)
+	v := c.start("scenario", "shortener")
+	design := v.StepCount - 1
+	for _, path := range []string{stepURL(v.ID, 1), stepURL(v.ID, design)} {
+		for _, body := range []map[string]any{{"raw": "lots"}, {"option": 9}, {"raw": "  "}, {}} {
+			w := c.post(path, body)
+			if w.Code != 409 || !strings.Contains(w.Body.String(), database.ErrNapkinOutOfOrder.Error()) {
+				t.Fatalf("POST %s %v: %d %s", path, body, w.Code, w.Body.String())
+			}
+		}
+	}
+	// A guessed rubric id, an unknown one, and ticks on a step that takes none all answer 409.
+	for _, n := range []int{0, design} {
+		for _, body := range []map[string]any{{"points": []string{"read_path"}}, {"points": []string{"bogus"}}, {"flags": []string{"write_queue"}}} {
+			if w := c.post(stepURL(v.ID, n)+"/ticks", body); w.Code != 409 {
+				t.Fatalf("ticks on unanswered step %d %v: %d %s", n, body, w.Code, w.Body.String())
+			}
+		}
+	}
+	// An answered step answers 409 too, whatever is sent.
+	c.want(c.post(stepURL(v.ID, 0), map[string]any{"skip": true}), 200, nil)
+	if w := c.post(stepURL(v.ID, 0), map[string]any{"raw": "lots"}); w.Code != 409 || !strings.Contains(w.Body.String(), database.ErrNapkinAnswered.Error()) {
+		t.Fatalf("answered step: %d %s", w.Code, w.Body.String())
 	}
 }
 

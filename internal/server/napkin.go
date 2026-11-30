@@ -228,6 +228,16 @@ func (s *Server) answerNapkinStep(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Check the order before grading: a grading error on a step not yet shown would say what kind
+	// of answer it takes. SaveNapkinAnswer checks again under a row lock.
+	if answered := len(round.saved.Answers); n != answered {
+		message := database.ErrNapkinOutOfOrder.Error()
+		if n < answered {
+			message = database.ErrNapkinAnswered.Error()
+		}
+		respondError(w, 409, message)
+		return
+	}
 	answer, err := round.round.Steps[n].Grade(sub)
 	if inputErr, isInput := errors.AsType[*play.InputError](err); isInput {
 		respondError(w, 400, inputErr.Message)
@@ -273,6 +283,11 @@ func (s *Server) tickNapkinStep(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// An unanswered step answers 409 before its ticks are checked, so its rubric cannot be probed.
+	if n >= len(round.saved.Answers) {
+		respondError(w, 409, "Answer the design step before ticking")
+		return
+	}
 	ticks, score, err := round.round.Steps[n].CheckTicks(play.Ticks{Points: input.Points, Flags: input.Flags})
 	if inputErr, isInput := errors.AsType[*play.InputError](err); isInput {
 		respondError(w, 400, inputErr.Message)
@@ -280,10 +295,6 @@ func (s *Server) tickNapkinStep(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		failure(w, err)
-		return
-	}
-	if n >= len(round.saved.Answers) {
-		respondError(w, 409, "Answer the design step before ticking")
 		return
 	}
 	err = s.db.SaveNapkinTicks(r.Context(), round.saved.ID, n, ticks, input.Save, score)

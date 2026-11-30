@@ -1,7 +1,8 @@
 # Napkin math
 
-Status: in progress. The engine (`internal/napkin`), storage, API and module registration are built; the
-pages are not yet. Module id `napkin`, label **Napkin math**, short **NAPKIN**, route `/napkin`.
+Status: in progress. The engine (`internal/napkin`), storage, API and module registration are built;
+`/napkin` is a placeholder until the play page lands, and the other pages are not built yet. Module id
+`napkin`, label **Napkin math**, short **NAPKIN**, route `/napkin`.
 
 **Reference:** `docs/napkin/reference/poc.html`, a self-contained prototype (open it in a browser). It is
 the behavior and content reference. Its look is close to Architect but not exact: the build must use the
@@ -116,7 +117,8 @@ type, the value as read appears under the field ("= 1.2k/s").
 
 **Points (XP):** score × tier multiplier (1, 1.5, 2, 2.5, 3) ÷ 10. Opening the numbers sheet while a
 question is unanswered marks it **open book** (×0.75). Open-book answers at tiers 4–5 don't count toward
-unlocking. Skipped questions score nothing and are not recorded.
+unlocking. Skipped questions score nothing: they are stored with `skipped = true` (so the round can
+show their reveal) and left out of progress.
 
 ## Design questions
 
@@ -419,6 +421,9 @@ answers. Keyboard: Enter submits and advances; 1–3 or A–C pick an option.
 
 ### Storage
 
+The app is single-user, like the rest of the workspace: rounds and answers have no user column and no
+per-user scoping.
+
 Migration `038_napkin.sql`:
 
 ```sql
@@ -439,7 +444,7 @@ CREATE TABLE napkin_answers (
   tier        INT NOT NULL,
   raw         TEXT,                    -- answer text; null when skipped; up to 3,000 chars for design steps
   value       DOUBLE PRECISION,
-  score       INT,                     -- null while grade_status = 'pending'
+  score       INT,                     -- null when skipped, while grade_status = 'pending', and on a design step until graded or its self-check is saved
   points      INT NOT NULL DEFAULT 0,
   grade_source TEXT NOT NULL DEFAULT 'auto' CHECK (grade_source IN ('auto', 'self', 'ai')),
   grade_status TEXT NOT NULL DEFAULT 'final' CHECK (grade_status IN ('final', 'pending', 'failed')),
@@ -462,9 +467,9 @@ with `grade_status = 'pending'`, so a restart resumes grading.
 
 | Method | Path | Does |
 | --- | --- | --- |
-| `POST` | `/api/napkin/rounds` | `{ kind, template }` → the round id, title, scenario facts and every step's prompt, kind of answer, icon, unit, options and request path. No answers. |
+| `POST` | `/api/napkin/rounds` | `{ kind, template }` → the round id, title, scenario facts, `stepCount`, and the first step's prompt, kind of answer, icon, unit, options and request path. No answers. |
 | `GET` | `/api/napkin/rounds/current` | the unfinished round, if any, with the reveals already answered |
-| `POST` | `/api/napkin/rounds/{id}/steps/{n}` | `{ raw }`, `{ option }` or `{ skip: true }`, plus `openBook` → score, points, verdict, truth, accepted range, worked lines, numbers to know, visual objects; the last step also returns the summary and sketch |
+| `POST` | `/api/napkin/rounds/{id}/steps/{n}` | `{ raw }`, `{ option }` or `{ skip: true }`, plus `openBook` → `{ reveal, next, finished, summary }`: the reveal (score, points, verdict, truth, accepted range, worked lines, numbers to know, visual objects), the next step's question (null after the last), and once finished the summary with the sketch |
 | `GET` | `/api/napkin/rounds/{id}/steps/{n}` | one step's reveal; a design step reports `status: graded \| pending \| failed \| self`, and the client polls it while `pending` |
 | `POST` | `/api/napkin/rounds/{id}/steps/{n}/ticks` | `{ points: [ids], flags: [ids], save }` → your ticks; with `save` in self-check, the computed self-check score |
 | `POST` | `/api/napkin/rounds/{id}/steps/{n}/regrade` | queue AI grading again after a failure |
@@ -485,7 +490,8 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
 - Steps are answered in order: answering a later step, or reading the reveal of an unanswered one, returns 409.
 - A design step's question carries the capacity sketch only once the steps before it are answered, since the
   sketch holds their answers.
-- Until AI grading lands, a design answer is stored as a self-check (`grade_source = 'self'`, status `self`);
+- Until AI grading lands, a design answer is stored as a self-check (`grade_source = 'self'`,
+  `grade_status = 'final'`; the API reports its status as `self`);
   `ticks` with `save` stores the self-check score and locks the ticks (409 after).
 - A drill's skills are drawn with weights from the answers given before the round started, so a round
   regenerates the same way however many answers come later.
