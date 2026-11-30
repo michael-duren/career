@@ -1,0 +1,3561 @@
+[
+  {
+    "skill": "base_n",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      7,
+      7
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "A monotonic counter will reach **35M** IDs. How many **base16** characters does the largest ID need?",
+      "hint": "characters (a whole number)",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 7,
+        "exact": true,
+        "lo": 7,
+        "hi": 7
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "base": 16,
+          "length": 7,
+          "type": "chars"
+        }
+      ],
+      "solution": [
+        "log₁₀(3.5×10⁷) ≈ 7.54",
+        "÷ log₁₀(16) ≈ 1.20 → 6.27",
+        "round up → 7",
+        "check: 16⁶ ≈ 1.68×10⁷ \u003c 3.5×10⁷ ≤ 16⁷ ≈ 2.68×10⁸"
+      ],
+      "know": [
+        "log₁₀ 16 ≈ 1.20"
+      ]
+    }
+  },
+  {
+    "skill": "base_n",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      3,
+      3
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "A monotonic counter will reach **100k** IDs. How many **base62** characters does the largest ID need?",
+      "hint": "characters (a whole number)",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 3,
+        "exact": true,
+        "lo": 3,
+        "hi": 3
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "base": 62,
+          "length": 3,
+          "type": "chars"
+        }
+      ],
+      "solution": [
+        "log₁₀(10⁵) ≈ 5.00",
+        "÷ log₁₀(62) ≈ 1.79 → 2.79",
+        "round up → 3",
+        "check: 62² ≈ 3.84×10³ \u003c 10⁵ ≤ 62³ ≈ 2.38×10⁵"
+      ],
+      "know": [
+        "log₁₀ 62 ≈ 1.79 · 6 chars ≈ 57B, 7 chars ≈ 3.5T"
+      ]
+    }
+  },
+  {
+    "skill": "base_n",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      5,
+      5
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "A monotonic counter will reach **35M** IDs. How many **base62** characters does the largest ID need?",
+      "hint": "characters (a whole number)",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 5,
+        "exact": true,
+        "lo": 5,
+        "hi": 5
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "base": 62,
+          "length": 5,
+          "type": "chars"
+        }
+      ],
+      "solution": [
+        "log₁₀(3.5×10⁷) ≈ 7.54",
+        "÷ log₁₀(62) ≈ 1.79 → 4.21",
+        "round up → 5",
+        "check: 62⁴ ≈ 1.48×10⁷ \u003c 3.5×10⁷ ≤ 62⁵ ≈ 9.16×10⁸"
+      ],
+      "know": [
+        "log₁₀ 62 ≈ 1.79 · 6 chars ≈ 57B, 7 chars ≈ 3.5T"
+      ]
+    }
+  },
+  {
+    "skill": "size_total",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      38461538461.53846,
+      65000000000
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**10M** product listings at **5 KB** each. Total size?",
+      "hint": "with a unit: GB, TB…",
+      "unit": "bytes",
+      "answer": 50000000000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one DB instance (64 TiB)",
+          "max": 70400000000000,
+          "type": "meter",
+          "unit": "bytes",
+          "value": 50000000000,
+          "warn": 50000000000000
+        }
+      ],
+      "solution": [
+        "10⁷ × 5000 B = 5×10¹⁰ B",
+        "≈ 50 GB",
+        "fits one DB instance (64 TiB) easily"
+      ],
+      "know": [
+        "10⁹ B = 1 GB · 10¹² B = 1 TB",
+        "DB: 64 TiB per instance, shard near 50 TiB"
+      ]
+    }
+  },
+  {
+    "skill": "size_total",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      384615384615.3846,
+      650000000000
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**1B** short links at **500 B** each. Total size?",
+      "hint": "with a unit: GB, TB…",
+      "unit": "bytes",
+      "answer": 500000000000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one DB instance (64 TiB)",
+          "max": 70400000000000,
+          "type": "meter",
+          "unit": "bytes",
+          "value": 500000000000,
+          "warn": 50000000000000
+        }
+      ],
+      "solution": [
+        "10⁹ × 500 B = 5×10¹¹ B",
+        "≈ 500 GB",
+        "fits one DB instance (64 TiB) easily"
+      ],
+      "know": [
+        "10⁹ B = 1 GB · 10¹² B = 1 TB",
+        "DB: 64 TiB per instance, shard near 50 TiB"
+      ]
+    }
+  },
+  {
+    "skill": "size_total",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      384615384615.3846,
+      650000000000
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**1B** short links at **500 B** each. Total size?",
+      "hint": "with a unit: GB, TB…",
+      "unit": "bytes",
+      "answer": 500000000000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one DB instance (64 TiB)",
+          "max": 70400000000000,
+          "type": "meter",
+          "unit": "bytes",
+          "value": 500000000000,
+          "warn": 50000000000000
+        }
+      ],
+      "solution": [
+        "10⁹ × 500 B = 5×10¹¹ B",
+        "≈ 500 GB",
+        "fits one DB instance (64 TiB) easily"
+      ],
+      "know": [
+        "10⁹ B = 1 GB · 10¹² B = 1 TB",
+        "DB: 64 TiB per instance, shard near 50 TiB"
+      ]
+    }
+  },
+  {
+    "skill": "per_sec",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      890.3133903133903,
+      1504.6296296296296
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**100M** rides a day. Average per second?",
+      "hint": "per second",
+      "unit": "rate",
+      "answer": 1157.4074074074074,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": null,
+      "solution": [
+        "100M ÷ 86,400 s",
+        "≈ 100M ÷ 10⁵ = 1k/s",
+        "(exact 1.16k/s; the shortcut runs ~15% high, fine)"
+      ],
+      "know": [
+        "86,400 s/day ≈ 10⁵"
+      ]
+    }
+  },
+  {
+    "skill": "per_sec",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      44.515669515669515,
+      75.2314814814815
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**5M** API calls a day. Average per second?",
+      "hint": "per second",
+      "unit": "rate",
+      "answer": 57.870370370370374,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": null,
+      "solution": [
+        "5M ÷ 86,400 s",
+        "≈ 5M ÷ 10⁵ = 50/s",
+        "(exact 57.9/s; the shortcut runs ~15% high, fine)"
+      ],
+      "know": [
+        "86,400 s/day ≈ 10⁵"
+      ]
+    }
+  },
+  {
+    "skill": "per_sec",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      890.3133903133903,
+      1504.6296296296296
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**100M** API calls a day. Average per second?",
+      "hint": "per second",
+      "unit": "rate",
+      "answer": 1157.4074074074074,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": null,
+      "solution": [
+        "100M ÷ 86,400 s",
+        "≈ 100M ÷ 10⁵ = 1k/s",
+        "(exact 1.16k/s; the shortcut runs ~15% high, fine)"
+      ],
+      "know": [
+        "86,400 s/day ≈ 10⁵"
+      ]
+    }
+  },
+  {
+    "skill": "nic",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      480769.23076923075,
+      812500
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "One server has a **50 Gbps** NIC. Responses average **10 KB**. Max responses/s on bandwidth alone?",
+      "hint": "responses per second",
+      "unit": "rate",
+      "answer": 625000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "gbps": 50,
+          "size": 10000,
+          "type": "pipe"
+        }
+      ],
+      "solution": [
+        "50 Gbps ÷ 8 = 6.25 GB/s",
+        "÷ 10 KB = 625k/s"
+      ],
+      "know": [
+        "Networks are quoted in bits: ÷ 8 for bytes",
+        "App server: 25 Gbps NIC"
+      ]
+    }
+  },
+  {
+    "skill": "nic",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      240384.61538461538,
+      406250
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "One server has a **25 Gbps** NIC. Responses average **10 KB**. Max responses/s on bandwidth alone?",
+      "hint": "responses per second",
+      "unit": "rate",
+      "answer": 312500,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "gbps": 25,
+          "size": 10000,
+          "type": "pipe"
+        }
+      ],
+      "solution": [
+        "25 Gbps ÷ 8 = 3.13 GB/s",
+        "÷ 10 KB = 313k/s"
+      ],
+      "know": [
+        "Networks are quoted in bits: ÷ 8 for bytes",
+        "App server: 25 Gbps NIC"
+      ]
+    }
+  },
+  {
+    "skill": "nic",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      240384.61538461538,
+      406250
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "One server has a **25 Gbps** NIC. Responses average **10 KB**. Max responses/s on bandwidth alone?",
+      "hint": "responses per second",
+      "unit": "rate",
+      "answer": 312500,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "gbps": 25,
+          "size": 10000,
+          "type": "pipe"
+        }
+      ],
+      "solution": [
+        "25 Gbps ÷ 8 = 3.13 GB/s",
+        "÷ 10 KB = 313k/s"
+      ],
+      "know": [
+        "Networks are quoted in bits: ÷ 8 for bytes",
+        "App server: 25 Gbps NIC"
+      ]
+    }
+  },
+  {
+    "skill": "avg_rate",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      89031.33903133903,
+      150462.96296296298
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**100M** daily active users each make **100** messages a day. Average messages per second?",
+      "hint": "per second",
+      "unit": "rate",
+      "answer": 115740.74074074074,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": null,
+      "solution": [
+        "100M × 100 = 10B/day",
+        "÷ 10⁵ s ≈ 100k/s (exact 116k/s)"
+      ],
+      "know": [
+        "86,400 s/day ≈ 10⁵"
+      ]
+    }
+  },
+  {
+    "skill": "avg_rate",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      178.06267806267806,
+      300.925925925926
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**10M** daily active users each make **2** posts a day. Average posts per second?",
+      "hint": "per second",
+      "unit": "rate",
+      "answer": 231.4814814814815,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": null,
+      "solution": [
+        "10M × 2 = 20M/day",
+        "÷ 10⁵ s ≈ 200/s (exact 231/s)"
+      ],
+      "know": [
+        "86,400 s/day ≈ 10⁵"
+      ]
+    }
+  },
+  {
+    "skill": "avg_rate",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      1780.6267806267806,
+      3009.259259259259
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**10M** daily active users each make **20** messages a day. Average messages per second?",
+      "hint": "per second",
+      "unit": "rate",
+      "answer": 2314.814814814815,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": null,
+      "solution": [
+        "10M × 20 = 200M/day",
+        "÷ 10⁵ s ≈ 2k/s (exact 2.31k/s)"
+      ],
+      "know": [
+        "86,400 s/day ≈ 10⁵"
+      ]
+    }
+  },
+  {
+    "skill": "peak_rate",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      445156.69515669515,
+      752314.8148148148
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**100M** DAU, **100** messages each per day, and the busiest hour runs **5×** the average. Peak messages/s?",
+      "hint": "per second",
+      "unit": "rate",
+      "answer": 578703.7037037037,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": null,
+      "solution": [
+        "average ≈ 10B ÷ 10⁵ ≈ 100k/s",
+        "× 5 ≈ 500k/s (exact 579k/s)",
+        "if these are DB writes: above 10k/s, start thinking about write scaling"
+      ],
+      "know": [
+        "86,400 s/day ≈ 10⁵",
+        "DB primary: 10–20k simple writes/s"
+      ]
+    }
+  },
+  {
+    "skill": "peak_rate",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      2670.940170940171,
+      4513.888888888889
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**50M** DAU, **2** posts each per day, and the busiest hour runs **3×** the average. Peak posts/s?",
+      "hint": "per second",
+      "unit": "rate",
+      "answer": 3472.222222222222,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": null,
+      "solution": [
+        "average ≈ 100M ÷ 10⁵ ≈ 1k/s",
+        "× 3 ≈ 3k/s (exact 3.47k/s)",
+        "if these are DB writes: one primary handles this"
+      ],
+      "know": [
+        "86,400 s/day ≈ 10⁵",
+        "DB primary: 10–20k simple writes/s"
+      ]
+    }
+  },
+  {
+    "skill": "peak_rate",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      89031.33903133903,
+      150462.96296296298
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**50M** DAU, **20** messages each per day, and the busiest hour runs **10×** the average. Peak messages/s?",
+      "hint": "per second",
+      "unit": "rate",
+      "answer": 115740.74074074074,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": null,
+      "solution": [
+        "average ≈ 1B ÷ 10⁵ ≈ 10k/s",
+        "× 10 ≈ 100k/s (exact 116k/s)",
+        "if these are DB writes: above 10k/s, start thinking about write scaling"
+      ],
+      "know": [
+        "86,400 s/day ≈ 10⁵",
+        "DB primary: 10–20k simple writes/s"
+      ]
+    }
+  },
+  {
+    "skill": "read_rate",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      38461.53846153846,
+      65000
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "Writes run at **5k/s** and the service is read-heavy at **10:1** reads to writes. Reads per second?",
+      "hint": "reads per second",
+      "unit": "rate",
+      "answer": 50000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one DB node (~50k reads/s)",
+          "max": 50000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 50000,
+          "warn": 40000
+        }
+      ],
+      "solution": [
+        "5k/s × 10 = 50k/s",
+        "under one DB's ~50k reads/s"
+      ],
+      "know": [
+        "DB: up to 50k reads/s per node",
+        "Cache: 100k–200k ops/s per node"
+      ]
+    }
+  },
+  {
+    "skill": "read_rate",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      15384.615384615385,
+      26000
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "Writes run at **2k/s** and the service is read-heavy at **10:1** reads to writes. Reads per second?",
+      "hint": "reads per second",
+      "unit": "rate",
+      "answer": 20000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one DB node (~50k reads/s)",
+          "max": 50000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 20000,
+          "warn": 40000
+        }
+      ],
+      "solution": [
+        "2k/s × 10 = 20k/s",
+        "under one DB's ~50k reads/s"
+      ],
+      "know": [
+        "DB: up to 50k reads/s per node",
+        "Cache: 100k–200k ops/s per node"
+      ]
+    }
+  },
+  {
+    "skill": "read_rate",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      15384.615384615385,
+      26000
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "Writes run at **2k/s** and the service is read-heavy at **10:1** reads to writes. Reads per second?",
+      "hint": "reads per second",
+      "unit": "rate",
+      "answer": 20000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one DB node (~50k reads/s)",
+          "max": 50000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 20000,
+          "warn": 40000
+        }
+      ],
+      "solution": [
+        "2k/s × 10 = 20k/s",
+        "under one DB's ~50k reads/s"
+      ],
+      "know": [
+        "DB: up to 50k reads/s per node",
+        "Cache: 100k–200k ops/s per node"
+      ]
+    }
+  },
+  {
+    "skill": "bandwidth",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      2461538461.5384617,
+      4160000000
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "Peak **200k/s** responses averaging **2 KB**. Egress bandwidth?",
+      "hint": "Gbps, Mbps…",
+      "unit": "bitrate",
+      "answer": 3200000000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one 25 Gbps NIC",
+          "max": 25000000000,
+          "type": "meter",
+          "unit": "bitrate",
+          "value": 3200000000,
+          "warn": 20000000000
+        }
+      ],
+      "solution": [
+        "200k/s × 2 KB = 400 MB/s",
+        "× 8 = 3.2 Gbps",
+        "≈ 0.13 servers' worth of 25 Gbps NICs"
+      ],
+      "know": [
+        "Networks are quoted in bits: ÷ 8 for bytes",
+        "App server: 25 Gbps NIC"
+      ]
+    }
+  },
+  {
+    "skill": "bandwidth",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      24615384.615384616,
+      41600000
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "Peak **2k/s** responses averaging **2 KB**. Egress bandwidth?",
+      "hint": "Gbps, Mbps…",
+      "unit": "bitrate",
+      "answer": 32000000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one 25 Gbps NIC",
+          "max": 25000000000,
+          "type": "meter",
+          "unit": "bitrate",
+          "value": 32000000,
+          "warn": 20000000000
+        }
+      ],
+      "solution": [
+        "2k/s × 2 KB = 4 MB/s",
+        "× 8 = 32 Mbps",
+        "≈ 0.0013 servers' worth of 25 Gbps NICs"
+      ],
+      "know": [
+        "Networks are quoted in bits: ÷ 8 for bytes",
+        "App server: 25 Gbps NIC"
+      ]
+    }
+  },
+  {
+    "skill": "bandwidth",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      24615384.615384616,
+      41600000
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "Peak **2k/s** responses averaging **2 KB**. Egress bandwidth?",
+      "hint": "Gbps, Mbps…",
+      "unit": "bitrate",
+      "answer": 32000000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one 25 Gbps NIC",
+          "max": 25000000000,
+          "type": "meter",
+          "unit": "bitrate",
+          "value": 32000000,
+          "warn": 20000000000
+        }
+      ],
+      "solution": [
+        "2k/s × 2 KB = 4 MB/s",
+        "× 8 = 32 Mbps",
+        "≈ 0.0013 servers' worth of 25 Gbps NICs"
+      ],
+      "know": [
+        "Networks are quoted in bits: ÷ 8 for bytes",
+        "App server: 25 Gbps NIC"
+      ]
+    }
+  },
+  {
+    "skill": "concurrency",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      38461538.461538464,
+      65000000
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "A chat app has **500M** DAU; at peak **10%** hold an open WebSocket. Concurrent connections?",
+      "hint": "open connections",
+      "unit": "count",
+      "answer": 50000000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 500,
+          "icon": "connection",
+          "label": "connection servers at 100k each",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "500M × 0.1 = 50M",
+        "÷ 100k per server ≈ 500 connection servers"
+      ],
+      "know": [
+        "App server: 100k+ concurrent connections"
+      ]
+    }
+  },
+  {
+    "skill": "concurrency",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      384615.3846153846,
+      650000
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "A chat app has **10M** DAU; at peak **5%** hold an open WebSocket. Concurrent connections?",
+      "hint": "open connections",
+      "unit": "count",
+      "answer": 500000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 5,
+          "icon": "connection",
+          "label": "connection servers at 100k each",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "10M × 0.05 = 500k",
+        "÷ 100k per server ≈ 5 connection servers"
+      ],
+      "know": [
+        "App server: 100k+ concurrent connections"
+      ]
+    }
+  },
+  {
+    "skill": "concurrency",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      769230.7692307692,
+      1300000
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "A chat app has **10M** DAU; at peak **10%** hold an open WebSocket. Concurrent connections?",
+      "hint": "open connections",
+      "unit": "count",
+      "answer": 1000000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 10,
+          "icon": "connection",
+          "label": "connection servers at 100k each",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "10M × 0.1 = 1M",
+        "÷ 100k per server ≈ 10 connection servers"
+      ],
+      "know": [
+        "App server: 100k+ concurrent connections"
+      ]
+    }
+  },
+  {
+    "skill": "path_latency",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      18.4375,
+      47.2
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "An app server handles a request by doing these one after another. Rough server-side latency?",
+      "hint": "milliseconds",
+      "unit": "ms",
+      "answer": 29.5,
+      "full": 1.6,
+      "zero": 5,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": {
+        "hops": [
+          {
+            "label": "DB commit (write)",
+            "icon": "database"
+          },
+          {
+            "label": "call a service in the same AZ",
+            "icon": "server"
+          },
+          {
+            "label": "publish to Kafka and wait for the ack",
+            "icon": "queue"
+          },
+          {
+            "label": "read from the cache",
+            "icon": "cache"
+          },
+          {
+            "label": "DB read that goes to disk",
+            "icon": "database"
+          }
+        ],
+        "type": "path"
+      },
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "DB commit (write)",
+              "ms": 10,
+              "icon": "database"
+            },
+            {
+              "label": "call a service in the same AZ",
+              "ms": 0.5,
+              "icon": "server"
+            },
+            {
+              "label": "publish to Kafka and wait for the ack",
+              "ms": 3,
+              "icon": "queue"
+            },
+            {
+              "label": "read from the cache",
+              "ms": 1,
+              "icon": "cache"
+            },
+            {
+              "label": "DB read that goes to disk",
+              "ms": 15,
+              "icon": "database"
+            }
+          ],
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "DB commit (write): ~10 ms",
+        "call a service in the same AZ: ~0.5 ms",
+        "publish to Kafka and wait for the ack: ~3 ms",
+        "read from the cache: ~1 ms",
+        "DB read that goes to disk: ~15 ms",
+        "total ≈ 30 ms"
+      ],
+      "know": [
+        "Cross-region: 50–150 ms · cross-AZ: 1–2 ms · same AZ: \u003c 1 ms",
+        "Indexed DB read: 1–5 ms cached, 5–30 ms disk",
+        "DB commit: 5–15 ms"
+      ]
+    }
+  },
+  {
+    "skill": "path_latency",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      73.125,
+      187.20000000000002
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "An app server handles a request by doing these one after another. Rough server-side latency?",
+      "hint": "milliseconds",
+      "unit": "ms",
+      "answer": 117,
+      "full": 1.6,
+      "zero": 5,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": {
+        "hops": [
+          {
+            "label": "read from the cache",
+            "icon": "cache"
+          },
+          {
+            "label": "DB commit (write)",
+            "icon": "database"
+          },
+          {
+            "label": "publish to Kafka and wait for the ack",
+            "icon": "queue"
+          },
+          {
+            "label": "publish to Kafka and wait for the ack",
+            "icon": "queue"
+          },
+          {
+            "label": "synchronous call to a service in another region",
+            "icon": "globe"
+          }
+        ],
+        "type": "path"
+      },
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "read from the cache",
+              "ms": 1,
+              "icon": "cache"
+            },
+            {
+              "label": "DB commit (write)",
+              "ms": 10,
+              "icon": "database"
+            },
+            {
+              "label": "publish to Kafka and wait for the ack",
+              "ms": 3,
+              "icon": "queue"
+            },
+            {
+              "label": "publish to Kafka and wait for the ack",
+              "ms": 3,
+              "icon": "queue"
+            },
+            {
+              "label": "synchronous call to a service in another region",
+              "ms": 100,
+              "icon": "globe"
+            }
+          ],
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "read from the cache: ~1 ms",
+        "DB commit (write): ~10 ms",
+        "publish to Kafka and wait for the ack: ~3 ms",
+        "publish to Kafka and wait for the ack: ~3 ms",
+        "synchronous call to a service in another region: ~100 ms",
+        "total ≈ 117 ms"
+      ],
+      "know": [
+        "Cross-region: 50–150 ms · cross-AZ: 1–2 ms · same AZ: \u003c 1 ms",
+        "Indexed DB read: 1–5 ms cached, 5–30 ms disk",
+        "DB commit: 5–15 ms"
+      ]
+    }
+  },
+  {
+    "skill": "path_latency",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      10,
+      25.6
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "An app server handles a request by doing these one after another. Rough server-side latency?",
+      "hint": "milliseconds",
+      "unit": "ms",
+      "answer": 16,
+      "full": 1.6,
+      "zero": 5,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": {
+        "hops": [
+          {
+            "label": "DB commit (write)",
+            "icon": "database"
+          },
+          {
+            "label": "indexed DB read (row in memory)",
+            "icon": "database"
+          },
+          {
+            "label": "call a service in another AZ",
+            "icon": "server"
+          },
+          {
+            "label": "call a service in another AZ",
+            "icon": "server"
+          }
+        ],
+        "type": "path"
+      },
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "DB commit (write)",
+              "ms": 10,
+              "icon": "database"
+            },
+            {
+              "label": "indexed DB read (row in memory)",
+              "ms": 3,
+              "icon": "database"
+            },
+            {
+              "label": "call a service in another AZ",
+              "ms": 1.5,
+              "icon": "server"
+            },
+            {
+              "label": "call a service in another AZ",
+              "ms": 1.5,
+              "icon": "server"
+            }
+          ],
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "DB commit (write): ~10 ms",
+        "indexed DB read (row in memory): ~3 ms",
+        "call a service in another AZ: ~1.5 ms",
+        "call a service in another AZ: ~1.5 ms",
+        "total ≈ 16 ms"
+      ],
+      "know": [
+        "Cross-region: 50–150 ms · cross-AZ: 1–2 ms · same AZ: \u003c 1 ms",
+        "Indexed DB read: 1–5 ms cached, 5–30 ms disk",
+        "DB commit: 5–15 ms"
+      ]
+    }
+  },
+  {
+    "skill": "fanout",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      9.375,
+      24
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "A query fans out to **50** shards, each answering in about **10 ms**, **all in parallel**. Rough latency for the whole query?",
+      "hint": "milliseconds",
+      "unit": "ms",
+      "answer": 15,
+      "full": 1.6,
+      "zero": 6,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "latency": 10,
+          "parallel": true,
+          "shards": 50,
+          "type": "fan"
+        }
+      ],
+      "solution": [
+        "parallel: wait for the slowest shard, not the sum",
+        "≈ 10 ms plus some tail (≈ 15 ms)",
+        "with 50 shards, p99 of the slowest dominates"
+      ],
+      "know": [
+        "Parallel calls cost the slowest one; sequential calls add"
+      ]
+    }
+  },
+  {
+    "skill": "fanout",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      4.6875,
+      12
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "A query fans out to **20** shards, each answering in about **5 ms**, **all in parallel**. Rough latency for the whole query?",
+      "hint": "milliseconds",
+      "unit": "ms",
+      "answer": 7.5,
+      "full": 1.6,
+      "zero": 6,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "latency": 5,
+          "parallel": true,
+          "shards": 20,
+          "type": "fan"
+        }
+      ],
+      "solution": [
+        "parallel: wait for the slowest shard, not the sum",
+        "≈ 5 ms plus some tail (≈ 7.5 ms)",
+        "with 20 shards, p99 of the slowest dominates"
+      ],
+      "know": [
+        "Parallel calls cost the slowest one; sequential calls add"
+      ]
+    }
+  },
+  {
+    "skill": "fanout",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      9.375,
+      24
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "A query fans out to **20** shards, each answering in about **10 ms**, **all in parallel**. Rough latency for the whole query?",
+      "hint": "milliseconds",
+      "unit": "ms",
+      "answer": 15,
+      "full": 1.6,
+      "zero": 6,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "latency": 10,
+          "parallel": true,
+          "shards": 20,
+          "type": "fan"
+        }
+      ],
+      "solution": [
+        "parallel: wait for the slowest shard, not the sum",
+        "≈ 10 ms plus some tail (≈ 15 ms)",
+        "with 20 shards, p99 of the slowest dominates"
+      ],
+      "know": [
+        "Parallel calls cost the slowest one; sequential calls add"
+      ]
+    }
+  },
+  {
+    "skill": "budget",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      256.42857142857144,
+      502.59999999999997
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "p99 target is **500 ms** end to end. The user is in another region from your servers (one round trip). The request does a cache read, **2** DB reads from disk and one commit. How many ms are left for app CPU and everything else?",
+      "hint": "milliseconds left",
+      "unit": "ms",
+      "answer": 359,
+      "full": 1.4,
+      "zero": 4,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "user ↔ your region",
+              "ms": 100,
+              "icon": "globe"
+            },
+            {
+              "label": "cache read",
+              "ms": 1,
+              "icon": "cache"
+            },
+            {
+              "label": "2 disk reads",
+              "ms": 30,
+              "icon": "database"
+            },
+            {
+              "label": "commit",
+              "ms": 10,
+              "icon": "database"
+            }
+          ],
+          "target": 500,
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "cross-region round trip ≈ 100 ms",
+        "cache ≈ 1 ms, 2 disk reads ≈ 30 ms, commit ≈ 10 ms",
+        "500 − 100 − 41 ≈ 359 ms",
+        "the network to the user is the biggest line item"
+      ],
+      "know": [
+        "Cross-region: 50–150 ms · cross-AZ: 1–2 ms · same AZ: \u003c 1 ms",
+        "Indexed DB read: 1–5 ms cached, 5–30 ms disk"
+      ]
+    }
+  },
+  {
+    "skill": "budget",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      124.28571428571429,
+      243.6
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "p99 target is **300 ms** end to end. The user is in another region from your servers (one round trip). The request does a cache read, **1** DB read from disk and one commit. How many ms are left for app CPU and everything else?",
+      "hint": "milliseconds left",
+      "unit": "ms",
+      "answer": 174,
+      "full": 1.4,
+      "zero": 4,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "user ↔ your region",
+              "ms": 100,
+              "icon": "globe"
+            },
+            {
+              "label": "cache read",
+              "ms": 1,
+              "icon": "cache"
+            },
+            {
+              "label": "1 disk read",
+              "ms": 15,
+              "icon": "database"
+            },
+            {
+              "label": "commit",
+              "ms": 10,
+              "icon": "database"
+            }
+          ],
+          "target": 300,
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "cross-region round trip ≈ 100 ms",
+        "cache ≈ 1 ms, 1 disk read ≈ 15 ms, commit ≈ 10 ms",
+        "300 − 100 − 26 ≈ 174 ms",
+        "the network to the user is the biggest line item"
+      ],
+      "know": [
+        "Cross-region: 50–150 ms · cross-AZ: 1–2 ms · same AZ: \u003c 1 ms",
+        "Indexed DB read: 1–5 ms cached, 5–30 ms disk"
+      ]
+    }
+  },
+  {
+    "skill": "budget",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      113.57142857142858,
+      222.6
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "p99 target is **300 ms** end to end. The user is in another region from your servers (one round trip). The request does a cache read, **2** DB reads from disk and one commit. How many ms are left for app CPU and everything else?",
+      "hint": "milliseconds left",
+      "unit": "ms",
+      "answer": 159,
+      "full": 1.4,
+      "zero": 4,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "user ↔ your region",
+              "ms": 100,
+              "icon": "globe"
+            },
+            {
+              "label": "cache read",
+              "ms": 1,
+              "icon": "cache"
+            },
+            {
+              "label": "2 disk reads",
+              "ms": 30,
+              "icon": "database"
+            },
+            {
+              "label": "commit",
+              "ms": 10,
+              "icon": "database"
+            }
+          ],
+          "target": 300,
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "cross-region round trip ≈ 100 ms",
+        "cache ≈ 1 ms, 2 disk reads ≈ 30 ms, commit ≈ 10 ms",
+        "300 − 100 − 41 ≈ 159 ms",
+        "the network to the user is the biggest line item"
+      ],
+      "know": [
+        "Cross-region: 50–150 ms · cross-AZ: 1–2 ms · same AZ: \u003c 1 ms",
+        "Indexed DB read: 1–5 ms cached, 5–30 ms disk"
+      ]
+    }
+  },
+  {
+    "skill": "cache_need",
+    "seed": 1,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "A dashboard query joins four tables and aggregates a month of rows: about **400 ms**. p99 target 100 ms, 200 reads/s. Add a cache?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "No. Add read replicas instead.",
+          "correct": false,
+          "note": "Replicas add throughput, but each query still takes ~400 ms."
+        },
+        {
+          "label": "Yes: cache or precompute the expensive result.",
+          "correct": true,
+          "note": "Right: caching expensive queries is still wise."
+        },
+        {
+          "label": "No. DB reads are a few ms.",
+          "correct": false,
+          "note": "That holds for indexed row lookups, not heavy aggregations."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "4-table join + aggregate",
+              "ms": 400,
+              "icon": "database"
+            }
+          ],
+          "target": 100,
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "400 ms query vs 100 ms target",
+        "the work per query is the problem, not the read rate",
+        "cache the result or keep a materialized view"
+      ],
+      "know": [
+        "Cheap indexed lookups: skip the cache. Expensive queries: cache them."
+      ]
+    }
+  },
+  {
+    "skill": "cache_need",
+    "seed": 2,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "Profile lookups by primary key: **2k/s** reads, p99 target **100 ms**, one Postgres instance. Add a Redis cache?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "No. An indexed read is a few ms, and the DB handles this rate.",
+          "correct": true,
+          "note": "Right: 1–5 ms per lookup, well under 50k reads/s."
+        },
+        {
+          "label": "Yes. One DB cannot serve that many reads.",
+          "correct": false,
+          "note": "One node serves up to ~50k reads/s; 2k/s is fine."
+        },
+        {
+          "label": "Yes. DB reads are too slow for the target.",
+          "correct": false,
+          "note": "Overestimating latency: an indexed lookup is 1–5 ms (disk 5–30), far under the target."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "label": "reads vs one DB node",
+          "max": 50000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 2000,
+          "warn": 40000
+        }
+      ],
+      "solution": [
+        "indexed read ≈ 1–5 ms vs 100 ms target",
+        "2k/s vs ~50k reads/s per node",
+        "no cache needed; it would be extra infrastructure"
+      ],
+      "know": [
+        "Indexed DB read: 1–5 ms cached, 5–30 ms disk",
+        "DB: up to 50k reads/s per node"
+      ]
+    }
+  },
+  {
+    "skill": "cache_need",
+    "seed": 3,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "Profile lookups by primary key: **2k/s** reads, p99 target **100 ms**, one Postgres instance. Add a Redis cache?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "Yes. DB reads are too slow for the target.",
+          "correct": false,
+          "note": "Overestimating latency: an indexed lookup is 1–5 ms (disk 5–30), far under the target."
+        },
+        {
+          "label": "No. An indexed read is a few ms, and the DB handles this rate.",
+          "correct": true,
+          "note": "Right: 1–5 ms per lookup, well under 50k reads/s."
+        },
+        {
+          "label": "Yes. One DB cannot serve that many reads.",
+          "correct": false,
+          "note": "One node serves up to ~50k reads/s; 2k/s is fine."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "label": "reads vs one DB node",
+          "max": 50000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 2000,
+          "warn": 40000
+        }
+      ],
+      "solution": [
+        "indexed read ≈ 1–5 ms vs 100 ms target",
+        "2k/s vs ~50k reads/s per node",
+        "no cache needed; it would be extra infrastructure"
+      ],
+      "know": [
+        "Indexed DB read: 1–5 ms cached, 5–30 ms disk",
+        "DB: up to 50k reads/s per node"
+      ]
+    }
+  },
+  {
+    "skill": "cross_region",
+    "seed": 1,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "Write p99 target: **300 ms**. Should each write wait for synchronous replication to a second region before acknowledging?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "Yes, if we replicate to another AZ instead.",
+          "correct": false,
+          "note": "Cross-AZ (1–2 ms) is a different question; it does not give regional redundancy."
+        },
+        {
+          "label": "Yes, it fits: a cross-region round trip adds ~50–150 ms.",
+          "correct": true,
+          "note": "Right."
+        },
+        {
+          "label": "No: cross-region replication takes seconds.",
+          "correct": false,
+          "note": "1–2 ms is cross-AZ. Cross-region is 50–150 ms."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "commit",
+              "ms": 10,
+              "icon": "database"
+            },
+            {
+              "label": "cross-region round trip",
+              "ms": 100,
+              "icon": "globe"
+            }
+          ],
+          "target": 300,
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "cross-region round trip ≈ 50–150 ms",
+        "commit ≈ 5–15 ms on top",
+        "≈ 110 ms \u003c 300 ms: fits"
+      ],
+      "know": [
+        "Cross-region: 50–150 ms · cross-AZ: 1–2 ms · same AZ: \u003c 1 ms",
+        "DB commit: 5–15 ms"
+      ]
+    }
+  },
+  {
+    "skill": "cross_region",
+    "seed": 2,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "Write p99 target: **50 ms**. Should each write wait for synchronous replication to a second region before acknowledging?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "Yes: cross-region adds only 1–2 ms.",
+          "correct": false,
+          "note": "1–2 ms is cross-AZ. Cross-region is 50–150 ms."
+        },
+        {
+          "label": "Yes, if we replicate to another AZ instead.",
+          "correct": false,
+          "note": "Cross-AZ (1–2 ms) is a different question; it does not give regional redundancy."
+        },
+        {
+          "label": "No: one cross-region round trip (50–150 ms) blows the budget; replicate async.",
+          "correct": true,
+          "note": "Right."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "commit",
+              "ms": 10,
+              "icon": "database"
+            },
+            {
+              "label": "cross-region round trip",
+              "ms": 100,
+              "icon": "globe"
+            }
+          ],
+          "target": 50,
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "cross-region round trip ≈ 50–150 ms",
+        "commit ≈ 5–15 ms on top",
+        "≈ 110 ms \u003e 50 ms: does not fit"
+      ],
+      "know": [
+        "Cross-region: 50–150 ms · cross-AZ: 1–2 ms · same AZ: \u003c 1 ms",
+        "DB commit: 5–15 ms"
+      ]
+    }
+  },
+  {
+    "skill": "cross_region",
+    "seed": 3,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "Write p99 target: **50 ms**. Should each write wait for synchronous replication to a second region before acknowledging?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "Yes, if we replicate to another AZ instead.",
+          "correct": false,
+          "note": "Cross-AZ (1–2 ms) is a different question; it does not give regional redundancy."
+        },
+        {
+          "label": "No: one cross-region round trip (50–150 ms) blows the budget; replicate async.",
+          "correct": true,
+          "note": "Right."
+        },
+        {
+          "label": "Yes: cross-region adds only 1–2 ms.",
+          "correct": false,
+          "note": "1–2 ms is cross-AZ. Cross-region is 50–150 ms."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "commit",
+              "ms": 10,
+              "icon": "database"
+            },
+            {
+              "label": "cross-region round trip",
+              "ms": 100,
+              "icon": "globe"
+            }
+          ],
+          "target": 50,
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "cross-region round trip ≈ 50–150 ms",
+        "commit ≈ 5–15 ms on top",
+        "≈ 110 ms \u003e 50 ms: does not fit"
+      ],
+      "know": [
+        "Cross-region: 50–150 ms · cross-AZ: 1–2 ms · same AZ: \u003c 1 ms",
+        "DB commit: 5–15 ms"
+      ]
+    }
+  },
+  {
+    "skill": "queue_sync",
+    "seed": 1,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "An API publishes an event to Kafka and waits for the ack before responding. p99 target **200 ms**, same region. Is the queue too slow for a synchronous path?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "Yes: Kafka acks take ~50 ms.",
+          "correct": false,
+          "note": "That is a cross-region number, not an in-region broker ack."
+        },
+        {
+          "label": "No: ~1–5 ms end to end in region, fine while there is no backlog.",
+          "correct": true,
+          "note": "Right."
+        },
+        {
+          "label": "Yes: queues add hundreds of ms; make the API async.",
+          "correct": false,
+          "note": "Outdated: modern brokers are 1–5 ms in region."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "Kafka publish + ack",
+              "ms": 3,
+              "icon": "queue"
+            }
+          ],
+          "target": 200,
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "Kafka publish + ack ≈ 1–5 ms",
+        "vs 200 ms target: plenty of room",
+        "the risk is consumer backlog, not the publish"
+      ],
+      "know": [
+        "Kafka: 1–5 ms end to end in region"
+      ]
+    }
+  },
+  {
+    "skill": "queue_sync",
+    "seed": 2,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "An API publishes an event to Kafka and waits for the ack before responding. p99 target **100 ms**, same region. Is the queue too slow for a synchronous path?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "Yes: queues add hundreds of ms; make the API async.",
+          "correct": false,
+          "note": "Outdated: modern brokers are 1–5 ms in region."
+        },
+        {
+          "label": "Yes: Kafka acks take ~50 ms.",
+          "correct": false,
+          "note": "That is a cross-region number, not an in-region broker ack."
+        },
+        {
+          "label": "No: ~1–5 ms end to end in region, fine while there is no backlog.",
+          "correct": true,
+          "note": "Right."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "Kafka publish + ack",
+              "ms": 3,
+              "icon": "queue"
+            }
+          ],
+          "target": 100,
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "Kafka publish + ack ≈ 1–5 ms",
+        "vs 100 ms target: plenty of room",
+        "the risk is consumer backlog, not the publish"
+      ],
+      "know": [
+        "Kafka: 1–5 ms end to end in region"
+      ]
+    }
+  },
+  {
+    "skill": "queue_sync",
+    "seed": 3,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "An API publishes an event to Kafka and waits for the ack before responding. p99 target **100 ms**, same region. Is the queue too slow for a synchronous path?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "Yes: Kafka acks take ~50 ms.",
+          "correct": false,
+          "note": "That is a cross-region number, not an in-region broker ack."
+        },
+        {
+          "label": "No: ~1–5 ms end to end in region, fine while there is no backlog.",
+          "correct": true,
+          "note": "Right."
+        },
+        {
+          "label": "Yes: queues add hundreds of ms; make the API async.",
+          "correct": false,
+          "note": "Outdated: modern brokers are 1–5 ms in region."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "hops": [
+            {
+              "label": "Kafka publish + ack",
+              "ms": 3,
+              "icon": "queue"
+            }
+          ],
+          "target": 100,
+          "type": "stack"
+        }
+      ],
+      "solution": [
+        "Kafka publish + ack ≈ 1–5 ms",
+        "vs 100 ms target: plenty of room",
+        "the risk is consumer backlog, not the publish"
+      ],
+      "know": [
+        "Kafka: 1–5 ms end to end in region"
+      ]
+    }
+  },
+  {
+    "skill": "db_writes",
+    "seed": 1,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "Simple inserts with a couple of indexes at **50k/s** sustained. What does the write path need?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "One Postgres primary (with replicas for HA).",
+          "correct": false,
+          "note": "Missed bottleneck: 50k/s is past the 10–20k a primary sustains."
+        },
+        {
+          "label": "A message queue in front to buffer the writes.",
+          "correct": false,
+          "note": "A queue smooths spikes; it does not raise sustained capacity."
+        },
+        {
+          "label": "Partition writes across shards (or a write-scalable store).",
+          "correct": true,
+          "note": "Right: sustained load past one primary."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "label": "writes vs one primary",
+          "max": 20000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 50000,
+          "warn": 10000
+        }
+      ],
+      "solution": [
+        "50k/s vs 10–20k writes/s per primary",
+        "≈ 4+ shards' worth of writes"
+      ],
+      "know": [
+        "DB primary: 10–20k simple writes/s"
+      ]
+    }
+  },
+  {
+    "skill": "db_writes",
+    "seed": 2,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "Simple inserts with a couple of indexes at **1k/s** sustained. What does the write path need?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "One Postgres primary (with replicas for HA).",
+          "correct": true,
+          "note": "Right: a tuned primary takes 10–20k simple writes/s."
+        },
+        {
+          "label": "Partition writes across shards (or a write-scalable store).",
+          "correct": false,
+          "note": "Over-engineering: premature sharding."
+        },
+        {
+          "label": "A message queue in front to buffer the writes.",
+          "correct": false,
+          "note": "Over-engineering: nothing to buffer at this rate."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "label": "writes vs one primary",
+          "max": 20000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 1000,
+          "warn": 10000
+        }
+      ],
+      "solution": [
+        "1k/s vs 10–20k writes/s per primary",
+        "one primary, no queue"
+      ],
+      "know": [
+        "DB primary: 10–20k simple writes/s"
+      ]
+    }
+  },
+  {
+    "skill": "db_writes",
+    "seed": 3,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "Simple inserts with a couple of indexes at **1k/s** sustained. What does the write path need?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "A message queue in front to buffer the writes.",
+          "correct": false,
+          "note": "Over-engineering: nothing to buffer at this rate."
+        },
+        {
+          "label": "Partition writes across shards (or a write-scalable store).",
+          "correct": false,
+          "note": "Over-engineering: premature sharding."
+        },
+        {
+          "label": "One Postgres primary (with replicas for HA).",
+          "correct": true,
+          "note": "Right: a tuned primary takes 10–20k simple writes/s."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "label": "writes vs one primary",
+          "max": 20000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 1000,
+          "warn": 10000
+        }
+      ],
+      "solution": [
+        "1k/s vs 10–20k writes/s per primary",
+        "one primary, no queue"
+      ],
+      "know": [
+        "DB primary: 10–20k simple writes/s"
+      ]
+    }
+  },
+  {
+    "skill": "db_storage",
+    "seed": 1,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "Your tables plus indexes total **90 TB**, growing slowly. Shard for storage?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "Move it to S3 instead.",
+          "correct": false,
+          "note": "Object storage is for blobs, not rows you query."
+        },
+        {
+          "label": "No: one instance (plus replicas) holds it.",
+          "correct": false,
+          "note": "Missed bottleneck: past ~50 TiB, plan to shard."
+        },
+        {
+          "label": "Yes: shard now to be safe.",
+          "correct": true,
+          "note": "Right: past the ~50 TiB line."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one instance (64 TiB)",
+          "max": 70400000000000,
+          "type": "meter",
+          "unit": "bytes",
+          "value": 90000000000000,
+          "warn": 50000000000000
+        }
+      ],
+      "solution": [
+        "90 TB vs ~50 TiB shard line (64 TiB max)",
+        "shard"
+      ],
+      "know": [
+        "DB: 64 TiB per instance, shard near 50 TiB"
+      ]
+    }
+  },
+  {
+    "skill": "db_storage",
+    "seed": 2,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "Your tables plus indexes total **10 TB**, growing slowly. Shard for storage?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "Yes: shard now to be safe.",
+          "correct": false,
+          "note": "Premature sharding: the most common interview mistake."
+        },
+        {
+          "label": "Move it to S3 instead.",
+          "correct": false,
+          "note": "Object storage is for blobs, not rows you query."
+        },
+        {
+          "label": "No: one instance (plus replicas) holds it.",
+          "correct": true,
+          "note": "Right: single instances hold up to 64 TiB."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one instance (64 TiB)",
+          "max": 70400000000000,
+          "type": "meter",
+          "unit": "bytes",
+          "value": 10000000000000,
+          "warn": 50000000000000
+        }
+      ],
+      "solution": [
+        "10 TB vs ~50 TiB shard line (64 TiB max)",
+        "one instance"
+      ],
+      "know": [
+        "DB: 64 TiB per instance, shard near 50 TiB"
+      ]
+    }
+  },
+  {
+    "skill": "db_storage",
+    "seed": 3,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "Your tables plus indexes total **10 TB**, growing slowly. Shard for storage?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "Move it to S3 instead.",
+          "correct": false,
+          "note": "Object storage is for blobs, not rows you query."
+        },
+        {
+          "label": "No: one instance (plus replicas) holds it.",
+          "correct": true,
+          "note": "Right: single instances hold up to 64 TiB."
+        },
+        {
+          "label": "Yes: shard now to be safe.",
+          "correct": false,
+          "note": "Premature sharding: the most common interview mistake."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one instance (64 TiB)",
+          "max": 70400000000000,
+          "type": "meter",
+          "unit": "bytes",
+          "value": 10000000000000,
+          "warn": 50000000000000
+        }
+      ],
+      "solution": [
+        "10 TB vs ~50 TiB shard line (64 TiB max)",
+        "one instance"
+      ],
+      "know": [
+        "DB: 64 TiB per instance, shard near 50 TiB"
+      ]
+    }
+  },
+  {
+    "skill": "cache_fit",
+    "seed": 1,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "Cache **10B** entries of **40 B** each. How should it be laid out?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "One cache node (plus a replica) holds it all.",
+          "correct": true,
+          "note": "Right: 400 GB fits in ~1 TB."
+        },
+        {
+          "label": "Shard across nodes by memory.",
+          "correct": false,
+          "note": "Over-engineering: it fits on one node."
+        },
+        {
+          "label": "Too big to cache; read from the DB.",
+          "correct": false,
+          "note": "Terabyte-scale caches are routine now."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one cache node (~1 TB)",
+          "max": 1000000000000,
+          "type": "meter",
+          "unit": "bytes",
+          "value": 400000000000,
+          "warn": 800000000000
+        }
+      ],
+      "solution": [
+        "10¹⁰ × 40 B = 400 GB",
+        "under ~1 TB: one node"
+      ],
+      "know": [
+        "Cache: up to ~1 TB per node"
+      ]
+    }
+  },
+  {
+    "skill": "cache_fit",
+    "seed": 2,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "Cache **1B** entries of **40 B** each. How should it be laid out?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "One cache node (plus a replica) holds it all.",
+          "correct": true,
+          "note": "Right: 40 GB fits in ~1 TB."
+        },
+        {
+          "label": "Too big to cache; read from the DB.",
+          "correct": false,
+          "note": "Terabyte-scale caches are routine now."
+        },
+        {
+          "label": "Shard across nodes by memory.",
+          "correct": false,
+          "note": "Over-engineering: it fits on one node."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one cache node (~1 TB)",
+          "max": 1000000000000,
+          "type": "meter",
+          "unit": "bytes",
+          "value": 40000000000,
+          "warn": 800000000000
+        }
+      ],
+      "solution": [
+        "10⁹ × 40 B = 40 GB",
+        "under ~1 TB: one node"
+      ],
+      "know": [
+        "Cache: up to ~1 TB per node"
+      ]
+    }
+  },
+  {
+    "skill": "cache_fit",
+    "seed": 3,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "Cache **1B** entries of **40 B** each. How should it be laid out?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "Shard across nodes by memory.",
+          "correct": false,
+          "note": "Over-engineering: it fits on one node."
+        },
+        {
+          "label": "Too big to cache; read from the DB.",
+          "correct": false,
+          "note": "Terabyte-scale caches are routine now."
+        },
+        {
+          "label": "One cache node (plus a replica) holds it all.",
+          "correct": true,
+          "note": "Right: 40 GB fits in ~1 TB."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one cache node (~1 TB)",
+          "max": 1000000000000,
+          "type": "meter",
+          "unit": "bytes",
+          "value": 40000000000,
+          "warn": 800000000000
+        }
+      ],
+      "solution": [
+        "10⁹ × 40 B = 40 GB",
+        "under ~1 TB: one node"
+      ],
+      "know": [
+        "Cache: up to ~1 TB per node"
+      ]
+    }
+  },
+  {
+    "skill": "cache_nodes",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      6,
+      18
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "Peak cache traffic is **1.2M/s** simple GETs and SETs. How many cache nodes for throughput?",
+      "hint": "nodes",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 12,
+        "exact": false,
+        "lo": 6,
+        "hi": 18
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 12,
+          "icon": "cache",
+          "label": "cache nodes at 100k ops/s",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "1.2M/s ÷ 100k per node ≈ 12",
+        "(6 at the optimistic 200k/node)"
+      ],
+      "know": [
+        "Cache: 100k–200k ops/s per node"
+      ]
+    }
+  },
+  {
+    "skill": "cache_nodes",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      3,
+      9
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "Peak cache traffic is **600k/s** simple GETs and SETs. How many cache nodes for throughput?",
+      "hint": "nodes",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 6,
+        "exact": false,
+        "lo": 3,
+        "hi": 9
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 6,
+          "icon": "cache",
+          "label": "cache nodes at 100k ops/s",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "600k/s ÷ 100k per node ≈ 6",
+        "(3 at the optimistic 200k/node)"
+      ],
+      "know": [
+        "Cache: 100k–200k ops/s per node"
+      ]
+    }
+  },
+  {
+    "skill": "cache_nodes",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      3,
+      9
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "Peak cache traffic is **600k/s** simple GETs and SETs. How many cache nodes for throughput?",
+      "hint": "nodes",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 6,
+        "exact": false,
+        "lo": 3,
+        "hi": 9
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 6,
+          "icon": "cache",
+          "label": "cache nodes at 100k ops/s",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "600k/s ÷ 100k per node ≈ 6",
+        "(3 at the optimistic 200k/node)"
+      ],
+      "know": [
+        "Cache: 100k–200k ops/s per node"
+      ]
+    }
+  },
+  {
+    "skill": "db_reads",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      153846.1538461538,
+      259999.99999999994
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**1M/s** reads at peak, cache hit rate **80%**. Reads per second that reach the DB?",
+      "hint": "reads per second",
+      "unit": "rate",
+      "answer": 199999.99999999994,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "DB reads vs one node",
+          "max": 50000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 199999.99999999994,
+          "warn": 40000
+        }
+      ],
+      "solution": [
+        "misses: 1M/s × 0.2 = 200k/s",
+        "over ~50k: more replicas, or raise the hit rate"
+      ],
+      "know": [
+        "DB: up to 50k reads/s per node"
+      ]
+    }
+  },
+  {
+    "skill": "db_reads",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      46153.84615384614,
+      77999.99999999999
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**300k/s** reads at peak, cache hit rate **80%**. Reads per second that reach the DB?",
+      "hint": "reads per second",
+      "unit": "rate",
+      "answer": 59999.999999999985,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "DB reads vs one node",
+          "max": 50000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 59999.999999999985,
+          "warn": 40000
+        }
+      ],
+      "solution": [
+        "misses: 300k/s × 0.2 = 60k/s",
+        "over ~50k: more replicas, or raise the hit rate"
+      ],
+      "know": [
+        "DB: up to 50k reads/s per node"
+      ]
+    }
+  },
+  {
+    "skill": "db_reads",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      46153.84615384614,
+      77999.99999999999
+    ],
+    "step": {
+      "kind": "number",
+      "prompt": "**300k/s** reads at peak, cache hit rate **80%**. Reads per second that reach the DB?",
+      "hint": "reads per second",
+      "unit": "rate",
+      "answer": 59999.999999999985,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "DB reads vs one node",
+          "max": 50000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 59999.999999999985,
+          "warn": 40000
+        }
+      ],
+      "solution": [
+        "misses: 300k/s × 0.2 = 60k/s",
+        "over ~50k: more replicas, or raise the hit rate"
+      ],
+      "know": [
+        "DB: up to 50k reads/s per node"
+      ]
+    }
+  },
+  {
+    "skill": "app_servers",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      16,
+      21
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "Peak **400k/s**. Each request burns **2 ms** of CPU. Servers have **64 cores**; run them at 70%. How many app servers?",
+      "hint": "servers",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 18,
+        "exact": false,
+        "lo": 16,
+        "hi": 21
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 18,
+          "icon": "server",
+          "label": "app servers at 70% CPU",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "one core: 1000 ÷ 2 = 500 req/s",
+        "× 64 cores × 0.7 ≈ 22.4k/s per server",
+        "400k/s ÷ 22.4k/s → 18 servers"
+      ],
+      "know": [
+        "Scale app servers at 70–80% CPU"
+      ]
+    }
+  },
+  {
+    "skill": "app_servers",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      1,
+      2
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "Peak **5k/s**. Each request burns **2 ms** of CPU. Servers have **32 cores**; run them at 70%. How many app servers?",
+      "hint": "servers",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 1,
+        "exact": false,
+        "lo": 1,
+        "hi": 2
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 1,
+          "icon": "server",
+          "label": "app servers at 70% CPU",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "one core: 1000 ÷ 2 = 500 req/s",
+        "× 32 cores × 0.7 ≈ 11.2k/s per server",
+        "5k/s ÷ 11.2k/s → 1 servers"
+      ],
+      "know": [
+        "Scale app servers at 70–80% CPU"
+      ]
+    }
+  },
+  {
+    "skill": "app_servers",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      1,
+      2
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "Peak **5k/s**. Each request burns **2 ms** of CPU. Servers have **16 cores**; run them at 70%. How many app servers?",
+      "hint": "servers",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 1,
+        "exact": false,
+        "lo": 1,
+        "hi": 2
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 1,
+          "icon": "server",
+          "label": "app servers at 70% CPU",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "one core: 1000 ÷ 2 = 500 req/s",
+        "× 16 cores × 0.7 ≈ 5.6k/s per server",
+        "5k/s ÷ 5.6k/s → 1 servers"
+      ],
+      "know": [
+        "Scale app servers at 70–80% CPU"
+      ]
+    }
+  },
+  {
+    "skill": "ws_servers",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      167,
+      400
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "**20M** concurrent WebSocket connections, mostly idle. How many connection servers?",
+      "hint": "servers",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 200,
+        "exact": false,
+        "lo": 167,
+        "hi": 400
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 200,
+          "icon": "connection",
+          "label": "servers at 100k connections",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "20M ÷ 100k per server ≈ 200",
+        "idle sockets cost memory, not much CPU"
+      ],
+      "know": [
+        "App server: 100k+ concurrent connections"
+      ]
+    }
+  },
+  {
+    "skill": "ws_servers",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      5,
+      10
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "**500k** concurrent WebSocket connections, mostly idle. How many connection servers?",
+      "hint": "servers",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 5,
+        "exact": false,
+        "lo": 5,
+        "hi": 10
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 5,
+          "icon": "connection",
+          "label": "servers at 100k connections",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "500k ÷ 100k per server ≈ 5",
+        "idle sockets cost memory, not much CPU"
+      ],
+      "know": [
+        "App server: 100k+ concurrent connections"
+      ]
+    }
+  },
+  {
+    "skill": "ws_servers",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      5,
+      10
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "**500k** concurrent WebSocket connections, mostly idle. How many connection servers?",
+      "hint": "servers",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 5,
+        "exact": false,
+        "lo": 5,
+        "hi": 10
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 5,
+          "icon": "connection",
+          "label": "servers at 100k connections",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "500k ÷ 100k per server ≈ 5",
+        "idle sockets cost memory, not much CPU"
+      ],
+      "know": [
+        "App server: 100k+ concurrent connections"
+      ]
+    }
+  },
+  {
+    "skill": "brokers",
+    "seed": 1,
+    "version": "2026",
+    "accepted": [
+      8,
+      16
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "**8M/s** small messages into Kafka. Ignoring replication, how many brokers for throughput?",
+      "hint": "brokers (throughput only)",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 10,
+        "exact": false,
+        "lo": 8,
+        "hi": 16
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 10,
+          "icon": "queue",
+          "label": "brokers at ~800k msgs/s",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "8M/s ÷ ~800k per broker ≈ 10",
+        "add replication (×3 copies) for durability on top"
+      ],
+      "know": [
+        "Kafka: ~1M msgs/s per broker, scale near 800k"
+      ]
+    }
+  },
+  {
+    "skill": "brokers",
+    "seed": 2,
+    "version": "2026",
+    "accepted": [
+      1,
+      1
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "**200k/s** small messages into Kafka. Ignoring replication, how many brokers for throughput?",
+      "hint": "brokers (throughput only)",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 1,
+        "exact": false,
+        "lo": 1,
+        "hi": 1
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 1,
+          "icon": "queue",
+          "label": "brokers at ~800k msgs/s",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "200k/s ÷ ~800k per broker ≈ 1",
+        "add replication (×3 copies) for durability on top"
+      ],
+      "know": [
+        "Kafka: ~1M msgs/s per broker, scale near 800k"
+      ]
+    }
+  },
+  {
+    "skill": "brokers",
+    "seed": 3,
+    "version": "2026",
+    "accepted": [
+      1,
+      1
+    ],
+    "step": {
+      "kind": "int",
+      "prompt": "**200k/s** small messages into Kafka. Ignoring replication, how many brokers for throughput?",
+      "hint": "brokers (throughput only)",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 1,
+        "exact": false,
+        "lo": 1,
+        "hi": 1
+      },
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 1,
+          "icon": "queue",
+          "label": "brokers at ~800k msgs/s",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "200k/s ÷ ~800k per broker ≈ 1",
+        "add replication (×3 copies) for durability on top"
+      ],
+      "know": [
+        "Kafka: ~1M msgs/s per broker, scale near 800k"
+      ]
+    }
+  },
+  {
+    "skill": "bottleneck",
+    "seed": 1,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "A cache must hold **2 TB** and serve **50k/s** of small reads. What sets the node count?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "Memory",
+          "correct": true,
+          "note": "By memory: 2 nodes; by ops: 1."
+        },
+        {
+          "label": "Operations per second",
+          "correct": false,
+          "note": "By ops: 1 node; by memory: 2."
+        },
+        {
+          "label": "Network bandwidth",
+          "correct": false,
+          "note": "Small values: far under 25 Gbps."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "constraints": [
+            {
+              "label": "memory",
+              "nodes": 2,
+              "icon": "cache"
+            },
+            {
+              "label": "ops/s",
+              "nodes": 1,
+              "icon": "rate"
+            }
+          ],
+          "type": "duel"
+        }
+      ],
+      "solution": [
+        "memory: 2 TB ÷ 1 TB → 2",
+        "ops: 50k/s ÷ 100k → 1",
+        "the larger wins: 2 nodes (memory)"
+      ],
+      "know": [
+        "Cache: up to ~1 TB per node",
+        "Cache: 100k–200k ops/s per node"
+      ]
+    }
+  },
+  {
+    "skill": "bottleneck",
+    "seed": 2,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "A cache must hold **600 GB** and serve **200k/s** of small reads. What sets the node count?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "Operations per second",
+          "correct": true,
+          "note": "By ops: 2 nodes; by memory: 1."
+        },
+        {
+          "label": "Memory",
+          "correct": false,
+          "note": "By memory: 1 node; by ops: 2."
+        },
+        {
+          "label": "Network bandwidth",
+          "correct": false,
+          "note": "Small values: far under 25 Gbps."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "constraints": [
+            {
+              "label": "memory",
+              "nodes": 1,
+              "icon": "cache"
+            },
+            {
+              "label": "ops/s",
+              "nodes": 2,
+              "icon": "rate"
+            }
+          ],
+          "type": "duel"
+        }
+      ],
+      "solution": [
+        "memory: 600 GB ÷ 1 TB → 1",
+        "ops: 200k/s ÷ 100k → 2",
+        "the larger wins: 2 nodes (ops)"
+      ],
+      "know": [
+        "Cache: up to ~1 TB per node",
+        "Cache: 100k–200k ops/s per node"
+      ]
+    }
+  },
+  {
+    "skill": "bottleneck",
+    "seed": 3,
+    "version": "2026",
+    "accepted": null,
+    "step": {
+      "kind": "choice",
+      "prompt": "A cache must hold **2 TB** and serve **50k/s** of small reads. What sets the node count?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "options": [
+        {
+          "label": "Network bandwidth",
+          "correct": false,
+          "note": "Small values: far under 25 Gbps."
+        },
+        {
+          "label": "Operations per second",
+          "correct": false,
+          "note": "By ops: 1 node; by memory: 2."
+        },
+        {
+          "label": "Memory",
+          "correct": true,
+          "note": "By memory: 2 nodes; by ops: 1."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "constraints": [
+            {
+              "label": "memory",
+              "nodes": 2,
+              "icon": "cache"
+            },
+            {
+              "label": "ops/s",
+              "nodes": 1,
+              "icon": "rate"
+            }
+          ],
+          "type": "duel"
+        }
+      ],
+      "solution": [
+        "memory: 2 TB ÷ 1 TB → 2",
+        "ops: 50k/s ÷ 100k → 1",
+        "the larger wins: 2 nodes (memory)"
+      ],
+      "know": [
+        "Cache: up to ~1 TB per node",
+        "Cache: 100k–200k ops/s per node"
+      ]
+    }
+  }
+]
