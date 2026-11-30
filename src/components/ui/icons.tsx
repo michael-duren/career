@@ -98,3 +98,87 @@ export const SkippedIcon = icon(
 export const BookIcon = icon('Book', <path d={ITEM_TYPE_PATHS.book} />, ITEM_TYPE_VIEWBOX);
 export const PaperIcon = icon('Paper', <path d={ITEM_TYPE_PATHS.paper} />, ITEM_TYPE_VIEWBOX);
 export const CourseIcon = icon('Course', <path d={ITEM_TYPE_PATHS.course} />, ITEM_TYPE_VIEWBOX);
+
+// Napkin math (docs/napkin/spec.md, "Icons"): system components and kinds of answer, redrawn
+// from the prototype's 24px set.
+export const DatabaseIcon = icon(
+  'Database',
+  <>
+    <ellipse cx="8" cy="3.5" rx="5" ry="1.75" />
+    <path d="M3 3.5 V12.5 A5 1.75 0 0 0 13 12.5 V3.5 M3 8 A5 1.75 0 0 0 13 8" />
+  </>,
+);
+// A memory stick with a bolt.
+export const CacheIcon = icon(
+  'Cache',
+  <>
+    <rect x="1.5" y="4.5" width="13" height="6" />
+    <path d="M3.5 10.5 V12.5 M6.5 10.5 V12.5 M9.5 10.5 V12.5 M12.5 10.5 V12.5 M8.8 5.8 L7 7.9 H9 L7.2 9.9" />
+  </>,
+);
+export const ServerIcon = icon(
+  'Server',
+  <>
+    <rect x="2.5" y="2.5" width="11" height="4" />
+    <rect x="2.5" y="9.5" width="11" height="4" />
+    <path d="M4.5 4.5 H6 M8.5 4.5 H11.5 M4.5 11.5 H6 M8.5 11.5 H11.5" />
+  </>,
+);
+export const CpuIcon = icon(
+  'Cpu',
+  <>
+    <rect x="4.5" y="4.5" width="7" height="7" />
+    <rect x="6.5" y="6.5" width="3" height="3" />
+    <path d="M6.5 2 V4.5 M9.5 2 V4.5 M6.5 11.5 V14 M9.5 11.5 V14 M2 6.5 H4.5 M2 9.5 H4.5 M11.5 6.5 H14 M11.5 9.5 H14" />
+  </>,
+);
+export const QueueIcon = icon(
+  'Queue',
+  <>
+    <rect x="1.5" y="2.5" width="9" height="3" />
+    <rect x="3.5" y="6.5" width="9" height="3" />
+    <rect x="5.5" y="10.5" width="9" height="3" />
+  </>,
+);
+// A pulse line.
+export const RateIcon = icon('Rate', <path d="M1.5 8.5 H4.5 L6 4 L9 12.5 L10.5 7.5 H14.5" />);
+export const GlobeIcon = icon(
+  'Globe',
+  <>
+    <circle cx="8" cy="8" r="6" />
+    <ellipse cx="8" cy="8" rx="2.5" ry="6" />
+    <path d="M2 8 H14" />
+  </>,
+);
+export const UsersIcon = icon(
+  'Users',
+  <>
+    <circle cx="6" cy="5.5" r="2" />
+    <path d="M2.5 13 C2.8 10.8 4.2 9.5 6 9.5 S9.2 10.8 9.5 13" />
+    <circle cx="11.5" cy="6" r="1.5" />
+    <path d="M10.7 9.6 C12.3 9.4 13.4 10.5 13.7 12.5" />
+  </>,
+);
+// Signal arcs over a mast.
+export const ConnectionIcon = icon(
+  'Connection',
+  <>
+    <path d="M3 7.5 A7 7 0 0 1 13 7.5 M5 9.5 A4.2 4.2 0 0 1 11 9.5 M8 12 V14.5" />
+    <circle cx="8" cy="11.5" r="0.5" />
+  </>,
+);
+// Opposing arrows: traffic both ways on a link.
+export const WireIcon = icon('Wire', <path d="M2 5.5 H13.5 L11 3 M14 10.5 H2.5 L5 13" />);
+// A number sign (#).
+export const IdIcon = icon('Id', <path d="M6.5 2.5 L5 13.5 M11 2.5 L9.5 13.5 M2.5 6 H13.5 M2 10 H13" />);
+// Stacked layers.
+export const SizeIcon = icon('Size', <path d="M8 2 L14 5.5 L8 9 L2 5.5 Z M2 8.5 L8 12 L14 8.5 M2 11 L8 14.5 L14 11" />);
+// A fork: one path splitting into two choices.
+export const DecisionIcon = icon(
+  'Decision',
+  <path d="M8 14.5 V9.5 L4 5.5 V2 M8 9.5 L12 5.5 V2 M2.5 3.5 L4 2 L5.5 3.5 M10.5 3.5 L12 2 L13.5 3.5" />,
+);
+export const PenIcon = icon(
+  'Pen',
+  <path d="M2.5 13.5 L3.3 10.3 L10.7 2.9 L13.1 5.3 L5.7 12.7 Z M9.2 4.4 L11.6 6.8 M8.5 13.5 H13.5" />,
+);

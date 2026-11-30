@@ -21,6 +21,19 @@ import {
   TodayMarker,
 } from '../ui';
 import * as Icons from '../ui/icons';
+import {
+  CapacitySketch,
+  CharBoxes,
+  ConstraintBars,
+  FanLanes,
+  LoadMeter,
+  LogScale,
+  NodeGrid,
+  RequestPath,
+  TimeStack,
+  UnitChain,
+} from '../napkin';
+import { NAPKIN_FIXTURES as NAPKIN } from '../../lib/napkin/fixtures';
 import { resolveTheme, THEMES, type Theme } from '../../lib/theme';
 import { cn } from '../../lib/utils';
 
@@ -392,6 +405,71 @@ export default function UiGallery() {
               </div>
             ))}
           </div>
+        </Panel>
+
+        <Panel title="Napkin · log scale" meta="every number answer">
+          <Specimen name="Close · 8× high · past 10× low" className="[&>div]:flex-col [&>div]:items-stretch">
+            {Object.entries(NAPKIN.scale).map(([name, visual]) => (
+              <LogScale key={name} visual={visual} />
+            ))}
+          </Specimen>
+        </Panel>
+
+        <Panel title="Napkin · time stack" meta="latency">
+          <Specimen name="Total · under target · over target" className="[&>div]:flex-col [&>div]:items-stretch">
+            {Object.entries(NAPKIN.stack).map(([name, visual]) => (
+              <TimeStack key={name} visual={visual} />
+            ))}
+          </Specimen>
+        </Panel>
+
+        <Panel title="Napkin · load meter" meta="vs one box">
+          <Specimen name="Light · near · over · tiny" className="[&>div]:flex-col [&>div]:items-stretch">
+            {Object.entries(NAPKIN.meter).map(([name, visual]) => (
+              <LoadMeter key={name} visual={visual} />
+            ))}
+          </Specimen>
+        </Panel>
+
+        <Panel title="Napkin · fan-out lanes" meta="parallel vs sequential">
+          <Specimen name="Parallel asked · sequential asked" className="[&>div]:flex-col [&>div]:items-stretch">
+            {Object.entries(NAPKIN.fan).map(([name, visual]) => (
+              <FanLanes key={name} visual={visual} />
+            ))}
+          </Specimen>
+        </Panel>
+
+        <Panel title="Napkin · node grid · constraint bars" meta="counts">
+          <Specimen name="Few · past 40 · binding constraint" className="[&>div]:flex-col [&>div]:items-stretch">
+            {Object.entries(NAPKIN.nodes).map(([name, visual]) => (
+              <NodeGrid key={name} visual={visual} />
+            ))}
+            <ConstraintBars visual={NAPKIN.duel.ops} />
+          </Specimen>
+        </Panel>
+
+        <Panel title="Napkin · character boxes · unit chain" meta="units">
+          <Specimen name="Base62 · bits · NIC" className="[&>div]:flex-col [&>div]:items-stretch">
+            {Object.entries(NAPKIN.chars).map(([name, visual]) => (
+              <CharBoxes key={name} visual={visual} />
+            ))}
+            <UnitChain visual={NAPKIN.pipe.nic} />
+          </Specimen>
+        </Panel>
+
+        <Panel
+          title="Napkin · request path · capacity sketch"
+          meta="before answering · scenario end"
+          className="lg:col-span-2"
+        >
+          <Specimen name="Cache hit · chat delivery" className="[&>div]:flex-col [&>div]:items-start">
+            {Object.entries(NAPKIN.path).map(([name, visual]) => (
+              <RequestPath key={name} visual={visual} />
+            ))}
+          </Specimen>
+          <Specimen name="URL shortener" className="[&>div]:flex-col [&>div]:items-stretch">
+            <CapacitySketch visual={NAPKIN.sketch.urlShortener} />
+          </Specimen>
         </Panel>
       </div>
     </main>

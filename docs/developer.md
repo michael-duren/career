@@ -109,11 +109,15 @@ skips areas that do not pass a newly added rule yet, are in [AGENTS.md](../AGENT
 make check          # every check a PR must pass
 make test           # Go tests
 make test-postgres  # Go race tests against local PostgreSQL
-npm test            # TypeScript unit tests and extension tests
+npm test            # TypeScript unit tests (node:test, then Vitest) and extension tests
 npm run tc          # Astro sync and TypeScript check
 npm run test:e2e    # Playwright against an already running server
 npm run test:visual # screenshot tests, in Docker (see below)
 ```
+
+`npm test` runs the `node --test` suites in `tests/`, then Vitest (`vitest.config.ts`) for tests that need JSX,
+such as the Napkin visual components: those sit next to the code as `src/**/*.test.ts[x]` and render with
+`react-dom/server`. `npx vitest run src/components/napkin` runs one folder.
 
 Playwright does not start the app. Point it at a disposable, migrated workspace with
 `TEST_BASE_URL` (default `http://127.0.0.1:4337`), `AUTH_USERNAME` and `TEST_AUTH_PASSWORD`.
