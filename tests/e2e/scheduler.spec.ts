@@ -1,7 +1,7 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { formatWeekdayDate } from '../../src/lib/format.ts';
-import { weekSchema, type SchedulerSession } from '../../src/lib/scheduler.ts';
+import { displayAxis, weekSchema, type SchedulerSession } from '../../src/lib/scheduler.ts';
 import { boxOf, defined, nth } from './helpers.ts';
 
 const ownedGoals = new Set<string>();
@@ -894,15 +894,37 @@ test('viewport edge scrolling reaches a target below a 1280 by 900 screen', asyn
   const date = await goToNextWeek(page);
   const source = await visibleBox(page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`));
   const day = page.locator(`[data-scheduler-date="${date}"]`);
+  // The grid draws one pixel per minute from the axis start. Aim two hours before
+  // the scheduling day ends, so the one-hour block fits whatever the axis shows.
+  const week = await readWeek(request, date);
+  const interval = defined(
+    week.days.find(value => value.date === date),
+    'the target day',
+  ).interval;
+  const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+  const targetMinute = minutes(interval.end) + (interval.nextDay ? 1440 : 0) - 120;
+  const targetY = async () => (await boxOf(day)).y + targetMinute - displayAxis(week).start + 5;
   const dayBox = await boxOf(day);
-  const initialScroll = await page.evaluate(() => scrollY);
+  const x = dayBox.x + dayBox.width / 2;
+  expect(await targetY()).toBeGreaterThan(900);
   await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
   await page.mouse.down();
-  await page.mouse.move(dayBox.x + dayBox.width / 2, 890, { steps: 8 });
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(initialScroll + 150);
+  await page.mouse.move(x, 890, { steps: 8 });
+  // Edge scrolling keeps going every frame while the pointer stays in the bottom
+  // band, so a drop there lands wherever the scroll has reached, often past the end
+  // of the day. Leave the band once the target is on screen, then aim 5px into its
+  // slot. Short poll intervals stop the scroll before the target passes the top band.
+  await expect.poll(targetY, { intervals: [50] }).toBeLessThan(800);
+  await page.mouse.move(x, 450);
+  await page.mouse.move(x, await targetY());
   await expect(day.locator('.scheduler-drop-preview')).toBeVisible();
   await page.mouse.up();
   await expect(page.locator('.scheduler-status')).toContainText('Saved.');
+  const saved = (await readWeek(request, date)).sessions.find(value => value.assignment.goalId === goal.id);
+  const start = targetMinute % 1440;
+  expect(localTimeOf(planOf(saved).start)).toBe(
+    `${String(Math.floor(start / 60)).padStart(2, '0')}:${String(start % 60).padStart(2, '0')}`,
+  );
 });
 
 async function setDateOverride(page: Page, date: string, start: string, end: string) {

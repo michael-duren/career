@@ -267,7 +267,10 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
             ? Math.min(22, (lastY - innerHeight + edge) / 3)
             : 0;
       if (speed) {
-        window.scrollBy(0, speed);
+        // The page sets scroll-behavior: smooth. A smooth step would still be moving when
+        // proposalAt reads the layout and would keep the page drifting after the pointer
+        // leaves the edge, so each frame scrolls instantly.
+        window.scrollBy({ top: speed, behavior: 'instant' });
         proposalAt(lastX, lastY);
       }
       frame = requestAnimationFrame(autoScroll);
