@@ -45,15 +45,33 @@ describe('TimeStack', () => {
   });
 
   it('shows the time left for app work under a target', () => {
-    const out = text(render(<TimeStack visual={F.stack.under} />));
+    const html = render(<TimeStack visual={F.stack.under} />);
+    const out = text(html);
     expect(out).toContain('target 200 ms');
     expect(out).toContain('left for app work69 ms');
+    expect(html).not.toContain('border-dashed border-accent');
+  });
+
+  it('tells screen readers the total and the target', () => {
+    expect(text(render(<TimeStack visual={F.stack.under} />))).toContain(
+      'Where the time goes · total 131 ms · target 200 ms, 69 ms left',
+    );
+    expect(text(render(<TimeStack visual={F.stack.over} />))).toContain(
+      'Where the time goes · total 110 ms · target 50 ms, over by 60 ms',
+    );
+  });
+
+  it('says when the time lands exactly on the target', () => {
+    const out = text(render(<TimeStack visual={{ ...F.stack.path, target: 4 }} />));
+    expect(out).toContain('total 4 ms · target 4 ms, 0 ms left');
+    expect(out).toContain('left for app work0 ms');
+    expect(out).not.toContain('over the target by');
   });
 
   it('says in words how far over the target it is', () => {
     const html = render(<TimeStack visual={F.stack.over} />);
     expect(text(html)).toContain('over the target by60 ms');
-    expect(html).toContain('bg-accent');
+    expect(html).toContain('border-dashed border-accent');
   });
 });
 
@@ -66,6 +84,9 @@ describe('FanLanes', () => {
     expect(out).toContain('= 96 ms');
     expect(out).toContain('… 4 more lanes');
     expect(text(render(<FanLanes visual={F.fan.sequential} />))).toContain('Sequential (asked)');
+    expect(text(render(<FanLanes visual={{ type: 'fan', shards: 1, latency: 8, parallel: true }} />))).toContain(
+      'Same 1 shard, both ways',
+    );
   });
 });
 
@@ -78,10 +99,16 @@ describe('LoadMeter', () => {
     expect(out).toContain('3.5k/s · 18% of one box');
   });
 
-  it('turns the fill accent past the scale mark', () => {
-    expect(render(<LoadMeter visual={F.meter.over} />)).toContain('[--ink:var(--accent)]');
-    expect(text(render(<LoadMeter visual={F.meter.over} />))).toContain('25× past one box');
-    expect(render(<LoadMeter visual={F.meter.tiny} />)).not.toContain('[--ink:var(--accent)]');
+  it.each([
+    [F.meter.light, false, '18% of one box'],
+    [F.meter.near, true, 'near the limit'],
+    [F.meter.over, true, '25× past one box'],
+    [F.meter.tiny, false, 'barely registers'],
+  ] as const)('accents the fill and caption past the scale mark: %o', (visual, hot, caption) => {
+    const html = render(<LoadMeter visual={visual} />);
+    expect(html.includes('[--ink:var(--accent)]')).toBe(hot);
+    expect(html.includes(`<span class="text-accent">${caption}</span>`)).toBe(hot);
+    expect(text(html)).toContain(caption);
   });
 });
 
@@ -110,6 +137,13 @@ describe('CharBoxes', () => {
     expect(text(html)).toContain('7 base62 characters, e.g.');
     expect(html.match(/border border-ink/g)).toHaveLength(7);
     expect(text(render(<CharBoxes visual={F.chars.bits} />))).toContain('40 bits, e.g.');
+  });
+
+  it('labels what it draws: one in the singular, long codes as truncated', () => {
+    expect(text(render(<CharBoxes visual={{ type: 'chars', length: 1, base: 2 }} />))).toContain('1 bit, e.g.');
+    const long = render(<CharBoxes visual={{ type: 'chars', length: 100, base: 62 }} />);
+    expect(text(long)).toContain('64 base62 characters (first 64 of 100), e.g.');
+    expect(long.match(/border border-ink/g)).toHaveLength(64);
   });
 });
 

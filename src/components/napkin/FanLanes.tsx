@@ -24,7 +24,7 @@ export function FanLanes({ visual }: { visual: FanVisual }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Label as="p" className="m-0">
-        Same {layout.calls} shards, both ways, one time scale
+        Same {layout.calls} {layout.calls === 1 ? 'shard' : 'shards'}, both ways, one time scale
       </Label>
       <div className="grid grid-cols-[84px_minmax(0,1fr)] items-start gap-x-2 gap-y-4">
         <Mode name="Parallel" total={`≈ ${formatMs(layout.parallelMs)}`} asked={visual.parallel} />

@@ -1,6 +1,6 @@
 // Napkin math visual objects (docs/napkin/spec.md, "Visuals") and the layout math that draws them.
 // The API sends each visual as a typed object on the reveal; the client only lays it out and never
-// computes an answer. Shapes follow the prototype's visual data (docs/napkin/reference/poc.html).
+// computes an answer. Names and fields follow docs/napkin/spec.md ("Visuals", "Architecture").
 import { formatBytes, formatRate, sig, type NapkinUnit } from './format';
 
 /** Icons a visual can name; src/components/napkin/NapkinIcon.tsx maps each to a line icon. */
@@ -240,12 +240,13 @@ export interface FanLayout {
 
 /**
  * Lays out fan-out lanes on one time scale. Parallel calls finish at the slowest one, about 1.5× a
- * typical call (the prototype's rule); sequential calls add up.
+ * typical call (the prototype's rule) but never later than the same calls in sequence; sequential
+ * calls add up.
  */
 export function fanLayout(v: FanVisual): FanLayout {
   const shards = Math.max(1, Math.floor(v.shards));
   const sequentialMs = shards * v.latency;
-  const parallelMs = v.latency * 1.5;
+  const parallelMs = Math.min(v.latency * 1.5, sequentialMs);
   const rows = Math.min(shards, MAX_FAN_LANES);
   const pct = (ms: number) => (sequentialMs > 0 ? Math.min(100, (ms / sequentialMs) * 100) : 0);
   // Fixed jitter (0.75–1.2× a call) so lanes look like real calls and render the same every time.
@@ -312,9 +313,15 @@ const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 /** Character boxes drawn at most; longer codes are not realistic answers. */
 export const MAX_CHARS = 64;
 
-/** A sample code of the visual's length, the same on every render so server and client markup match. */
+/** The base the boxes are drawn in, clamped to 2–62. */
+export const charsBase = (v: CharsVisual) => clamp(Math.floor(v.base), 2, 62);
+
+/**
+ * A sample code of the visual's length (at most MAX_CHARS), the same on every render so server and
+ * client markup match.
+ */
 export function charsSample(v: CharsVisual): string[] {
-  const alphabet = BASE62.slice(0, clamp(Math.floor(v.base), 2, 62));
+  const alphabet = BASE62.slice(0, charsBase(v));
   const length = clamp(Math.floor(v.length), 0, MAX_CHARS);
   let seed = length * 7919 + alphabet.length;
   return Array.from({ length }, () => {

@@ -17,7 +17,13 @@ export function TimeStack({ visual }: { visual: StackVisual }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Label as="p" className="m-0">
-        Where the time goes{target === undefined ? ` · total ${formatMs(layout.total)}` : ''}
+        Where the time goes · total {formatMs(layout.total)}
+        {target !== undefined && (
+          <span className="ui-sr-only">
+            {' '}
+            · target {formatMs(target)}, {over ? `over by ${formatMs(layout.over)}` : `${formatMs(layout.left)} left`}
+          </span>
+        )}
       </Label>
       <div className="relative mt-5 flex h-[30px] border border-ink-30" aria-hidden="true">
         {layout.segments.map((seg, i) => (
@@ -69,7 +75,7 @@ export function TimeStack({ visual }: { visual: StackVisual }) {
             <b className={cn('font-mono text-[12.5px] font-medium', seg.big && 'text-accent')}>{formatMs(seg.ms)}</b>
           </li>
         ))}
-        {layout.left > 0 && (
+        {target !== undefined && !over && (
           <li className="flex items-center gap-2">
             <HatchFill className="h-3 w-4 flex-none border border-ink-30 [--ink:var(--ink-30)]" />
             <span className="min-w-0 flex-1">left for app work</span>

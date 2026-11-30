@@ -9,7 +9,7 @@ function trim(n: number, digits: number): string {
   return String(Number(n.toFixed(digits)));
 }
 
-/** Rounds to about two significant digits: 1234 → "1234", 12.34 → "12.3", 1.234 → "1.23", 0.0123 → "0.012". */
+/** Rounds for display: whole numbers from 100, one decimal from 10, two decimals from 1, else two significant digits: 1234 → "1234", 12.34 → "12.3", 1.234 → "1.23", 0.0123 → "0.012". */
 export function sig(n: number): string {
   const a = Math.abs(n);
   if (a >= 100) return String(Math.round(n));

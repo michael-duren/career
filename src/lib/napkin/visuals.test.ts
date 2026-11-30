@@ -104,6 +104,14 @@ describe('fanLayout', () => {
     expect(layout.calls).toBe(5);
     expect(layout.callWidth * layout.calls).toBeCloseTo(100);
   });
+
+  it('never makes one shard slower in parallel than in sequence', () => {
+    const layout = fanLayout({ type: 'fan', shards: 1, latency: 8, parallel: true });
+    expect(layout.parallelMs).toBe(8);
+    expect(layout.sequentialMs).toBe(8);
+    expect(layout.lanes).toEqual([100]);
+    expect(layout.hiddenLanes).toBe(0);
+  });
 });
 
 describe('meterLayout', () => {
