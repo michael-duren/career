@@ -1,7 +1,8 @@
 # Napkin math
 
-Status: in progress. The engine (`internal/napkin`), storage, API and module registration are built;
-`/napkin` is a placeholder until the play page lands, and the other pages are not built yet. Module id
+Status: in progress. The engine (`internal/napkin`), storage, API, module registration and the `/napkin` play
+page are built. A scenario's design step shows its capacity sketch and prompt with only Show answer until the
+written answer and self-check land; the other pages are not built yet. Module id
 `napkin`, label **Napkin math**, short **NAPKIN**, route `/napkin`.
 
 **Reference:** `docs/napkin/reference/poc.html`, a self-contained prototype (open it in a browser). It is
@@ -412,7 +413,8 @@ The same seed and version must always produce the same round, and a test checks 
 `internal/napkin/testdata/parse_cases.json` (input, unit kind, expected value or error), is run by both the Go
 and the Vitest tests, so the two parsers can't drift (same pattern as the NeetCode slug table).
 
-**UI.** An Astro page with one React island (`src/components/NapkinGame.tsx`), plus visual components in
+**UI.** An Astro page with one React island (`src/components/napkin/NapkinGame.tsx`; its API client and zod
+schemas are in `src/lib/napkin/api.ts`, the round flow in `src/lib/napkin/play.ts`), plus visual components in
 `src/components/napkin/` (`LogScale`, `TimeStack`, `FanLanes`, `LoadMeter`, `NodeGrid`, `ConstraintBars`,
 `CharBoxes`, `UnitChain`, `RequestPath`, `CapacitySketch`, and for design steps `WrittenAnswer` (text area, counter,
 timer, Dictate) and `KeyPointFeedback`, which renders the self-check, the grading wait and the AI reveal). The API sends each visual's data as a

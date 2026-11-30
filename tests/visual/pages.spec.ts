@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { THEMES } from '../../src/lib/theme.ts';
 import { defined } from '../e2e/helpers.ts';
+import { SAMPLE_VISUAL_ROUND } from '../../src/lib/napkin/samples.ts';
 
 // Every page at desktop and phone size in every theme, against tests/visual/workspace.json.
 // Run with scripts/visual-tests.sh (see playwright.visual.config.ts and docs/developer.md).
@@ -29,6 +30,8 @@ interface Shot {
   name: string;
   path: string;
   signedOut?: boolean;
+  /** Fixed API answers for a page whose content is otherwise random. */
+  routes?: Record<string, unknown>;
 }
 
 const PAGES: Shot[] = [
@@ -43,7 +46,8 @@ const PAGES: Shot[] = [
   { name: 'notes', path: '/notes' },
   { name: 'audio-thoughts', path: '/audio-thoughts' },
   { name: 'agents', path: '/agents' },
-  { name: 'napkin', path: '/napkin' },
+  // A Napkin round comes from a random seed, so the page resumes a fixed sample round instead.
+  { name: 'napkin', path: '/napkin', routes: { '**/api/napkin/rounds/current': { round: SAMPLE_VISUAL_ROUND } } },
   { name: 'settings-modules', path: '/settings/modules' },
   { name: 'login', path: '/login', signedOut: true },
 ];
@@ -100,6 +104,8 @@ for (const theme of THEMES) {
           );
           // No logos: they come from an outside favicon service; every company shows its initials.
           await context.route('**/api/companies/logo?**', route => route.fulfill({ status: 404, body: '' }));
+          for (const [url, json] of Object.entries(shot.routes ?? {}))
+            await context.route(url, route => route.fulfill({ json }));
           await page.clock.setFixedTime(NOW);
           await page.addInitScript(name => {
             localStorage.setItem('career-theme', name);

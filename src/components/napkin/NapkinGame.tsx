@@ -1,0 +1,284 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, Label, TickScale } from '../ui';
+import {
+  NapkinApiError,
+  answerStep,
+  currentRound,
+  loadProgress,
+  loadSheet,
+  readRound,
+  startRound,
+  type NapkinProgress,
+  type NapkinReveal,
+  type NapkinSheet,
+  type NapkinTemplate,
+} from '../../lib/napkin/api';
+import {
+  FIRST_DRILL,
+  advance,
+  againTemplate,
+  applyAnswer,
+  isLastStep,
+  openRound,
+  type GameRound,
+} from '../../lib/napkin/play';
+import { NapkinRail } from './NapkinRail';
+import { NapkinStep, type StepAnswer, type StepFocus } from './NapkinStep';
+import { ScenarioFacts } from './QuestionParts';
+import { RoundSummary } from './RoundSummary';
+
+// NapkinGame: the /napkin play page (docs/napkin/spec.md, "Core loop" and "Pages"). Left, the current
+// drill or scenario step, or the round's summary; right (below on phones), the rail. It resumes the
+// unfinished round, otherwise opens on a tier 1 drill. The server grades every answer; this page only
+// sends what was typed or picked and draws what comes back.
+
+const message = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
+const stepKey = (game: GameRound) => `${String(game.round.id)}:${String(game.current)}`;
+
+function announce(reveal: NapkinReveal): string {
+  if (reveal.skipped) return 'Answer shown, not scored.';
+  if (reveal.score === null) return 'Answer saved.';
+  return `Score ${String(reveal.score)} of 100.${reveal.verdict ? ` ${reveal.verdict.text}.` : ''}`;
+}
+
+function Stats({ progress }: { progress: NapkinProgress | null }) {
+  const stats = [
+    { label: 'XP', value: progress ? String(progress.xp) : '—' },
+    { label: 'Answered', value: progress ? String(progress.answered) : '—' },
+    { label: 'Accuracy', value: progress?.accuracy !== null && progress ? `${String(progress.accuracy)}%` : '—' },
+    { label: 'Tier', value: progress ? `${String(progress.highestTier)} / 5` : '—' },
+  ];
+  return (
+    <dl className="m-0 flex gap-5 md:gap-6">
+      {stats.map(stat => (
+        <div key={stat.label} className="flex flex-col-reverse gap-0.5">
+          <dd className="m-0 font-mono text-[20px] leading-tight tabular-nums">{stat.value}</dd>
+          <Label as="dt">{stat.label}</Label>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** NapkinGame: the play area and the rail. */
+export function NapkinGame() {
+  const [game, setGame] = useState<GameRound | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<NapkinProgress | null>(null);
+  const [progressError, setProgressError] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<NapkinSheet | null>(null);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  // The step that was unanswered while the numbers sheet was open: its answer is sent as open book.
+  const [openBookStep, setOpenBookStep] = useState<string | null>(null);
+  const [focus, setFocus] = useState<StepFocus>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const play = useRef<HTMLElement>(null);
+
+  const refreshProgress = useCallback(async () => {
+    try {
+      setProgress(await loadProgress());
+      setProgressError(null);
+    } catch (err) {
+      setProgressError(message(err, 'Could not load your progress.'));
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const settle = <T,>(
+      task: Promise<T>,
+      done: (value: T) => void,
+      failed: (text: string) => void,
+      fallback: string,
+    ) => {
+      task.then(
+        value => {
+          if (!controller.signal.aborted) done(value);
+        },
+        (err: unknown) => {
+          if (!controller.signal.aborted) failed(message(err, fallback));
+        },
+      );
+    };
+    settle(
+      currentRound().then(round => round ?? startRound(FIRST_DRILL)),
+      round => {
+        setGame(openRound(round));
+      },
+      setLoadError,
+      'Could not load a round.',
+    );
+    settle(loadSheet(), setSheet, setSheetError, 'Could not load the numbers sheet.');
+    settle(loadProgress(), setProgress, setProgressError, 'Could not load your progress.');
+    return () => {
+      controller.abort();
+    };
+  }, []);
+
+  const start = async (template: NapkinTemplate) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const opened = openRound(await startRound(template));
+      setGame(opened);
+      setLoadError(null);
+      setOpenBookStep(sheetOpen ? stepKey(opened) : null);
+      setFocus('input');
+      if ((play.current?.getBoundingClientRect().top ?? 0) < 0) play.current?.scrollIntoView({ block: 'start' });
+      void refreshProgress();
+    } catch (err) {
+      setError(message(err, 'Could not start the round.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const answer = async (submission: StepAnswer) => {
+    if (!game || busy) return;
+    const { round, current } = game;
+    const question = round.steps[current]?.question;
+    if (!question) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const openBook = question.kind !== 'design' && openBookStep === stepKey(game);
+      const result = await answerStep(round.id, current, { ...submission, openBook });
+      setGame(now => (now?.round.id === round.id ? applyAnswer(now, current, result) : now));
+      setFocus('next');
+      setAnnouncement(announce(result.reveal));
+      void refreshProgress();
+    } catch (err) {
+      setError(message(err, 'Could not check the answer.'));
+      // 409: the step was answered elsewhere (another tab); show the round as the server has it.
+      if (err instanceof NapkinApiError && err.status === 409) {
+        try {
+          setGame(openRound(await readRound(round.id)));
+        } catch (reloadError) {
+          setError(message(reloadError, 'Could not reload the round.'));
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const next = () => {
+    if (!game) return;
+    const moved = advance(game);
+    setGame(moved);
+    setError(null);
+    if (!moved.showSummary) {
+      setOpenBookStep(sheetOpen ? stepKey(moved) : null);
+      setFocus('input');
+    }
+  };
+
+  const toggleSheet = (open: boolean) => {
+    setSheetOpen(open);
+    const step = game && !game.showSummary ? game.round.steps[game.current] : undefined;
+    if (open && game && step && !step.reveal && step.question.kind !== 'design') setOpenBookStep(stepKey(game));
+  };
+
+  const answered = game ? game.round.steps.filter(step => step.reveal).length : 0;
+  const summary = game?.showSummary ? game.round.summary : null;
+
+  return (
+    <>
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div className="flex flex-col gap-1.5 md:gap-2">
+          <Label>Back-of-envelope math · graded on orders of magnitude</Label>
+          <h1 className="m-0 font-extralight !text-[40px] !leading-[0.9] md:!text-[52px]">Napkin math</h1>
+        </div>
+        <Stats progress={progress} />
+      </header>
+      <div className="mt-6 grid items-start gap-5 md:mt-[30px] lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px]">
+        <section ref={play} aria-label="Play" className="ui-box flex min-w-0 scroll-mt-4 flex-col gap-4 p-4 md:p-6">
+          <p className="ui-sr-only" aria-live="polite">
+            {announcement}
+          </p>
+          {!game && !loadError && <p className="m-0 text-sm text-ink-60">Loading a round…</p>}
+          {!game && loadError && (
+            <div className="flex flex-col items-start gap-3">
+              <p role="alert" className="m-0 text-sm text-accent">
+                {loadError}
+              </p>
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  void start(FIRST_DRILL);
+                }}
+              >
+                Try again
+              </Button>
+            </div>
+          )}
+          {game && summary && (
+            <RoundSummary
+              round={game.round}
+              summary={summary}
+              busy={busy}
+              onAgain={() => {
+                void start(againTemplate(game.round));
+              }}
+              onMixed={() => {
+                void start({ kind: 'drill', template: 'mixed' });
+              }}
+            />
+          )}
+          {game && !summary && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <Label as="p" className="m-0">
+                  {game.round.title} · {game.current + 1}/{game.round.stepCount}
+                </Label>
+                <TickScale
+                  count={game.round.stepCount}
+                  filled={answered}
+                  label={`${String(answered)} of ${String(game.round.stepCount)} answered`}
+                  className="w-[120px]"
+                />
+              </div>
+              <ScenarioFacts round={game.round} />
+              <NapkinStep
+                key={stepKey(game)}
+                round={game.round}
+                index={game.current}
+                last={isLastStep(game, game.current)}
+                openBook={openBookStep === stepKey(game)}
+                busy={busy}
+                error={error}
+                focus={focus}
+                onAnswer={submission => {
+                  void answer(submission);
+                }}
+                onEdit={() => {
+                  setError(null);
+                }}
+                onNext={next}
+              />
+            </>
+          )}
+          {error && (!game || summary) && (
+            <p role="alert" className="m-0 font-mono text-[12.5px] text-accent">
+              {error}
+            </p>
+          )}
+        </section>
+        <NapkinRail
+          progress={progress}
+          progressError={progressError}
+          sheet={sheet}
+          sheetError={sheetError}
+          busy={busy}
+          onStart={template => {
+            void start(template);
+          }}
+          onSheetToggle={toggleSheet}
+        />
+      </div>
+    </>
+  );
+}

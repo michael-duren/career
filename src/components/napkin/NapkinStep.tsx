@@ -1,0 +1,146 @@
+import { useEffect, useState } from 'react';
+import type { NapkinRound } from '../../lib/napkin/api';
+import { parseAnswer } from '../../lib/napkin-units';
+import { optionForKey } from '../../lib/napkin/play';
+import { DesignSketch, DesignStepSeam } from './DesignStepSeam';
+import { ChoiceAnswer, NumberAnswer, Prompt, QuestionHead } from './QuestionParts';
+import { RequestPath } from './RequestPath';
+import { RevealPanel } from './RevealPanel';
+
+/** What a step's controls send: typed text, an option, or Show answer. */
+export type StepAnswer = { raw: string } | { option: number } | { skip: true };
+
+/** Which control takes focus when a step or its reveal appears; null on page load. */
+export type StepFocus = 'input' | 'next' | null;
+
+// NapkinStep: one step of a round, its question and, once answered, its reveal. Mount it with a key per
+// step so the typed answer and the picked option start empty. Keyboard: Enter checks and advances, 1–3 or
+// A–C pick an option.
+export function NapkinStep({
+  round,
+  index,
+  last,
+  openBook,
+  busy,
+  error,
+  focus,
+  onAnswer,
+  onEdit,
+  onNext,
+}: {
+  round: NapkinRound;
+  index: number;
+  last: boolean;
+  openBook: boolean;
+  busy: boolean;
+  error: string | null;
+  focus: StepFocus;
+  onAnswer: (answer: StepAnswer) => void;
+  onEdit: () => void;
+  onNext: () => void;
+}) {
+  const step = round.steps[index];
+  const [draft, setDraft] = useState('');
+  const [picked, setPicked] = useState<number | null>(null);
+  const [inputError, setInputError] = useState<string | null>(null);
+  const question = step?.question;
+  const reveal = step?.reveal ?? null;
+
+  useEffect(() => {
+    if (!question) return;
+    function onKey(event: KeyboardEvent) {
+      if (!question || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target instanceof Element ? event.target : null;
+      const typing = Boolean(target?.closest('input, textarea, select, [contenteditable="true"]'));
+      const control = Boolean(target?.closest('button, a, summary'));
+      const onOption = Boolean(target?.closest('[data-napkin-option]'));
+      if (reveal) {
+        if (event.key === 'Enter' && !typing && !control) {
+          event.preventDefault();
+          onNext();
+        }
+        return;
+      }
+      if (question.kind !== 'choice' || typing || busy) return;
+      if (event.key === 'Enter') {
+        if (picked !== null && (!control || onOption)) {
+          event.preventDefault();
+          onAnswer({ option: picked });
+        }
+        return;
+      }
+      const option = optionForKey(event.key, question.options.length);
+      if (option !== null) {
+        event.preventDefault();
+        setPicked(option);
+      }
+    }
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [question, reveal, picked, busy, onAnswer, onNext]);
+
+  if (!question) return null;
+
+  const check = () => {
+    if (question.unit === null) return;
+    const parsed = parseAnswer(draft, question.unit);
+    if (!parsed.ok) {
+      setInputError(parsed.error);
+      return;
+    }
+    onAnswer({ raw: draft });
+  };
+  const skip = () => {
+    onAnswer({ skip: true });
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <QuestionHead question={question} openBook={openBook} />
+      {question.design && <DesignSketch sketch={question.design.sketch} />}
+      <Prompt text={question.prompt} />
+      {question.path && <RequestPath visual={question.path} />}
+      {(question.kind === 'number' || question.kind === 'int') && (
+        <NumberAnswer
+          question={question}
+          reveal={reveal}
+          draft={draft}
+          busy={busy}
+          error={inputError ?? error}
+          takeFocus={focus === 'input'}
+          onDraft={value => {
+            setDraft(value);
+            setInputError(null);
+            onEdit();
+          }}
+          onCheck={check}
+          onSkip={skip}
+        />
+      )}
+      {question.kind === 'choice' && (
+        <ChoiceAnswer
+          question={question}
+          reveal={reveal}
+          picked={picked}
+          busy={busy}
+          onPick={setPicked}
+          onCheck={() => {
+            if (picked !== null) onAnswer({ option: picked });
+          }}
+          onSkip={skip}
+        />
+      )}
+      {question.kind === 'design' && !reveal && <DesignStepSeam busy={busy} onSkip={skip} />}
+      {error && question.kind !== 'number' && question.kind !== 'int' && (
+        <p role="alert" className="m-0 font-mono text-[12.5px] text-accent">
+          {error}
+        </p>
+      )}
+      {reveal && (
+        <RevealPanel question={question} reveal={reveal} last={last} takeFocus={focus === 'next'} onNext={onNext} />
+      )}
+    </div>
+  );
+}
