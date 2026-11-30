@@ -244,8 +244,17 @@ func Sci(n float64) string {
 	if m != "1" {
 		head = m + "×"
 	}
-	return head + "10" + superscript.Replace(strconv.Itoa(e))
+	return head + "10" + Superscript(e)
 }
+
+// Fixed renders n with exactly d decimals, keeping trailing zeros, as the prototype's n.toFixed(d)
+// does: "3.50", "12.04".
+func Fixed(n float64, d int) string {
+	return strconv.FormatFloat(roundHalfUp(n, d), 'f', d, 64)
+}
+
+// Superscript writes an integer in superscript digits: 7 → "⁷", -3 → "⁻³".
+func Superscript(n int) string { return superscript.Replace(strconv.Itoa(n)) }
 
 func scaled(n float64, steps []scaleStep) string {
 	for _, s := range steps {

@@ -155,3 +155,30 @@ func TestSci(t *testing.T) {
 		}
 	}
 }
+
+func TestFixed(t *testing.T) {
+	tests := []struct {
+		n    float64
+		d    int
+		want string
+	}{
+		{3.5, 2, "3.50"},
+		{12.0412, 2, "12.04"},
+		{0.125, 2, "0.13"}, // JavaScript's toFixed rounds an exact tie up
+		{5, 1, "5.0"},
+		{1.79, 0, "2"},
+	}
+	for _, tt := range tests {
+		if got := Fixed(tt.n, tt.d); got != tt.want {
+			t.Errorf("Fixed(%v, %d) = %q; want %q", tt.n, tt.d, got, tt.want)
+		}
+	}
+}
+
+func TestSuperscript(t *testing.T) {
+	for n, want := range map[int]string{0: "⁰", 7: "⁷", 12: "¹²", -3: "⁻³"} {
+		if got := Superscript(n); got != want {
+			t.Errorf("Superscript(%d) = %q; want %q", n, got, want)
+		}
+	}
+}

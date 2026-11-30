@@ -395,7 +395,8 @@ off returns 404 for the pages and API and keeps the data.
 - `numbers.go`: the sheet (versioned) and the `LAT` midpoints.
 - `units.go`: parser and formatters.
 - `grade.go`: number, whole-number and decision scoring; verdicts and slip detection.
-- `skills/*.go`: one generator per skill.
+- `skills/*.go`: one generator per skill. A step's prompt marks emphasis with `**…**` (the POC's `<b>`) and
+  carries no other markup; the client renders it as bold.
 - `scenarios/*.go`: one file per scenario.
 
 A round is `(kind, template or tier or skill, seed, sheet version)`. The server regenerates the
