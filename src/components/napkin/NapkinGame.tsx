@@ -3,10 +3,10 @@ import { Button, Label, TickScale } from '../ui';
 import {
   NapkinApiError,
   answerStep,
-  currentRound,
   loadProgress,
   loadSheet,
   readRound,
+  resumeOrStart,
   startRound,
   type NapkinProgress,
   type NapkinReveal,
@@ -104,7 +104,7 @@ export function NapkinGame() {
       );
     };
     settle(
-      currentRound().then(round => round ?? startRound(FIRST_DRILL)),
+      resumeOrStart(FIRST_DRILL),
       round => {
         setGame(openRound(round));
       },
@@ -126,7 +126,7 @@ export function NapkinGame() {
       setGame(opened);
       setLoadError(null);
       setOpenBookStep(sheetOpen ? stepKey(opened) : null);
-      setFocus('input');
+      setFocus('step');
       if ((play.current?.getBoundingClientRect().top ?? 0) < 0) play.current?.scrollIntoView({ block: 'start' });
       void refreshProgress();
     } catch (err) {
@@ -151,15 +151,37 @@ export function NapkinGame() {
       setAnnouncement(announce(result.reveal));
       void refreshProgress();
     } catch (err) {
-      setError(message(err, 'Could not check the answer.'));
-      // 409: the step was answered elsewhere (another tab); show the round as the server has it.
       if (err instanceof NapkinApiError && err.status === 409) {
-        try {
-          setGame(openRound(await readRound(round.id)));
-        } catch (reloadError) {
-          setError(message(reloadError, 'Could not reload the round.'));
-        }
+        await reloadRound(round.id);
+      } else {
+        setError(message(err, 'Could not check the answer.'));
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Shows a round as the server has it after a 409 (the step was answered elsewhere, e.g. another tab).
+  const reloadRound = async (id: number) => {
+    try {
+      const reloaded = openRound(await readRound(id));
+      setGame(reloaded);
+      setError(null);
+      setOpenBookStep(sheetOpen && !reloaded.showSummary ? stepKey(reloaded) : null);
+      setFocus(reloaded.showSummary ? 'summary' : 'step');
+      void refreshProgress();
+    } catch (err) {
+      setError(message(err, 'This step was already answered and the round could not be reloaded. Refresh the page.'));
+    }
+  };
+
+  const retryLoad = async () => {
+    setBusy(true);
+    setLoadError(null);
+    try {
+      setGame(openRound(await resumeOrStart(FIRST_DRILL)));
+    } catch (err) {
+      setLoadError(message(err, 'Could not load a round.'));
     } finally {
       setBusy(false);
     }
@@ -170,9 +192,13 @@ export function NapkinGame() {
     const moved = advance(game);
     setGame(moved);
     setError(null);
-    if (!moved.showSummary) {
+    if (moved.showSummary) {
+      const score = moved.round.summary?.score ?? null;
+      setFocus('summary');
+      setAnnouncement(score === null ? 'Round finished, not scored.' : `Round finished, score ${String(score)}.`);
+    } else {
       setOpenBookStep(sheetOpen ? stepKey(moved) : null);
-      setFocus('input');
+      setFocus('step');
     }
   };
 
@@ -208,7 +234,7 @@ export function NapkinGame() {
               <Button
                 disabled={busy}
                 onClick={() => {
-                  void start(FIRST_DRILL);
+                  void retryLoad();
                 }}
               >
                 Try again
@@ -220,6 +246,7 @@ export function NapkinGame() {
               round={game.round}
               summary={summary}
               busy={busy}
+              takeFocus={focus === 'summary'}
               onAgain={() => {
                 void start(againTemplate(game.round));
               }}

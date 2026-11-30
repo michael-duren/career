@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { NapkinRound } from '../../lib/napkin/api';
 import { parseAnswer } from '../../lib/napkin-units';
 import { optionForKey } from '../../lib/napkin/play';
@@ -10,12 +10,12 @@ import { RevealPanel } from './RevealPanel';
 /** What a step's controls send: typed text, an option, or Show answer. */
 export type StepAnswer = { raw: string } | { option: number } | { skip: true };
 
-/** Which control takes focus when a step or its reveal appears; null on page load. */
-export type StepFocus = 'input' | 'next' | null;
+/** What takes focus when a step, its reveal or the summary appears; null on page load. */
+export type StepFocus = 'step' | 'next' | 'summary' | null;
 
 // NapkinStep: one step of a round, its question and, once answered, its reveal. Mount it with a key per
 // step so the typed answer and the picked option start empty. Keyboard: Enter checks and advances, 1–3 or
-// A–C pick an option.
+// A–C pick an option while focus is in the step (not in the rail, not in a field).
 export function NapkinStep({
   round,
   index,
@@ -45,6 +45,7 @@ export function NapkinStep({
   const [inputError, setInputError] = useState<string | null>(null);
   const question = step?.question;
   const reveal = step?.reveal ?? null;
+  const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!question) return;
@@ -54,6 +55,7 @@ export function NapkinStep({
       const typing = Boolean(target?.closest('input, textarea, select, [contenteditable="true"]'));
       const control = Boolean(target?.closest('button, a, summary'));
       const onOption = Boolean(target?.closest('[data-napkin-option]'));
+      const inStep = Boolean(target && root.current?.contains(target));
       if (reveal) {
         if (event.key === 'Enter' && !typing && !control) {
           event.preventDefault();
@@ -61,7 +63,7 @@ export function NapkinStep({
         }
         return;
       }
-      if (question.kind !== 'choice' || typing || busy) return;
+      if (question.kind !== 'choice' || typing || busy || !inStep) return;
       if (event.key === 'Enter') {
         if (picked !== null && (!control || onOption)) {
           event.preventDefault();
@@ -97,7 +99,7 @@ export function NapkinStep({
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={root} className="flex flex-col gap-4">
       <QuestionHead question={question} openBook={openBook} />
       {question.design && <DesignSketch sketch={question.design.sketch} />}
       <Prompt text={question.prompt} />
@@ -109,7 +111,7 @@ export function NapkinStep({
           draft={draft}
           busy={busy}
           error={inputError ?? error}
-          takeFocus={focus === 'input'}
+          takeFocus={focus === 'step'}
           onDraft={value => {
             setDraft(value);
             setInputError(null);
@@ -125,6 +127,7 @@ export function NapkinStep({
           reveal={reveal}
           picked={picked}
           busy={busy}
+          takeFocus={focus === 'step'}
           onPick={setPicked}
           onCheck={() => {
             if (picked !== null) onAnswer({ option: picked });
@@ -132,7 +135,9 @@ export function NapkinStep({
           onSkip={skip}
         />
       )}
-      {question.kind === 'design' && !reveal && <DesignStepSeam busy={busy} onSkip={skip} />}
+      {question.kind === 'design' && !reveal && (
+        <DesignStepSeam busy={busy} takeFocus={focus === 'step'} onSkip={skip} />
+      )}
       {error && question.kind !== 'number' && question.kind !== 'int' && (
         <p role="alert" className="m-0 font-mono text-[12.5px] text-accent">
           {error}

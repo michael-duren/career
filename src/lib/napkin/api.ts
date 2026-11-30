@@ -266,6 +266,9 @@ export const startRound = (template: NapkinTemplate) => request(round, 'rounds',
 /** The unfinished round, or null when nothing is in progress. */
 export const currentRound = async () => (await request(z.object({ round: round.nullable() }), 'rounds/current')).round;
 
+/** The unfinished round, or a new round of template when nothing is in progress. */
+export const resumeOrStart = async (template: NapkinTemplate) => (await currentRound()) ?? startRound(template);
+
 /** Round id with its answered steps, then the next one. */
 export const readRound = (id: number) => request(round, `rounds/${String(id)}`);
 

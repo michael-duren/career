@@ -1,0 +1,59 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { napkinSchemas } from './api';
+
+// Real API responses, written by the Go test TestNapkinResponsesFixture (internal/server). Each must
+// pass the schema the play page reads it with, so the client and the server cannot drift apart.
+const responses = z
+  .record(z.string(), z.unknown())
+  .parse(
+    JSON.parse(
+      readFileSync(new URL('../../../internal/server/testdata/napkin_responses.json', import.meta.url), 'utf8'),
+    ),
+  );
+
+const current = z.object({ round: napkinSchemas.round.nullable() });
+
+const SCHEMAS: Record<string, z.ZodType> = {
+  startDrill: napkinSchemas.round,
+  startScenario: napkinSchemas.round,
+  current,
+  answer: napkinSchemas.answer,
+  finished: napkinSchemas.answer,
+  scenarioRound: napkinSchemas.round,
+  drillRound: napkinSchemas.round,
+  progress: napkinSchemas.progress,
+  numbers: napkinSchemas.sheet,
+};
+
+describe('internal/server/testdata/napkin_responses.json', () => {
+  it('holds exactly the responses checked here', () => {
+    expect(Object.keys(responses).sort()).toEqual(Object.keys(SCHEMAS).sort());
+  });
+
+  for (const [name, schema] of Object.entries(SCHEMAS)) {
+    it(`${name} matches its schema`, () => {
+      const parsed = schema.safeParse(responses[name]);
+      expect(parsed.error?.issues ?? []).toEqual([]);
+    });
+  }
+
+  it('answers with a reveal and the next question, then finishes with a summary and sketch', () => {
+    const first = napkinSchemas.answer.parse(responses.answer);
+    expect(first.next).not.toBeNull();
+    expect(first.reveal.visuals.length).toBeGreaterThan(0);
+    const last = napkinSchemas.answer.parse(responses.finished);
+    expect(last.finished).toBe(true);
+    expect(last.summary?.sketch?.components.length).toBeGreaterThan(0);
+  });
+
+  it('replays a finished round with every reveal', () => {
+    for (const name of ['scenarioRound', 'drillRound']) {
+      const round = napkinSchemas.round.parse(responses[name]);
+      expect(round.steps).toHaveLength(round.stepCount);
+      expect(round.steps.every(step => step.reveal !== null)).toBe(true);
+      expect(round.summary).not.toBeNull();
+    }
+  });
+});

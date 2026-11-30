@@ -1,4 +1,5 @@
-import { Button, Label } from '../ui';
+import { useEffect, useRef } from 'react';
+import { Label, buttonClassName } from '../ui';
 import type { CapacitySketch as CapacitySketchVisual } from '../../lib/napkin/visuals';
 import { CapacitySketch } from './CapacitySketch';
 
@@ -18,17 +19,21 @@ export function DesignSketch({ sketch }: { sketch: CapacitySketchVisual }) {
   );
 }
 
-/** DesignStepSeam: where the written answer goes; for now a note and Show answer. */
-export function DesignStepSeam({ busy, onSkip }: { busy: boolean; onSkip: () => void }) {
+/** DesignStepSeam: where the written answer goes; for now a note and Show answer (focused with takeFocus). */
+export function DesignStepSeam({ busy, takeFocus, onSkip }: { busy: boolean; takeFocus: boolean; onSkip: () => void }) {
+  const show = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (takeFocus) show.current?.focus({ preventScroll: true });
+  }, [takeFocus]);
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-[13.5px] text-ink-60">
         Written design answers are not open yet. Show answer moves on to the round summary.
       </p>
       <div className="flex flex-wrap gap-2.5">
-        <Button disabled={busy} onClick={onSkip}>
+        <button ref={show} type="button" className={buttonClassName()} disabled={busy} onClick={onSkip}>
           Show answer
-        </Button>
+        </button>
       </div>
     </div>
   );

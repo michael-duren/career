@@ -15,15 +15,8 @@ import {
 } from './play';
 import { SAMPLE_ANSWER, SAMPLE_QUESTION, SAMPLE_ROUND, SAMPLE_SUMMARY } from './samples';
 
-describe('the sample responses', () => {
-  it('match the API schemas', () => {
-    expect(napkinSchemas.round.safeParse(SAMPLE_ROUND).success).toBe(true);
-    expect(napkinSchemas.answer.safeParse(SAMPLE_ANSWER).success).toBe(true);
-  });
-
-  it('reject a question that carries unknown icons', () => {
-    expect(napkinSchemas.question.safeParse({ ...SAMPLE_QUESTION, icon: 'rocket' }).success).toBe(false);
-  });
+it('rejects a question that carries an unknown icon', () => {
+  expect(napkinSchemas.question.safeParse({ ...SAMPLE_QUESTION, icon: 'rocket' }).success).toBe(false);
 });
 
 describe('round flow', () => {

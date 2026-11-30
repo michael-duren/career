@@ -170,6 +170,7 @@ export function ChoiceAnswer({
   reveal,
   picked,
   busy,
+  takeFocus,
   onPick,
   onCheck,
   onSkip,
@@ -178,12 +179,18 @@ export function ChoiceAnswer({
   reveal: NapkinReveal | null;
   picked: number | null;
   busy: boolean;
+  /** Focus the first option, as when Next lands on this step. */
+  takeFocus: boolean;
   onPick: (option: number) => void;
   onCheck: () => void;
   onSkip: () => void;
 }) {
   const answered = reveal !== null;
   const shownPick = answered ? (reveal.choice?.picked ?? null) : picked;
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (takeFocus) first.current?.focus({ preventScroll: true });
+  }, [takeFocus]);
   return (
     <div className="flex flex-col gap-3.5">
       <div role="group" aria-label="Options" className="grid gap-2">
@@ -195,6 +202,7 @@ export function ChoiceAnswer({
           return (
             <button
               key={label}
+              ref={i === 0 ? first : undefined}
               type="button"
               data-napkin-option=""
               aria-pressed={shownPick === i}

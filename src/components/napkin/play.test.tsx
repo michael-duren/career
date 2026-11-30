@@ -106,6 +106,7 @@ describe('a question', () => {
         reveal={CHOICE_REVEAL}
         picked={null}
         busy={false}
+        takeFocus={false}
         onPick={noop}
         onCheck={noop}
         onSkip={noop}
@@ -121,7 +122,15 @@ describe('a question', () => {
   });
 
   it('offers Check only once an option is picked', () => {
-    const props = { question: CHOICE, reveal: null, busy: false, onPick: noop, onCheck: noop, onSkip: noop };
+    const props = {
+      question: CHOICE,
+      reveal: null,
+      busy: false,
+      takeFocus: false,
+      onPick: noop,
+      onCheck: noop,
+      onSkip: noop,
+    };
     expect(render(<ChoiceAnswer {...props} picked={null} />)).toMatch(/disabled="">Check/);
     expect(render(<ChoiceAnswer {...props} picked={1} />)).not.toMatch(/disabled="">Check/);
     expect(render(<ChoiceAnswer {...props} picked={1} />)).toContain('aria-pressed="true"');
@@ -184,7 +193,14 @@ describe('RevealPanel', () => {
 describe('RoundSummary', () => {
   it('shows the average, XP, the capacity sketch and a row per step', () => {
     const html = render(
-      <RoundSummary round={SAMPLE_ROUND} summary={SAMPLE_SUMMARY} busy={false} onAgain={noop} onMixed={noop} />,
+      <RoundSummary
+        round={SAMPLE_ROUND}
+        summary={SAMPLE_SUMMARY}
+        busy={false}
+        takeFocus={false}
+        onAgain={noop}
+        onMixed={noop}
+      />,
     );
     const out = text(html);
     expect(out).toContain('Scenario · URL shortener · done');
@@ -204,7 +220,16 @@ describe('RoundSummary', () => {
       rows: [{ ...must(SAMPLE_SUMMARY.rows[0]), skipped: true, selfCheck: true, score: null, points: 0 }],
     };
     const out = text(
-      render(<RoundSummary round={SAMPLE_ROUND} summary={summary} busy={false} onAgain={noop} onMixed={noop} />),
+      render(
+        <RoundSummary
+          round={SAMPLE_ROUND}
+          summary={summary}
+          busy={false}
+          takeFocus={false}
+          onAgain={noop}
+          onMixed={noop}
+        />,
+      ),
     );
     expect(out).toContain('— avg');
     expect(out).toContain('Previewed. Play it for real when ready.');

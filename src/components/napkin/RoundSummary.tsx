@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Button, Label, SectionHeader } from '../ui';
 import type { NapkinRound, NapkinRoundSummary } from '../../lib/napkin/api';
 import { summaryNote } from '../../lib/napkin/play';
@@ -11,20 +12,27 @@ export function RoundSummary({
   round,
   summary,
   busy,
+  takeFocus,
   onAgain,
   onMixed,
 }: {
   round: NapkinRound;
   summary: NapkinRoundSummary;
   busy: boolean;
+  /** Focus the heading, as when Finish lands here. */
+  takeFocus: boolean;
   onAgain: () => void;
   onMixed: () => void;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (takeFocus) heading.current?.focus({ preventScroll: true });
+  }, [takeFocus]);
   return (
     <div className="flex flex-col gap-5">
-      <Label as="p" className="m-0">
+      <h2 ref={heading} tabIndex={-1} className="ui-label m-0 focus-visible:outline-2 focus-visible:outline-ink">
         {round.title} · done
-      </Label>
+      </h2>
       <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <p className="m-0 font-mono text-[64px] leading-[0.9] tabular-nums">
           {summary.score ?? '—'}
