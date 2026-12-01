@@ -1,6 +1,6 @@
 # Audio thoughts
 
-**Current code:** src/pages/audio-thoughts.astro → RunningRecorder.tsx, WorkspaceEditor
+**Current code:** src/pages/audio-thoughts.astro → RunningRecorder.tsx (recording in `src/lib/use-voice-recorder.ts`, shared with Napkin dictation), WorkspaceEditor
 **Reference:** desktop `reference/desktop/ARC-Audio.html` · mobile `reference/mobile/M-Audio.html`
 
 ## Purpose

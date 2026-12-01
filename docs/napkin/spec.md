@@ -2,7 +2,7 @@
 
 Status: in progress. The engine (`internal/napkin`), storage, API, module registration, the `/napkin` play
 page, `/napkin/numbers`, `/napkin/history` and the Home section are built, with the design step's written
-answer, Claude grading and the self-check as its fallback (Dictate stays disabled until dictation). Module id
+answer, dictation, Claude grading and the self-check as its fallback. Module id
 `napkin`, label **Napkin math**, short **NAPKIN**, route `/napkin`.
 
 **Reference:** `docs/napkin/reference/poc.html`, a self-contained prototype (open it in a browser). It is
@@ -301,6 +301,14 @@ The **Dictate** button beside the text area records like Audio thoughts:
   pulsing accent dot, then "Transcribing…" until the text arrives. Audio never leaves the homelab, as with Audio
   thoughts.
 
+As built: the hook is `useVoiceRecorder` in `src/lib/use-voice-recorder.ts`, and the button is
+`src/components/napkin/DictateButton.tsx`. The recorder stops on its own at 3:00 or just under 3 MiB. Dictate stays
+disabled, dashed, until `GET /api/napkin/dictation` says transcription is on, and once the answer is sent. The
+transcript replaces the selection (or goes in at the cursor), with a space where it would run into a word, and is
+cut to fit 3,000 characters (the step says so). It reads the text area as it is when the transcript arrives, so
+anything typed meanwhile is kept. Failures show under the bar, and the text stays as it was. The dot only pulses
+without reduced motion. Leaving the step mid-take stops the recording and sends nothing.
+
 ## Progress
 
 - **Tier unlock:** a tier opens once the last 5 answers in the tier below average 75 or more. Scenarios
@@ -499,6 +507,7 @@ CREATE TABLE napkin_grading_usage (usage_date DATE PRIMARY KEY, requests INTEGER
 | `POST` | `/api/napkin/rounds/{id}/steps/{n}/regrade` | queue AI grading again after a failure |
 | `GET` | `/api/napkin/settings` | `{ grading: { keyConfigured, enabled, model, dailyLimit, usedToday, pausedUntil, pauseReason, fallback } }` |
 | `POST` | `/api/napkin/settings` | `{ grading: { enabled } }` → the settings |
+| `GET` | `/api/napkin/dictation` | `{ enabled }`: whether transcription is set up |
 | `POST` | `/api/napkin/dictation` | one audio clip → `{ text }` from the whisper server |
 | `GET` | `/api/napkin/rounds/{id}` | a finished round with all reveals (history replay) |
 | `GET` | `/api/napkin/summary` | XP, answered, accuracy, ladder (per tier: last-5 average, open), weakest skills |
@@ -560,7 +569,14 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
 - A drill's skills are drawn with weights from the answers given before the round started, so a round
   regenerates the same way however many answers come later.
 - `GET /api/napkin/rounds/current` answers `{ "round": null }` when nothing is in progress.
-- `dictation` is not routed yet (dictation issue).
+- Dictation (`internal/server/napkin_dictation.go`): `POST /api/napkin/dictation` takes `multipart/form-data` with
+  one `audio` part (an `audio/*` type) and answers `{ text }`. The body limit is the 3-minute limit: the clip may be
+  at most 3 MiB (413 over it), which a 3-minute take at the recorder's 24 kbps is far under, and the server cannot
+  trust a duration the client reports. The part is streamed into memory, so it never touches disk or the database,
+  and sent to `WHISPER_URL` through `internal/whisper` (shared with the Audio thoughts worker) with a 2-minute
+  timeout. Without transcription it answers 503 "Dictation needs transcription set up"; a whisper server that
+  can't be reached or answers 5xx gives 503, any other whisper failure 502. `GET /api/napkin/dictation` answers
+  `{ enabled }` so the page can disable Dictate.
 
 ## Later
 - **MCP tools:** `get_napkin_summary`, `start_napkin_round`, `answer_napkin_step`. An assistant can then
@@ -617,7 +633,7 @@ In order; each builds on the ones before it.
 4. Migration, store, API, computed progress; module registry entry, server guard, Setup focus.
 5. The 14 new icons in `icons.tsx` (Clock and Mic already exist) and the visual components in `src/components/napkin/`.
 6. `/napkin` play page and rail; TypeScript parser for the live preview.
-7. Design step with self-check: `WrittenAnswer` (Dictate disabled for now), `KeyPointFeedback`, ticks API.
+7. Design step with self-check: `WrittenAnswer` (Dictate disabled until issue 11), `KeyPointFeedback`, ticks API.
 8. Claude grading: share the analysis client, grader worker, response validation, pending/poll/Re-grade, settings
    panel, the AI reveal and the comparison with your ticks. Before tuning the prompt, write a few real answers in
    the self-check from issue 7 to grade against.

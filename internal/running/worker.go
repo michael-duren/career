@@ -1,27 +1,20 @@
-// Package running transcribes exclusively through the configured local whisper server.
+// Package running transcribes queued Audio thoughts clips through the local whisper server
+// (internal/whisper).
 package running
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"mime/multipart"
 	"net/http"
 	"path"
-	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel"
 
 	"github.com/michael-duren/career-strategy/internal/database"
+	"github.com/michael-duren/career-strategy/internal/whisper"
 )
-
-// errWhisperStatus reports a non-200 response from the whisper server.
-var errWhisperStatus = errors.New("whisper status")
 
 // Worker transcribes queued running clips through the local whisper server.
 type Worker struct {
@@ -76,47 +69,7 @@ func (w *Worker) Step(ctx context.Context) error {
 	return nil
 }
 func (w *Worker) transcribe(ctx context.Context, c database.RunningClip) (string, bool, error) {
-	var b bytes.Buffer
-	m := multipart.NewWriter(&b)
-	ext := ".webm"
-	switch strings.Split(c.MIME, ";")[0] {
-	case "audio/mp4", "audio/x-m4a":
-		ext = ".m4a"
-	case "audio/wav", "audio/x-wav":
-		ext = ".wav"
-	case "audio/mpeg":
-		ext = ".mp3"
-	case "audio/ogg":
-		ext = ".ogg"
-	case "audio/flac":
-		ext = ".flac"
-	}
-	f, _ := m.CreateFormFile("file", path.Base(c.ID)+ext)
-	_, _ = f.Write(c.Audio)
-	_ = m.WriteField("response_format", "json")
-	_ = m.Close()
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(w.URL, "/")+"/inference", &b)
-	if err != nil {
-		return "", false, err
-	}
-	req.Header.Set("Content-Type", m.FormDataContentType())
-	client := w.Client
-	if client == nil {
-		client = &http.Client{Timeout: 4 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	}
-	response, err := client.Do(req)
-	if err != nil {
-		return "", true, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return "", response.StatusCode >= 500, fmt.Errorf("%w %d", errWhisperStatus, response.StatusCode)
-	}
-	var out struct {
-		Text string `json:"text"`
-	}
-	err = json.NewDecoder(io.LimitReader(response.Body, 250000)).Decode(&out)
-	return strings.TrimSpace(out.Text), false, err
+	client := whisper.Client{URL: w.URL, HTTP: w.Client}
+	text, err := client.Transcribe(ctx, path.Base(c.ID), c.MIME, c.Audio)
+	return text, errors.Is(err, whisper.ErrUnavailable), err
 }

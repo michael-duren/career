@@ -396,3 +396,35 @@ export const loadHistory = (offset = 0, limit = 20) =>
 
 /** The newest finished round, or null when none is finished yet. */
 export const lastRound = async () => (await loadHistory(0, 1)).rounds[0] ?? null;
+
+const dictationStatus = z.object({ enabled: z.boolean() });
+const dictation = z.object({ text: z.string() });
+
+/** The dictation schemas, exported for the fixture test. */
+export const napkinDictationSchemas = { dictationStatus, dictation };
+
+/** Whether Dictate can be used: only when the server has transcription set up. */
+export const loadDictationStatus = async () => (await request(dictationStatus, 'dictation')).enabled;
+
+/** Sends one recorded clip to the homelab transcriber and returns its text. The server keeps no audio. */
+export async function dictate(audio: Blob): Promise<string> {
+  const body = new FormData();
+  body.append('audio', audio, 'dictation');
+  let response: Response;
+  try {
+    response = await fetch('/api/napkin/dictation', { method: 'POST', cache: 'no-store', body });
+  } catch {
+    throw new NapkinApiError('Could not reach the server. Check your connection and try again.', 0);
+  }
+  const value: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = errorBody.safeParse(value);
+    throw new NapkinApiError(
+      error.success ? error.data.error : `Dictation failed (${String(response.status)}).`,
+      response.status,
+    );
+  }
+  const parsed = dictation.safeParse(value);
+  if (!parsed.success) throw new NapkinApiError('The server sent an answer this page does not understand.', 502);
+  return parsed.data.text;
+}

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { napkinSchemas } from './api';
+import { napkinDictationSchemas, napkinSchemas } from './api';
 import { selfCheckScore, tickComparison } from './play';
 
 // Real API responses, written by the Go test TestNapkinResponsesFixture (internal/server). Each must
@@ -32,6 +32,8 @@ const SCHEMAS: Record<string, z.ZodType> = {
   graded: napkinSchemas.step,
   failed: napkinSchemas.step,
   settings: napkinSchemas.settings,
+  dictationStatus: napkinDictationSchemas.dictationStatus,
+  dictation: napkinDictationSchemas.dictation,
 };
 
 describe('internal/server/testdata/napkin_responses.json', () => {

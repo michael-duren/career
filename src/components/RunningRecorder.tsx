@@ -2,20 +2,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { z } from 'zod';
 import { enqueueClip, queuedClips, syncClips, type QueuedClip } from '../lib/running-queue';
 import { recordingStamp, waveformPoints } from '../lib/audio-thoughts';
+import { useVoiceRecorder, type VoiceTake } from '../lib/use-voice-recorder';
 import { cn } from '../lib/utils';
 import { Button, Label, buttonClassName } from './ui';
 
-const MAX_MS = 1800000,
-  TICK_MS = 100,
-  FLOOR_DB = -60;
-// The waveform draws only the latest levels; keep more than any width needs.
-const MAX_LEVELS = 400;
+const MAX_MS = 1800000;
 const clock = (ms: number) => {
   const t = Math.floor(ms / 100);
   return `${String(Math.floor(t / 600)).padStart(2, '0')}:${String(Math.floor(t / 10) % 60).padStart(2, '0')}.${String(t % 10)}`;
 };
-const toMeter = (rms: number) =>
-  rms <= 0 ? 0 : Math.max(0, Math.min(1, (20 * Math.log10(rms) - FLOOR_DB) / -FLOOR_DB));
 
 /** The live input level as a line (docs/redesign/pages/audio-thoughts.md): flat when silent, swinging with the voice. */
 function Waveform({ history, level, recording }: { history: number[]; level: number; recording: boolean }) {
@@ -47,24 +42,13 @@ function Waveform({ history, level, recording }: { history: number[]; level: num
 }
 
 export default function RunningRecorder() {
-  const [recording, setRecording] = useState(false),
-    [starting, setStarting] = useState(false);
-  const [elapsed, setElapsed] = useState(0),
-    [waiting, setWaiting] = useState(0);
-  const [level, setLevel] = useState(0);
+  const [waiting, setWaiting] = useState(0);
   // Syncing starts true: the mount effect starts the first sync.
   const [error, setError] = useState(''),
     [message, setMessage] = useState(''),
     [rescue, setRescue] = useState(''),
     [syncing, setSyncing] = useState(true);
-  const recorder = useRef<MediaRecorder | null>(null),
-    wake = useRef<WakeLockSentinel | null>(null);
-  const audioContext = useRef<AudioContext | null>(null),
-    timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
-  const pending = useRef<QueuedClip | null>(null),
-    started = useRef(0);
-  // The latest input levels, newest last.
-  const [history, setHistory] = useState<number[]>([]);
+  const pending = useRef<QueuedClip | null>(null);
   // These only touch refs and state setters, so they never change and the mount effect runs once.
   const count = useCallback(() => {
     void queuedClips()
@@ -90,23 +74,6 @@ export default function RunningRecorder() {
     setSyncing(true);
     upload();
   }, [upload]);
-  const holdScreen = useCallback(async () => {
-    try {
-      // Not every browser has a wake lock.
-      if (document.visibilityState === 'visible' && 'wakeLock' in navigator)
-        wake.current = await navigator.wakeLock.request('screen');
-    } catch {
-      setMessage('Screen wake lock unavailable. Keep the screen on while recording.');
-    }
-  }, []);
-  const release = useCallback(() => {
-    clearInterval(timer.current);
-    void wake.current?.release();
-    wake.current = null;
-    void audioContext.current?.close();
-    audioContext.current = null;
-    setLevel(0);
-  }, []);
   async function save(clip: QueuedClip) {
     pending.current = clip;
     try {
@@ -124,109 +91,31 @@ export default function RunningRecorder() {
       setRescue(URL.createObjectURL(clip.audio));
     }
   }
-  async function start() {
-    setStarting(true);
-    setError('');
-    setMessage('');
-    let stream: MediaStream | undefined;
-    try {
-      // mediaDevices is missing outside a secure context.
-      if (
-        typeof navigator.mediaDevices !== 'object' ||
-        typeof navigator.mediaDevices.getUserMedia !== 'function' ||
-        typeof MediaRecorder === 'undefined'
-      )
-        throw new Error('Recording unavailable in this browser. Import a voice memo instead.');
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { noiseSuppression: true, echoCancellation: true, autoGainControl: true },
-      });
-      const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t =>
-        MediaRecorder.isTypeSupported(t),
-      );
-      const next = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 24000 });
-      recorder.current = next;
-      const chunks: Blob[] = [];
-      started.current = Date.now();
-      const clientId = crypto.randomUUID(),
-        recordedAt = new Date(started.current).toISOString();
-      next.ondataavailable = event => {
-        if (event.data.size) chunks.push(event.data);
-      };
-      next.onerror = () => {
-        setError('Recording was interrupted. Check the saved audio; import a native voice memo if needed.');
-        if (next.state !== 'inactive') next.stop();
-      };
-      next.onstop = () => {
-        stream?.getTracks().forEach(track => {
-          track.stop();
-        });
-        release();
-        setRecording(false);
-        // Idle draws a flat line again; the next take starts a fresh trace.
-        setHistory([]);
-        const audio = new Blob(chunks, { type: next.mimeType || (mimeType ?? 'audio/webm') });
-        if (audio.size)
-          void save({ clientId, recordedAt, durationMs: Math.min(MAX_MS, Date.now() - started.current), audio });
-        else setError('No audio was captured. Try importing a native voice memo.');
-      };
-      next.start(1000);
-      setRecording(true);
-      setElapsed(0);
-      setHistory([]);
-      // Not every browser can vibrate.
-      if ('vibrate' in navigator) navigator.vibrate(50);
-      await holdScreen();
-      // Stop can land while the wake lock request is pending; don't start metering a finished take.
-      if (next.state === 'inactive') {
-        release();
-        return;
-      }
-      let analyser: AnalyserNode | undefined;
-      try {
-        const ctx = new AudioContext();
-        audioContext.current = ctx;
-        analyser = ctx.createAnalyser();
-        ctx.createMediaStreamSource(stream).connect(analyser);
-      } catch {
-        /* Recording still works without the meter. */
-      }
-      const samples = analyser && new Float32Array(analyser.fftSize);
-      timer.current = setInterval(() => {
-        const now = Date.now(),
-          ms = now - started.current;
-        setElapsed(ms);
-        if (analyser && samples) {
-          analyser.getFloatTimeDomainData(samples);
-          const rms = Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length),
-            value = toMeter(rms);
-          setHistory(current => [...current.slice(1 - MAX_LEVELS), value]);
-          setLevel(value);
-        }
-        if (ms >= MAX_MS || chunks.reduce((sum, c) => sum + c.size, 0) > 14 * 1024 * 1024) {
-          if (next.state !== 'inactive') next.stop();
-        }
-      }, TICK_MS);
-    } catch (e) {
-      stream?.getTracks().forEach(track => {
-        track.stop();
-      });
-      release();
-      setError((e as Error).message);
-    } finally {
-      setStarting(false);
-    }
-  }
+  const { recording, starting, elapsed, level, history, start, stop, isRecording } = useVoiceRecorder({
+    maxMs: MAX_MS,
+    maxBytes: 14 * 1024 * 1024,
+    meter: true,
+    unavailableMessage: 'Recording unavailable in this browser. Import a voice memo instead.',
+    interruptedMessage: 'Recording was interrupted. Check the saved audio; import a native voice memo if needed.',
+    onTake: ({ audio, startedAt, durationMs }: VoiceTake) => {
+      if (audio.size)
+        void save({ clientId: crypto.randomUUID(), recordedAt: new Date(startedAt).toISOString(), durationMs, audio });
+      else setError('No audio was captured. Try importing a native voice memo.');
+    },
+    onError: setError,
+    onNotice: setMessage,
+  });
   useEffect(() => {
     upload();
     const online = () => {
       sync();
     };
+    // While recording, the recorder takes its wake lock back instead.
     const visible = () => {
-      if (recorder.current?.state === 'recording') void holdScreen();
-      else sync();
+      if (!isRecording()) sync();
     };
     const leaving = (e: BeforeUnloadEvent) => {
-      if (recorder.current?.state === 'recording' || pending.current) e.preventDefault();
+      if (isRecording() || pending.current) e.preventDefault();
     };
     const retry = setInterval(sync, 30000);
     // Deleting a thought can discard its unsent takes.
@@ -240,10 +129,8 @@ export default function RunningRecorder() {
       window.removeEventListener('online', online);
       document.removeEventListener('visibilitychange', visible);
       window.removeEventListener('beforeunload', leaving);
-      if (recorder.current?.state === 'recording') recorder.current.stop();
-      release();
     };
-  }, [count, upload, sync, holdScreen, release]);
+  }, [count, upload, sync, isRecording]);
   async function importFile(file: File) {
     if (file.size > 15 * 1024 * 1024 || !file.size) {
       setError('Choose an audio file between 1 byte and 15 MiB.');
@@ -333,7 +220,15 @@ export default function RunningRecorder() {
             aria-pressed={recording}
             title={recording ? 'Stop' : 'Record'}
             disabled={starting || !!rescue}
-            onClick={() => (recording ? recorder.current?.stop() : void start())}
+            onClick={() => {
+              if (recording) {
+                stop();
+                return;
+              }
+              setError('');
+              setMessage('');
+              void start();
+            }}
             className="absolute inset-[46px] flex items-center justify-center rounded-full border border-solid border-ink bg-paper p-0 hover:bg-ink-05 disabled:cursor-not-allowed disabled:opacity-50 md:inset-[60px]"
           >
             {recording ? (

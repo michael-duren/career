@@ -25,7 +25,7 @@ const (
 )
 
 // registerNapkin adds the Napkin math API (docs/napkin/spec.md, "API"). The module guard answers
-// 404 for all of it while the module is off. Dictation comes with its own issue.
+// 404 for all of it while the module is off.
 func (s *Server) registerNapkin(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(s.private)
@@ -41,6 +41,8 @@ func (s *Server) registerNapkin(r chi.Router) {
 		r.Get("/api/napkin/summary", s.napkinSummary)
 		r.Get("/api/napkin/history", s.napkinHistory)
 		r.Get("/api/napkin/numbers", s.napkinNumbers)
+		r.Get("/api/napkin/dictation", s.napkinDictationStatus)
+		r.Post("/api/napkin/dictation", s.napkinDictation)
 	})
 }
 

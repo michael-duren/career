@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -101,6 +102,7 @@ func TestNapkinResponsesFixture(t *testing.T) {
 	c.want(w, 200, nil)
 	record("numbers", w.Body.Bytes())
 	recordNapkinGrading(ctx, t, db, record)
+	recordNapkinDictation(t, record)
 
 	if *updateNapkinResponses {
 		data, err := json.MarshalIndent(got, "", "  ")
@@ -165,6 +167,19 @@ func recordNapkinGrading(ctx context.Context, t *testing.T, db *database.Store, 
 	w = g.get("/api/napkin/settings")
 	g.want(w, 200, nil)
 	record("settings", w.Body.Bytes())
+}
+
+// recordNapkinDictation records the dictation status and a transcript from a server with transcription
+// set up and a fake whisper.
+func recordNapkinDictation(t *testing.T, record func(string, []byte)) {
+	t.Helper()
+	c, _ := newDictationClient(t, &fakeDictationWhisper{status: http.StatusOK, text: "Reads dominate at 100:1, so cache by region."}, true)
+	w := c.get("/api/napkin/dictation")
+	c.want(w, 200, nil)
+	record("dictationStatus", w.Body.Bytes())
+	w = c.dictate("audio/webm;codecs=opus", []byte("fake audio"))
+	c.want(w, 200, nil)
+	record("dictation", w.Body.Bytes())
 }
 
 // seedNapkinRound stores a round with napkinFixtureSeed, as POST /rounds would with that seed.

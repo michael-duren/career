@@ -138,6 +138,12 @@
       "title": "Scenario · URL shortener"
     }
   },
+  "dictation": {
+    "text": "Reads dominate at 100:1, so cache by region."
+  },
+  "dictationStatus": {
+    "enabled": true
+  },
   "drillRound": {
     "facts": [],
     "finishedAt": "2026-11-18T10:30:00Z",
