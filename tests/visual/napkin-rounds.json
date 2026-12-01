@@ -1,0 +1,1794 @@
+{
+  "chars": {
+    "id": 31,
+    "kind": "drill",
+    "template": "tier:1",
+    "title": "Drill · Tier 1 Units",
+    "scenario": null,
+    "sheetVersion": "2026",
+    "startedAt": "2026-11-18T10:05:00-06:00",
+    "finishedAt": null,
+    "stepCount": 8,
+    "facts": [],
+    "steps": [
+      {
+        "question": {
+          "index": 0,
+          "skill": "base_n",
+          "skillName": "Base-N length",
+          "tier": 1,
+          "kind": "int",
+          "answerKind": "Length · characters",
+          "icon": "id",
+          "prompt": "A monotonic counter will reach **50M** IDs. How many **base16** characters does the largest ID need?",
+          "hint": "characters (a whole number)",
+          "unit": "int",
+          "options": [],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 0,
+          "skipped": false,
+          "score": 100,
+          "points": 10,
+          "openBook": false,
+          "verdict": {
+            "text": "Spot on",
+            "bad": false
+          },
+          "number": {
+            "raw": "7",
+            "value": 7,
+            "valueText": "7",
+            "truth": 7,
+            "truthText": "7",
+            "accepted": {
+              "lo": 7,
+              "hi": 7
+            },
+            "exact": true
+          },
+          "choice": null,
+          "design": null,
+          "solution": [
+            "log₁₀(5×10⁷) ≈ 7.70",
+            "÷ log₁₀(16) ≈ 1.20 → 6.39",
+            "round up → 7",
+            "check: 16⁶ ≈ 1.68×10⁷ < 5×10⁷ ≤ 16⁷ ≈ 2.68×10⁸"
+          ],
+          "know": [
+            "log₁₀ 16 ≈ 1.20"
+          ],
+          "visuals": [
+            {
+              "base": 16,
+              "length": 7,
+              "type": "chars"
+            }
+          ]
+        }
+      }
+    ],
+    "summary": null
+  },
+  "pipe": {
+    "id": 31,
+    "kind": "drill",
+    "template": "tier:1",
+    "title": "Drill · Tier 1 Units",
+    "scenario": null,
+    "sheetVersion": "2026",
+    "startedAt": "2026-11-18T10:05:00-06:00",
+    "finishedAt": null,
+    "stepCount": 8,
+    "facts": [],
+    "steps": [
+      {
+        "question": {
+          "index": 0,
+          "skill": "base_n",
+          "skillName": "Base-N length",
+          "tier": 1,
+          "kind": "int",
+          "answerKind": "Length · characters",
+          "icon": "id",
+          "prompt": "A monotonic counter will reach **50M** IDs. How many **base16** characters does the largest ID need?",
+          "hint": "characters (a whole number)",
+          "unit": "int",
+          "options": [],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 0,
+          "skipped": false,
+          "score": 100,
+          "points": 10,
+          "openBook": false,
+          "verdict": {
+            "text": "Spot on",
+            "bad": false
+          },
+          "number": {
+            "raw": "7",
+            "value": 7,
+            "valueText": "7",
+            "truth": 7,
+            "truthText": "7",
+            "accepted": {
+              "lo": 7,
+              "hi": 7
+            },
+            "exact": true
+          },
+          "choice": null,
+          "design": null,
+          "solution": [
+            "log₁₀(5×10⁷) ≈ 7.70",
+            "÷ log₁₀(16) ≈ 1.20 → 6.39",
+            "round up → 7",
+            "check: 16⁶ ≈ 1.68×10⁷ < 5×10⁷ ≤ 16⁷ ≈ 2.68×10⁸"
+          ],
+          "know": [
+            "log₁₀ 16 ≈ 1.20"
+          ],
+          "visuals": [
+            {
+              "base": 16,
+              "length": 7,
+              "type": "chars"
+            }
+          ]
+        }
+      },
+      {
+        "question": {
+          "index": 1,
+          "skill": "nic",
+          "skillName": "Bandwidth ↔ throughput",
+          "tier": 1,
+          "kind": "number",
+          "answerKind": "Rate · per second",
+          "icon": "wire",
+          "prompt": "One server has a **25 Gbps** NIC. Responses average **100 KB**. Max responses/s on bandwidth alone?",
+          "hint": "responses per second",
+          "unit": "rate",
+          "options": [],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 1,
+          "skipped": false,
+          "score": 100,
+          "points": 10,
+          "openBook": false,
+          "verdict": {
+            "text": "Spot on",
+            "bad": false
+          },
+          "number": {
+            "raw": "36.9k",
+            "value": 36900,
+            "valueText": "36.9k/s",
+            "truth": 31250,
+            "truthText": "31.3k/s",
+            "accepted": {
+              "lo": 24038.46153846154,
+              "hi": 40625
+            },
+            "exact": false
+          },
+          "choice": null,
+          "design": null,
+          "solution": [
+            "25 Gbps ÷ 8 = 3.13 GB/s",
+            "÷ 100 KB = 31.3k/s"
+          ],
+          "know": [
+            "Networks are quoted in bits: ÷ 8 for bytes",
+            "App server: 25 Gbps NIC"
+          ],
+          "visuals": [
+            {
+              "full": 1.3,
+              "truth": 31250,
+              "type": "scale",
+              "unit": "rate",
+              "value": 36900,
+              "zero": 10
+            },
+            {
+              "gbps": 25,
+              "size": 100000,
+              "type": "pipe"
+            }
+          ]
+        }
+      }
+    ],
+    "summary": null
+  },
+  "stack": {
+    "id": 32,
+    "kind": "drill",
+    "template": "tier:3",
+    "title": "Drill · Tier 3 Latency",
+    "scenario": null,
+    "sheetVersion": "2026",
+    "startedAt": "2026-11-18T10:05:00-06:00",
+    "finishedAt": null,
+    "stepCount": 8,
+    "facts": [],
+    "steps": [
+      {
+        "question": {
+          "index": 0,
+          "skill": "cache_need",
+          "skillName": "When to cache",
+          "tier": 3,
+          "kind": "choice",
+          "answerKind": "Decision",
+          "icon": "cache",
+          "prompt": "Profile lookups by primary key: **2k/s** reads, p99 target **100 ms**, one Postgres instance. Add a Redis cache?",
+          "hint": "",
+          "unit": null,
+          "options": [
+            "Yes. DB reads are too slow for the target.",
+            "No. An indexed read is a few ms, and the DB handles this rate.",
+            "Yes. One DB cannot serve that many reads."
+          ],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 0,
+          "skipped": false,
+          "score": 100,
+          "points": 20,
+          "openBook": false,
+          "verdict": {
+            "text": "Correct",
+            "bad": false
+          },
+          "number": null,
+          "choice": {
+            "options": [
+              {
+                "label": "Yes. DB reads are too slow for the target.",
+                "correct": false,
+                "note": "Overestimating latency: an indexed lookup is 1–5 ms (disk 5–30), far under the target."
+              },
+              {
+                "label": "No. An indexed read is a few ms, and the DB handles this rate.",
+                "correct": true,
+                "note": "Right: 1–5 ms per lookup, well under 50k reads/s."
+              },
+              {
+                "label": "Yes. One DB cannot serve that many reads.",
+                "correct": false,
+                "note": "One node serves up to ~50k reads/s; 2k/s is fine."
+              }
+            ],
+            "picked": 1
+          },
+          "design": null,
+          "solution": [
+            "indexed read ≈ 1–5 ms vs 100 ms target",
+            "2k/s vs ~50k reads/s per node",
+            "no cache needed; it would be extra infrastructure"
+          ],
+          "know": [
+            "Indexed DB read: 1–5 ms cached, 5–30 ms disk",
+            "DB: up to 50k reads/s per node"
+          ],
+          "visuals": [
+            {
+              "label": "reads vs one DB node",
+              "max": 50000,
+              "type": "meter",
+              "unit": "rate",
+              "value": 2000,
+              "warn": 40000
+            }
+          ]
+        }
+      },
+      {
+        "question": {
+          "index": 1,
+          "skill": "budget",
+          "skillName": "Latency budget",
+          "tier": 3,
+          "kind": "number",
+          "answerKind": "Time · milliseconds",
+          "icon": "clock",
+          "prompt": "p99 target is **200 ms** end to end. The user is in another region from your servers (one round trip). The request does a cache read, **3** DB reads from disk. How many ms are left for app CPU and everything else?",
+          "hint": "milliseconds left",
+          "unit": "ms",
+          "options": [],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 1,
+          "skipped": false,
+          "score": 100,
+          "points": 20,
+          "openBook": false,
+          "verdict": {
+            "text": "Spot on",
+            "bad": false
+          },
+          "number": {
+            "raw": "63.7 ms",
+            "value": 63.7,
+            "valueText": "64 ms",
+            "truth": 54,
+            "truthText": "54 ms",
+            "accepted": {
+              "lo": 38.57142857142858,
+              "hi": 75.6
+            },
+            "exact": false
+          },
+          "choice": null,
+          "design": null,
+          "solution": [
+            "cross-region round trip ≈ 100 ms",
+            "cache ≈ 1 ms, 3 disk reads ≈ 45 ms",
+            "200 − 100 − 46 ≈ 54 ms",
+            "the network to the user is the biggest line item"
+          ],
+          "know": [
+            "Cross-region: 50–150 ms · cross-AZ: 1–2 ms · same AZ: < 1 ms",
+            "Indexed DB read: 1–5 ms cached, 5–30 ms disk"
+          ],
+          "visuals": [
+            {
+              "full": 1.4,
+              "truth": 54,
+              "type": "scale",
+              "unit": "ms",
+              "value": 63.7,
+              "zero": 4
+            },
+            {
+              "hops": [
+                {
+                  "label": "user ↔ your region",
+                  "ms": 100,
+                  "icon": "globe"
+                },
+                {
+                  "label": "cache read",
+                  "ms": 1,
+                  "icon": "cache"
+                },
+                {
+                  "label": "3 disk reads",
+                  "ms": 45,
+                  "icon": "database"
+                }
+              ],
+              "target": 200,
+              "type": "stack"
+            }
+          ]
+        }
+      }
+    ],
+    "summary": null
+  },
+  "fan": {
+    "id": 33,
+    "kind": "drill",
+    "template": "tier:3",
+    "title": "Drill · Tier 3 Latency",
+    "scenario": null,
+    "sheetVersion": "2026",
+    "startedAt": "2026-11-18T10:05:00-06:00",
+    "finishedAt": null,
+    "stepCount": 8,
+    "facts": [],
+    "steps": [
+      {
+        "question": {
+          "index": 0,
+          "skill": "cache_need",
+          "skillName": "When to cache",
+          "tier": 3,
+          "kind": "choice",
+          "answerKind": "Decision",
+          "icon": "cache",
+          "prompt": "A dashboard query joins four tables and aggregates a month of rows: about **400 ms**. p99 target 100 ms, 200 reads/s. Add a cache?",
+          "hint": "",
+          "unit": null,
+          "options": [
+            "No. Add read replicas instead.",
+            "Yes: cache or precompute the expensive result.",
+            "No. DB reads are a few ms."
+          ],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 0,
+          "skipped": false,
+          "score": 100,
+          "points": 20,
+          "openBook": false,
+          "verdict": {
+            "text": "Correct",
+            "bad": false
+          },
+          "number": null,
+          "choice": {
+            "options": [
+              {
+                "label": "No. Add read replicas instead.",
+                "correct": false,
+                "note": "Replicas add throughput, but each query still takes ~400 ms."
+              },
+              {
+                "label": "Yes: cache or precompute the expensive result.",
+                "correct": true,
+                "note": "Right: caching expensive queries is still wise."
+              },
+              {
+                "label": "No. DB reads are a few ms.",
+                "correct": false,
+                "note": "That holds for indexed row lookups, not heavy aggregations."
+              }
+            ],
+            "picked": 1
+          },
+          "design": null,
+          "solution": [
+            "400 ms query vs 100 ms target",
+            "the work per query is the problem, not the read rate",
+            "cache the result or keep a materialized view"
+          ],
+          "know": [
+            "Cheap indexed lookups: skip the cache. Expensive queries: cache them."
+          ],
+          "visuals": [
+            {
+              "hops": [
+                {
+                  "label": "4-table join + aggregate",
+                  "ms": 400,
+                  "icon": "database"
+                }
+              ],
+              "target": 100,
+              "type": "stack"
+            }
+          ]
+        }
+      },
+      {
+        "question": {
+          "index": 1,
+          "skill": "queue_sync",
+          "skillName": "Queues in a request path",
+          "tier": 3,
+          "kind": "choice",
+          "answerKind": "Decision",
+          "icon": "queue",
+          "prompt": "An API publishes an event to Kafka and waits for the ack before responding. p99 target **100 ms**, same region. Is the queue too slow for a synchronous path?",
+          "hint": "",
+          "unit": null,
+          "options": [
+            "Yes: queues add hundreds of ms; make the API async.",
+            "Yes: Kafka acks take ~50 ms.",
+            "No: ~1–5 ms end to end in region, fine while there is no backlog."
+          ],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 1,
+          "skipped": false,
+          "score": 100,
+          "points": 20,
+          "openBook": false,
+          "verdict": {
+            "text": "Correct",
+            "bad": false
+          },
+          "number": null,
+          "choice": {
+            "options": [
+              {
+                "label": "Yes: queues add hundreds of ms; make the API async.",
+                "correct": false,
+                "note": "Outdated: modern brokers are 1–5 ms in region."
+              },
+              {
+                "label": "Yes: Kafka acks take ~50 ms.",
+                "correct": false,
+                "note": "That is a cross-region number, not an in-region broker ack."
+              },
+              {
+                "label": "No: ~1–5 ms end to end in region, fine while there is no backlog.",
+                "correct": true,
+                "note": "Right."
+              }
+            ],
+            "picked": 2
+          },
+          "design": null,
+          "solution": [
+            "Kafka publish + ack ≈ 1–5 ms",
+            "vs 100 ms target: plenty of room",
+            "the risk is consumer backlog, not the publish"
+          ],
+          "know": [
+            "Kafka: 1–5 ms end to end in region"
+          ],
+          "visuals": [
+            {
+              "hops": [
+                {
+                  "label": "Kafka publish + ack",
+                  "ms": 3,
+                  "icon": "queue"
+                }
+              ],
+              "target": 100,
+              "type": "stack"
+            }
+          ]
+        }
+      },
+      {
+        "question": {
+          "index": 2,
+          "skill": "fanout",
+          "skillName": "Fan-out latency",
+          "tier": 3,
+          "kind": "number",
+          "answerKind": "Time · milliseconds",
+          "icon": "clock",
+          "prompt": "A query fans out to **10** shards, each answering in about **5 ms**, **all in parallel**. Rough latency for the whole query?",
+          "hint": "milliseconds",
+          "unit": "ms",
+          "options": [],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 2,
+          "skipped": false,
+          "score": 100,
+          "points": 20,
+          "openBook": false,
+          "verdict": {
+            "text": "Spot on",
+            "bad": false
+          },
+          "number": {
+            "raw": "8.85 ms",
+            "value": 8.85,
+            "valueText": "8.8 ms",
+            "truth": 7.5,
+            "truthText": "7.5 ms",
+            "accepted": {
+              "lo": 4.6875,
+              "hi": 12
+            },
+            "exact": false
+          },
+          "choice": null,
+          "design": null,
+          "solution": [
+            "parallel: wait for the slowest shard, not the sum",
+            "≈ 5 ms plus some tail (≈ 7.5 ms)",
+            "with 10 shards, p99 of the slowest dominates"
+          ],
+          "know": [
+            "Parallel calls cost the slowest one; sequential calls add"
+          ],
+          "visuals": [
+            {
+              "full": 1.6,
+              "truth": 7.5,
+              "type": "scale",
+              "unit": "ms",
+              "value": 8.85,
+              "zero": 6
+            },
+            {
+              "latency": 5,
+              "parallel": true,
+              "shards": 10,
+              "type": "fan"
+            }
+          ]
+        }
+      }
+    ],
+    "summary": null
+  },
+  "duel": {
+    "id": 34,
+    "kind": "drill",
+    "template": "tier:4",
+    "title": "Drill · Tier 4 Limits",
+    "scenario": null,
+    "sheetVersion": "2026",
+    "startedAt": "2026-11-18T10:05:00-06:00",
+    "finishedAt": null,
+    "stepCount": 8,
+    "facts": [],
+    "steps": [
+      {
+        "question": {
+          "index": 0,
+          "skill": "bottleneck",
+          "skillName": "Binding constraint",
+          "tier": 4,
+          "kind": "choice",
+          "answerKind": "Decision",
+          "icon": "decision",
+          "prompt": "A cache must hold **2 TB** and serve **50k/s** of small reads. What sets the node count?",
+          "hint": "",
+          "unit": null,
+          "options": [
+            "Operations per second",
+            "Network bandwidth",
+            "Memory"
+          ],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 0,
+          "skipped": false,
+          "score": 100,
+          "points": 25,
+          "openBook": false,
+          "verdict": {
+            "text": "Correct",
+            "bad": false
+          },
+          "number": null,
+          "choice": {
+            "options": [
+              {
+                "label": "Operations per second",
+                "correct": false,
+                "note": "By ops: 1 node; by memory: 2."
+              },
+              {
+                "label": "Network bandwidth",
+                "correct": false,
+                "note": "Small values: far under 25 Gbps."
+              },
+              {
+                "label": "Memory",
+                "correct": true,
+                "note": "By memory: 2 nodes; by ops: 1."
+              }
+            ],
+            "picked": 2
+          },
+          "design": null,
+          "solution": [
+            "memory: 2 TB ÷ 1 TB → 2",
+            "ops: 50k/s ÷ 100k → 1",
+            "the larger wins: 2 nodes (memory)"
+          ],
+          "know": [
+            "Cache: up to ~1 TB per node",
+            "Cache: 100k–200k ops/s per node"
+          ],
+          "visuals": [
+            {
+              "constraints": [
+                {
+                  "label": "memory",
+                  "nodes": 2,
+                  "icon": "cache"
+                },
+                {
+                  "label": "ops/s",
+                  "nodes": 1,
+                  "icon": "rate"
+                }
+              ],
+              "type": "duel"
+            }
+          ]
+        }
+      }
+    ],
+    "summary": null
+  },
+  "meter": {
+    "id": 34,
+    "kind": "drill",
+    "template": "tier:4",
+    "title": "Drill · Tier 4 Limits",
+    "scenario": null,
+    "sheetVersion": "2026",
+    "startedAt": "2026-11-18T10:05:00-06:00",
+    "finishedAt": null,
+    "stepCount": 8,
+    "facts": [],
+    "steps": [
+      {
+        "question": {
+          "index": 0,
+          "skill": "bottleneck",
+          "skillName": "Binding constraint",
+          "tier": 4,
+          "kind": "choice",
+          "answerKind": "Decision",
+          "icon": "decision",
+          "prompt": "A cache must hold **2 TB** and serve **50k/s** of small reads. What sets the node count?",
+          "hint": "",
+          "unit": null,
+          "options": [
+            "Operations per second",
+            "Network bandwidth",
+            "Memory"
+          ],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 0,
+          "skipped": false,
+          "score": 100,
+          "points": 25,
+          "openBook": false,
+          "verdict": {
+            "text": "Correct",
+            "bad": false
+          },
+          "number": null,
+          "choice": {
+            "options": [
+              {
+                "label": "Operations per second",
+                "correct": false,
+                "note": "By ops: 1 node; by memory: 2."
+              },
+              {
+                "label": "Network bandwidth",
+                "correct": false,
+                "note": "Small values: far under 25 Gbps."
+              },
+              {
+                "label": "Memory",
+                "correct": true,
+                "note": "By memory: 2 nodes; by ops: 1."
+              }
+            ],
+            "picked": 2
+          },
+          "design": null,
+          "solution": [
+            "memory: 2 TB ÷ 1 TB → 2",
+            "ops: 50k/s ÷ 100k → 1",
+            "the larger wins: 2 nodes (memory)"
+          ],
+          "know": [
+            "Cache: up to ~1 TB per node",
+            "Cache: 100k–200k ops/s per node"
+          ],
+          "visuals": [
+            {
+              "constraints": [
+                {
+                  "label": "memory",
+                  "nodes": 2,
+                  "icon": "cache"
+                },
+                {
+                  "label": "ops/s",
+                  "nodes": 1,
+                  "icon": "rate"
+                }
+              ],
+              "type": "duel"
+            }
+          ]
+        }
+      },
+      {
+        "question": {
+          "index": 1,
+          "skill": "db_reads",
+          "skillName": "DB reads behind a cache",
+          "tier": 4,
+          "kind": "number",
+          "answerKind": "Rate · per second",
+          "icon": "database",
+          "prompt": "**1M/s** reads at peak, cache hit rate **99%**. Reads per second that reach the DB?",
+          "hint": "reads per second",
+          "unit": "rate",
+          "options": [],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 1,
+          "skipped": false,
+          "score": 100,
+          "points": 25,
+          "openBook": false,
+          "verdict": {
+            "text": "Spot on",
+            "bad": false
+          },
+          "number": {
+            "raw": "11.8k",
+            "value": 11800,
+            "valueText": "11.8k/s",
+            "truth": 10000.00000000001,
+            "truthText": "10k/s",
+            "accepted": {
+              "lo": 7692.307692307699,
+              "hi": 13000.000000000013
+            },
+            "exact": false
+          },
+          "choice": null,
+          "design": null,
+          "solution": [
+            "misses: 1M/s × 0.01 = 10k/s",
+            "under ~50k: one primary + replicas"
+          ],
+          "know": [
+            "DB: up to 50k reads/s per node"
+          ],
+          "visuals": [
+            {
+              "full": 1.3,
+              "truth": 10000.00000000001,
+              "type": "scale",
+              "unit": "rate",
+              "value": 11800,
+              "zero": 10
+            },
+            {
+              "label": "DB reads vs one node",
+              "max": 50000,
+              "type": "meter",
+              "unit": "rate",
+              "value": 10000.00000000001,
+              "warn": 40000
+            }
+          ]
+        }
+      }
+    ],
+    "summary": null
+  },
+  "nodes": {
+    "id": 35,
+    "kind": "drill",
+    "template": "tier:4",
+    "title": "Drill · Tier 4 Limits",
+    "scenario": null,
+    "sheetVersion": "2026",
+    "startedAt": "2026-11-18T10:05:00-06:00",
+    "finishedAt": null,
+    "stepCount": 8,
+    "facts": [],
+    "steps": [
+      {
+        "question": {
+          "index": 0,
+          "skill": "cache_nodes",
+          "skillName": "Cache throughput",
+          "tier": 4,
+          "kind": "int",
+          "answerKind": "Count · nodes",
+          "icon": "cache",
+          "prompt": "Peak cache traffic is **3M/s** simple GETs and SETs. How many cache nodes for throughput?",
+          "hint": "nodes",
+          "unit": "int",
+          "options": [],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 0,
+          "skipped": false,
+          "score": 100,
+          "points": 25,
+          "openBook": false,
+          "verdict": {
+            "text": "Spot on",
+            "bad": false
+          },
+          "number": {
+            "raw": "30",
+            "value": 30,
+            "valueText": "30",
+            "truth": 30,
+            "truthText": "30",
+            "accepted": {
+              "lo": 15,
+              "hi": 43
+            },
+            "exact": false
+          },
+          "choice": null,
+          "design": null,
+          "solution": [
+            "3M/s ÷ 100k per node ≈ 30",
+            "(15 at the optimistic 200k/node)"
+          ],
+          "know": [
+            "Cache: 100k–200k ops/s per node"
+          ],
+          "visuals": [
+            {
+              "count": 30,
+              "icon": "cache",
+              "label": "cache nodes at 100k ops/s",
+              "type": "nodes"
+            }
+          ]
+        }
+      }
+    ],
+    "summary": null
+  },
+  "summary": {
+    "id": 36,
+    "kind": "scenario",
+    "template": "shortener",
+    "title": "Scenario · URL shortener",
+    "scenario": {
+      "id": "shortener",
+      "name": "URL shortener",
+      "sub": "Create short links, redirect fast."
+    },
+    "sheetVersion": "2026",
+    "startedAt": "2026-11-18T10:05:00-06:00",
+    "finishedAt": "2026-11-18T10:21:40-06:00",
+    "stepCount": 9,
+    "facts": [
+      {
+        "label": "New links/day",
+        "value": "100M",
+        "icon": "rate"
+      },
+      {
+        "label": "Read : write",
+        "value": "100:1",
+        "icon": "rate"
+      },
+      {
+        "label": "Peak factor",
+        "value": "3×",
+        "icon": "rate"
+      },
+      {
+        "label": "Plan IDs for",
+        "value": "1T",
+        "icon": "id"
+      },
+      {
+        "label": "Cache hit rate",
+        "value": "95%",
+        "icon": "cache"
+      },
+      {
+        "label": "CPU per redirect",
+        "value": "1 ms · 16 cores",
+        "icon": "cpu"
+      }
+    ],
+    "steps": [
+      {
+        "question": {
+          "index": 0,
+          "skill": "peak_rate",
+          "skillName": "Peak rate",
+          "tier": 5,
+          "kind": "number",
+          "answerKind": "Rate · per second",
+          "icon": "rate",
+          "prompt": "Peak link creations per second?",
+          "hint": "per second",
+          "unit": "rate",
+          "options": [],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 0,
+          "skipped": false,
+          "score": 100,
+          "points": 30,
+          "openBook": false,
+          "verdict": {
+            "text": "Spot on",
+            "bad": false
+          },
+          "number": {
+            "raw": "4.1k",
+            "value": 4100,
+            "valueText": "4.1k/s",
+            "truth": 3472.222222222222,
+            "truthText": "3.47k/s",
+            "accepted": {
+              "lo": 2670.940170940171,
+              "hi": 4513.888888888889
+            },
+            "exact": false
+          },
+          "choice": null,
+          "design": null,
+          "solution": [
+            "100M ÷ 10⁵ ≈ 1k/s avg",
+            "× 3 ≈ 3.47k/s"
+          ],
+          "know": [
+            "86,400 s/day ≈ 10⁵"
+          ],
+          "visuals": [
+            {
+              "full": 1.3,
+              "truth": 3472.222222222222,
+              "type": "scale",
+              "unit": "rate",
+              "value": 4100,
+              "zero": 10
+            },
+            {
+              "label": "writes vs one primary",
+              "max": 20000,
+              "type": "meter",
+              "unit": "rate",
+              "value": 3472.222222222222,
+              "warn": 10000
+            }
+          ]
+        }
+      },
+      {
+        "question": {
+          "index": 1,
+          "skill": "read_rate",
+          "skillName": "Read/write ratio",
+          "tier": 5,
+          "kind": "number",
+          "answerKind": "Rate · per second",
+          "icon": "rate",
+          "prompt": "Peak redirects (reads) per second?",
+          "hint": "per second",
+          "unit": "rate",
+          "options": [],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 1,
+          "skipped": false,
+          "score": 70,
+          "points": 21,
+          "openBook": false,
+          "verdict": {
+            "text": "Within 3× (high)",
+            "bad": true
+          },
+          "number": {
+            "raw": "833k",
+            "value": 833000,
+            "valueText": "833k/s",
+            "truth": 347222.2222222222,
+            "truthText": "347k/s",
+            "accepted": {
+              "lo": 267094.01709401706,
+              "hi": 451388.8888888889
+            },
+            "exact": false
+          },
+          "choice": null,
+          "design": null,
+          "solution": [
+            "3.47k/s × 100 = 347k/s"
+          ],
+          "know": [
+            "DB: up to 50k reads/s per node"
+          ],
+          "visuals": [
+            {
+              "full": 1.3,
+              "truth": 347222.2222222222,
+              "type": "scale",
+              "unit": "rate",
+              "value": 833000,
+              "zero": 10
+            },
+            {
+              "label": "reads vs one DB node",
+              "max": 50000,
+              "type": "meter",
+              "unit": "rate",
+              "value": 347222.2222222222,
+              "warn": 40000
+            }
+          ]
+        }
+      },
+      {
+        "question": {
+          "index": 2,
+          "skill": "db_writes",
+          "skillName": "DB write limits",
+          "tier": 5,
+          "kind": "choice",
+          "answerKind": "Decision",
+          "icon": "database",
+          "prompt": "Do link creations (3.47k/s peak) need anything beyond one DB primary?",
+          "hint": "",
+          "unit": null,
+          "options": [
+            "No: one primary takes it.",
+            "Yes: shard by short code.",
+            "Yes: put a queue in front."
+          ],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 2,
+          "skipped": false,
+          "score": 0,
+          "points": 0,
+          "openBook": false,
+          "verdict": {
+            "text": "Not quite",
+            "bad": true
+          },
+          "number": null,
+          "choice": {
+            "options": [
+              {
+                "label": "No: one primary takes it.",
+                "correct": true,
+                "note": "Right: under 10–20k simple writes/s."
+              },
+              {
+                "label": "Yes: shard by short code.",
+                "correct": false,
+                "note": "Premature sharding: writes are well under one primary."
+              },
+              {
+                "label": "Yes: put a queue in front.",
+                "correct": false,
+                "note": "Over-engineering: nothing to buffer."
+              }
+            ],
+            "picked": 1
+          },
+          "design": null,
+          "solution": [
+            "3.47k/s vs 10–20k/s per primary",
+            "one primary + replicas"
+          ],
+          "know": [
+            "DB primary: 10–20k simple writes/s"
+          ],
+          "visuals": [
+            {
+              "label": "writes vs one primary",
+              "max": 20000,
+              "type": "meter",
+              "unit": "rate",
+              "value": 3472.222222222222,
+              "warn": 10000
+            }
+          ]
+        }
+      },
+      {
+        "question": {
+          "index": 3,
+          "skill": "base_n",
+          "skillName": "Base-N length",
+          "tier": 5,
+          "kind": "int",
+          "answerKind": "Length · characters",
+          "icon": "id",
+          "prompt": "Codes come from a counter planned for **1T** IDs, base62. Code length?",
+          "hint": "characters",
+          "unit": "int",
+          "options": [],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 3,
+          "skipped": false,
+          "score": 100,
+          "points": 30,
+          "openBook": false,
+          "verdict": {
+            "text": "Spot on",
+            "bad": false
+          },
+          "number": {
+            "raw": "7",
+            "value": 7,
+            "valueText": "7",
+            "truth": 7,
+            "truthText": "7",
+            "accepted": {
+              "lo": 7,
+              "hi": 7
+            },
+            "exact": true
+          },
+          "choice": null,
+          "design": null,
+          "solution": [
+            "log₁₀(10¹²) = 12.0",
+            "÷ 1.79 ≈ 6.70 → 7"
+          ],
+          "know": [
+            "log₁₀ 62 ≈ 1.79 · 6 chars ≈ 57B, 7 chars ≈ 3.5T"
+          ],
+          "visuals": [
+            {
+              "base": 62,
+              "length": 7,
+              "type": "chars"
+            }
+          ]
+        }
+      },
+      {
+        "question": {
+          "index": 4,
+          "skill": "cache_nodes",
+          "skillName": "Cache throughput",
+          "tier": 5,
+          "kind": "int",
+          "answerKind": "Count · nodes",
+          "icon": "cache",
+          "prompt": "Redirects read from cache first. Cache nodes for 347k/s?",
+          "hint": "nodes",
+          "unit": "int",
+          "options": [],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 4,
+          "skipped": false,
+          "score": 100,
+          "points": 30,
+          "openBook": false,
+          "verdict": {
+            "text": "Spot on",
+            "bad": false
+          },
+          "number": {
+            "raw": "4",
+            "value": 4,
+            "valueText": "4",
+            "truth": 4,
+            "truthText": "4",
+            "accepted": {
+              "lo": 2,
+              "hi": 5
+            },
+            "exact": false
+          },
+          "choice": null,
+          "design": null,
+          "solution": [
+            "347k/s ÷ 100k ≈ 4"
+          ],
+          "know": [
+            "Cache: 100k–200k ops/s per node"
+          ],
+          "visuals": [
+            {
+              "count": 4,
+              "icon": "cache",
+              "label": "cache nodes at 100k ops/s",
+              "type": "nodes"
+            }
+          ]
+        }
+      },
+      {
+        "question": {
+          "index": 5,
+          "skill": "db_reads",
+          "skillName": "DB reads behind a cache",
+          "tier": 5,
+          "kind": "number",
+          "answerKind": "Rate · per second",
+          "icon": "database",
+          "prompt": "At 95% hit rate, reads/s that reach the DB?",
+          "hint": "per second",
+          "unit": "rate",
+          "options": [],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 5,
+          "skipped": false,
+          "score": 100,
+          "points": 30,
+          "openBook": false,
+          "verdict": {
+            "text": "Spot on",
+            "bad": false
+          },
+          "number": {
+            "raw": "20.5k",
+            "value": 20500,
+            "valueText": "20.5k/s",
+            "truth": 17361.11111111111,
+            "truthText": "17.4k/s",
+            "accepted": {
+              "lo": 13354.700854700854,
+              "hi": 22569.44444444444
+            },
+            "exact": false
+          },
+          "choice": null,
+          "design": null,
+          "solution": [
+            "347k/s × 0.05 = 17.4k/s",
+            "one primary + replicas handles it"
+          ],
+          "know": [
+            "DB: up to 50k reads/s per node"
+          ],
+          "visuals": [
+            {
+              "full": 1.3,
+              "truth": 17361.11111111111,
+              "type": "scale",
+              "unit": "rate",
+              "value": 20500,
+              "zero": 10
+            },
+            {
+              "label": "DB reads vs one node",
+              "max": 50000,
+              "type": "meter",
+              "unit": "rate",
+              "value": 17361.11111111111,
+              "warn": 40000
+            }
+          ]
+        }
+      },
+      {
+        "question": {
+          "index": 6,
+          "skill": "app_servers",
+          "skillName": "App servers from CPU",
+          "tier": 5,
+          "kind": "int",
+          "answerKind": "Count · servers",
+          "icon": "cpu",
+          "prompt": "App servers for the redirect peak at 70% CPU?",
+          "hint": "servers",
+          "unit": "int",
+          "options": [],
+          "path": null,
+          "design": null
+        },
+        "reveal": {
+          "index": 6,
+          "skipped": false,
+          "score": 100,
+          "points": 30,
+          "openBook": false,
+          "verdict": {
+            "text": "Spot on",
+            "bad": false
+          },
+          "number": {
+            "raw": "32",
+            "value": 32,
+            "valueText": "32",
+            "truth": 32,
+            "truthText": "32",
+            "accepted": {
+              "lo": 28,
+              "hi": 37
+            },
+            "exact": false
+          },
+          "choice": null,
+          "design": null,
+          "solution": [
+            "16 ÷ 0.001 s × 0.7 ≈ 11.2k/s each",
+            "347k/s ÷ 11.2k/s → 32"
+          ],
+          "know": [
+            "Scale app servers at 70–80% CPU"
+          ],
+          "visuals": [
+            {
+              "count": 32,
+              "icon": "server",
+              "label": "app servers at 70% CPU",
+              "type": "nodes"
+            }
+          ]
+        }
+      },
+      {
+        "question": {
+          "index": 7,
+          "skill": "path_latency",
+          "skillName": "Request path latency",
+          "tier": 5,
+          "kind": "number",
+          "answerKind": "Time · milliseconds",
+          "icon": "clock",
+          "prompt": "Server-side latency of a redirect on a cache hit, same AZ?",
+          "hint": "milliseconds",
+          "unit": "ms",
+          "options": [],
+          "path": {
+            "hops": [
+              {
+                "label": "load balancer → app",
+                "icon": "server"
+              },
+              {
+                "label": "read from the cache",
+                "icon": "cache"
+              }
+            ],
+            "type": "path"
+          },
+          "design": null
+        },
+        "reveal": {
+          "index": 7,
+          "skipped": false,
+          "score": 100,
+          "points": 30,
+          "openBook": false,
+          "verdict": {
+            "text": "Spot on",
+            "bad": false
+          },
+          "number": {
+            "raw": "1.77 ms",
+            "value": 1.77,
+            "valueText": "1.8 ms",
+            "truth": 1.5,
+            "truthText": "1.5 ms",
+            "accepted": {
+              "lo": 0.75,
+              "hi": 3
+            },
+            "exact": false
+          },
+          "choice": null,
+          "design": null,
+          "solution": [
+            "LB → app hop ≈ 0.5 ms",
+            "cache read ≈ 1 ms",
+            "≈ 1.5 ms: the user's network dominates"
+          ],
+          "know": [
+            "Cache read: < 1 ms",
+            "Cross-region: 50–150 ms · cross-AZ: 1–2 ms · same AZ: < 1 ms"
+          ],
+          "visuals": [
+            {
+              "full": 2,
+              "truth": 1.5,
+              "type": "scale",
+              "unit": "ms",
+              "value": 1.77,
+              "zero": 8
+            },
+            {
+              "hops": [
+                {
+                  "label": "LB → app hop",
+                  "ms": 0.5,
+                  "icon": "server"
+                },
+                {
+                  "label": "cache read",
+                  "ms": 1,
+                  "icon": "cache"
+                }
+              ],
+              "type": "stack"
+            }
+          ]
+        }
+      },
+      {
+        "question": {
+          "index": 8,
+          "skill": "design",
+          "skillName": "Design question",
+          "tier": 5,
+          "kind": "design",
+          "answerKind": "Written · design",
+          "icon": "pen",
+          "prompt": "Non-functional requirements: redirects p99 under **50 ms** for users worldwide, **99.99%** availability, short codes never collide. Which direction do you scale, and why? What tells you whether to scale reads or writes, and where is the contention?",
+          "hint": "",
+          "unit": null,
+          "options": [],
+          "path": null,
+          "design": {
+            "chip": "Non-functional requirements",
+            "sketch": {
+              "type": "sketch",
+              "components": [
+                {
+                  "name": "App tier",
+                  "count": "32 servers",
+                  "reason": "CPU-bound",
+                  "icon": "server"
+                },
+                {
+                  "name": "Cache",
+                  "count": "4 nodes",
+                  "reason": "ops/s, not memory",
+                  "icon": "cache"
+                },
+                {
+                  "name": "Database",
+                  "count": "1 primary + replicas",
+                  "reason": "3.47k/s writes is light",
+                  "icon": "database"
+                },
+                {
+                  "name": "Queue",
+                  "count": "none",
+                  "reason": "nothing to buffer",
+                  "icon": "queue"
+                }
+              ]
+            }
+          }
+        },
+        "reveal": {
+          "index": 8,
+          "skipped": false,
+          "score": 60,
+          "points": 0,
+          "openBook": false,
+          "verdict": null,
+          "number": null,
+          "choice": null,
+          "design": {
+            "status": "self",
+            "text": "Reads dominate at 100:1, so I scale the read path: a cache in each region and read replicas. Writes peak near 7k/s, which one primary takes, so no sharding and no queue. IDs come from blocks leased to each app server, encoded in base62.",
+            "points": [
+              {
+                "id": "read_path",
+                "text": "Read-heavy (100:1): scale the read path with cache and read replicas",
+                "concept": "read_scaling",
+                "weight": 25
+              },
+              {
+                "id": "one_primary",
+                "text": "Writes (~3.47k/s peak) fit one primary: no write sharding, no queue",
+                "concept": "write_scaling",
+                "weight": 20
+              },
+              {
+                "id": "regional_caches",
+                "text": "50 ms worldwide is under one cross-region round trip: serve redirects from regional or edge caches",
+                "concept": "latency",
+                "weight": 20
+              },
+              {
+                "id": "id_blocks",
+                "text": "One global counter is contended: hand each server a block of IDs (ranges), or hash with a collision check",
+                "concept": "contention",
+                "weight": 15
+              },
+              {
+                "id": "hot_keys",
+                "text": "Viral links are hot keys: replicate them across cache nodes or cache in-process",
+                "concept": "contention",
+                "weight": 10
+              },
+              {
+                "id": "signals",
+                "text": "Signals: cache ops/s per node vs 100k, DB reads vs 50k, replica lag, p99 latency",
+                "concept": "signals",
+                "weight": 10
+              }
+            ],
+            "flags": [
+              {
+                "id": "shards_writes",
+                "text": "Shards the database for writes"
+              },
+              {
+                "id": "write_queue",
+                "text": "Puts a queue in front of the writes"
+              },
+              {
+                "id": "cache_for_latency",
+                "text": "Adds the cache to cut indexed-read latency instead of for volume and geography"
+              },
+              {
+                "id": "one_region",
+                "text": "Serves the whole world from one region"
+              }
+            ],
+            "model": "This is read-heavy at 100:1, so the read path is where scale goes. Peak creations are about 3.47k/s, well under what one Postgres primary handles, so writes stay on one primary with replicas for failover; no sharding, no queue. Redirects hit a cache first (4 nodes, sized by ops/s, not memory) and only ~5% reach the DB. A 50 ms p99 worldwide is less than one cross-region round trip, so I'd put read caches in each region or at the edge and replicate links out asynchronously; a new link taking a second to appear elsewhere is fine. For collisions, one shared counter becomes a contention point, so each app server leases a block of IDs and encodes them in base62 (7 characters). Viral links become hot keys, so I'd replicate those or cache them in-process. I'd scale when cache nodes approach 100k ops/s, DB reads approach 50k/s, replica lag grows, or p99 drifts toward the budget.",
+            "followUp": "An app server crashes halfway through its ID block. What happens, and does it matter?",
+            "ticks": {
+              "points": [
+                "read_path",
+                "one_primary",
+                "id_blocks"
+              ],
+              "flags": []
+            },
+            "saved": true,
+            "selfScore": 60,
+            "reason": "no_key",
+            "hold": null,
+            "grade": null,
+            "error": null
+          },
+          "solution": [],
+          "know": [],
+          "visuals": []
+        }
+      }
+    ],
+    "summary": {
+      "score": 84,
+      "xp": 201,
+      "selfCheck": 60,
+      "openBook": false,
+      "rows": [
+        {
+          "index": 0,
+          "skill": "peak_rate",
+          "skillName": "Peak rate",
+          "score": 100,
+          "points": 30,
+          "openBook": false,
+          "skipped": false,
+          "selfCheck": false,
+          "pending": false
+        },
+        {
+          "index": 1,
+          "skill": "read_rate",
+          "skillName": "Read/write ratio",
+          "score": 70,
+          "points": 21,
+          "openBook": false,
+          "skipped": false,
+          "selfCheck": false,
+          "pending": false
+        },
+        {
+          "index": 2,
+          "skill": "db_writes",
+          "skillName": "DB write limits",
+          "score": 0,
+          "points": 0,
+          "openBook": false,
+          "skipped": false,
+          "selfCheck": false,
+          "pending": false
+        },
+        {
+          "index": 3,
+          "skill": "base_n",
+          "skillName": "Base-N length",
+          "score": 100,
+          "points": 30,
+          "openBook": false,
+          "skipped": false,
+          "selfCheck": false,
+          "pending": false
+        },
+        {
+          "index": 4,
+          "skill": "cache_nodes",
+          "skillName": "Cache throughput",
+          "score": 100,
+          "points": 30,
+          "openBook": false,
+          "skipped": false,
+          "selfCheck": false,
+          "pending": false
+        },
+        {
+          "index": 5,
+          "skill": "db_reads",
+          "skillName": "DB reads behind a cache",
+          "score": 100,
+          "points": 30,
+          "openBook": false,
+          "skipped": false,
+          "selfCheck": false,
+          "pending": false
+        },
+        {
+          "index": 6,
+          "skill": "app_servers",
+          "skillName": "App servers from CPU",
+          "score": 100,
+          "points": 30,
+          "openBook": false,
+          "skipped": false,
+          "selfCheck": false,
+          "pending": false
+        },
+        {
+          "index": 7,
+          "skill": "path_latency",
+          "skillName": "Request path latency",
+          "score": 100,
+          "points": 30,
+          "openBook": false,
+          "skipped": false,
+          "selfCheck": false,
+          "pending": false
+        },
+        {
+          "index": 8,
+          "skill": "design",
+          "skillName": "Design question",
+          "score": 60,
+          "points": 0,
+          "openBook": false,
+          "skipped": false,
+          "selfCheck": true,
+          "pending": false
+        }
+      ],
+      "sketch": {
+        "type": "sketch",
+        "components": [
+          {
+            "name": "App tier",
+            "count": "32 servers",
+            "reason": "CPU-bound",
+            "icon": "server"
+          },
+          {
+            "name": "Cache",
+            "count": "4 nodes",
+            "reason": "ops/s, not memory",
+            "icon": "cache"
+          },
+          {
+            "name": "Database",
+            "count": "1 primary + replicas",
+            "reason": "3.47k/s writes is light",
+            "icon": "database"
+          },
+          {
+            "name": "Queue",
+            "count": "none",
+            "reason": "nothing to buffer",
+            "icon": "queue"
+          }
+        ]
+      }
+    }
+  }
+}

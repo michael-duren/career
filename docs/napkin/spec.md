@@ -1,9 +1,9 @@
 # Napkin math
 
-Status: in progress. The engine (`internal/napkin`), storage, API, module registration, the `/napkin` play
-page, `/napkin/numbers`, `/napkin/history` and the Home section are built, with the design step's written
-answer, dictation, Claude grading and the self-check as its fallback. Module id
-`napkin`, label **Napkin math**, short **NAPKIN**, route `/napkin`.
+Status: built. The engine (`internal/napkin`), storage, API, module registration, the `/napkin` play page,
+`/napkin/numbers`, `/napkin/history` and the Home section are built, with the design step's written answer,
+dictation, Claude grading and the self-check as its fallback. Module id `napkin`, label **Napkin math**, short
+**NAPKIN**, route `/napkin`. How to use it, as built: [docs/napkin.md](../napkin.md).
 
 **Reference:** `docs/napkin/reference/poc.html`, a self-contained prototype (open it in a browser). It is
 the behavior and content reference. Its look is close to Architect but not exact: the build must use the
@@ -243,7 +243,7 @@ renders an unfilled value.
 
 ### Claude grading
 
-Built on the Leetgrinder analysis client (`internal/leetgrinder/analysis`), shared rather than copied:
+Built on `internal/llm`, the Anthropic client Leetgrinder's analysis also uses, shared rather than copied:
 Anthropic Messages API with `ANTHROPIC_API_KEY`, structured output against a JSON schema, the same retry,
 pause and redacted-error rules.
 
@@ -264,7 +264,9 @@ pause and redacted-error rules.
   also shows your tick, and a line compares the two ("You ticked 5 · Claude found 3"), to train your own judgment.
   Then red flags found (accent, with quotes), number checks, strengths and gaps, the model answer, and the
   follow-up as a handwritten accent note with an accent rule.
-- **Counts:** AI grades count toward XP (at the tier 5 multiplier) and toward concept scores and the weakest-skills list.
+- **Counts:** AI grades count toward XP (at the tier 5 multiplier) and toward concept scores. As built, the concept
+  scores are returned in the summary as `concepts` only; they join the weakest-skills list with the
+  design-question drill (see "Later").
 - **Settings:** a Napkin settings panel with an AI grading switch (default on when a key exists), the model
   (`NAPKIN_GRADER_MODEL`, defaulting to the Leetgrinder analysis model), and its own daily limit
   (`NAPKIN_GRADING_DAILY_LIMIT`), with today's count. A request is a few thousand tokens in and out: a few cents
@@ -487,14 +489,18 @@ Leetgrinder analysis's tables so each feature has its own switch, limit and paus
 
 ```sql
 ALTER TABLE napkin_answers ADD COLUMN grade_next_at TIMESTAMPTZ;  -- next try; NULL: due at once
+CREATE INDEX napkin_answers_grading ON napkin_answers (grade_next_at) WHERE grade_status = 'pending';
 CREATE TABLE napkin_settings (
   id              SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   grading_enabled BOOLEAN NOT NULL DEFAULT true,
   paused_until    TIMESTAMPTZ,              -- after an error that would hit every request
-  pause_reason    TEXT NOT NULL DEFAULT '', -- redacted
+  pause_reason    TEXT NOT NULL DEFAULT '' CHECK (char_length(pause_reason) <= 300), -- redacted
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE TABLE napkin_grading_usage (usage_date DATE PRIMARY KEY, requests INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE napkin_grading_usage (
+  usage_date DATE PRIMARY KEY,
+  requests   INTEGER NOT NULL DEFAULT 0 CHECK (requests >= 0)
+);
 ```
 
 ### API
@@ -505,8 +511,8 @@ CREATE TABLE napkin_grading_usage (usage_date DATE PRIMARY KEY, requests INTEGER
 | `GET` | `/api/napkin/rounds/current` | the unfinished round, if any, with the reveals already answered |
 | `POST` | `/api/napkin/rounds/{id}/steps/{n}` | `{ raw }`, `{ option }` or `{ skip: true }`, plus `openBook` → `{ reveal, next, finished, summary }`: the reveal (score, points, verdict, truth, accepted range, worked lines, numbers to know, visual objects), the next step's question (null after the last), and once finished the summary with the sketch |
 | `GET` | `/api/napkin/rounds/{id}/steps/{n}` | one step's reveal; a design step reports `status: shown \| self \| pending \| graded \| failed`, and the client polls it while `pending` |
-| `POST` | `/api/napkin/rounds/{id}/steps/{n}/ticks` | `{ points: [ids], flags: [ids], save }` → your ticks; with `save` in self-check, the computed self-check score |
-| `POST` | `/api/napkin/rounds/{id}/steps/{n}/regrade` | queue AI grading again after a failure |
+| `POST` | `/api/napkin/rounds/{id}/steps/{n}/ticks` | `{ points: [ids], flags: [ids], save }` → the step as `GET …/steps/{n}` returns it (`{ question, reveal }`), with your ticks and, with `save` in self-check, the computed self-check score |
+| `POST` | `/api/napkin/rounds/{id}/steps/{n}/regrade` | queue AI grading again after a failure → the step as `GET …/steps/{n}` returns it |
 | `GET` | `/api/napkin/settings` | `{ grading: { keyConfigured, enabled, model, dailyLimit, usedToday, pausedUntil, pauseReason, fallback } }` |
 | `POST` | `/api/napkin/settings` | `{ grading: { enabled } }` → the settings |
 | `GET` | `/api/napkin/dictation` | `{ enabled }`: whether transcription is set up |
@@ -553,15 +559,17 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
 - The worker wakes on Done, Re-grade and switching grading on, and otherwise every 30 s; one request is in
   flight across replicas (advisory lock). A failed try is retried 1, 4 and 9 minutes later, four tries in all;
   refusals and truncated answers fail at once. Configuration errors (401, 402, 403, 404) and 400s pause grading
-  for 15 minutes (stored, so it holds across restarts); configuration errors do not use a try. Requests count
+  for 15 minutes (stored, so it holds across restarts); configuration errors do not use a try, but a 400 counts
+  as one, so a single bad answer cannot block grading for good. Requests count
   against `NAPKIN_GRADING_DAILY_LIMIT` per local day in the Leetgrinder settings' time zone (the workspace's one
   stored zone), retries included.
 - Re-grade is refused (409, with the reason) while there is no key, grading is off or today's limit is used up;
   during a pause it queues the grade to run once the pause passes.
 - The play page polls `GET …/steps/{n}` every 2 s while the shown step is pending (every 30 s while a hold
   keeps it waiting), and once the round is finished, `GET /api/napkin/rounds/{id}` until no summary row is
-  `pending`. A 409 from `ticks` reloads the round with the note "Already saved elsewhere. Showing the saved
-  result."
+  `pending`. A 409 from Save self-check (`ticks` with `save`) reloads the round with the note "Already saved
+  elsewhere. Showing the saved result." A 409 from a tick sent while Claude grades means the grade landed: the
+  page polls the step again, with no notice.
 - Concept scores (the average of each concept's last 8 key-point results from AI grades: hit 100, partial 50,
   miss 0) are in the summary as `concepts`. They join the weakest-skills list with the design-question drill
   (see "Later"), which has no page yet.
@@ -605,24 +613,33 @@ LLM-generated questions, cost estimates, long-horizon storage growth, leaderboar
 - **Vitest:** parser fixture; visual components and `KeyPointFeedback` (self-check, grading, AI reveal) render from
   fixture reveal objects.
 - **Playwright:** play a tier 1 drill to the summary; preview a scenario with Show answer to the capacity
-  sketch; module off returns 404. Visual tests for `/napkin` (question, reveal with each visual, summary) at
-  1280×800 and 390×844 in all four themes.
+  sketch and design step; module off returns 404. Visual tests for `/napkin` (question, reveal with each visual,
+  design step, summary) at 1280×800 and 390×844 in all four themes.
+
+As built: the Playwright tests are in `tests/e2e/napkin.spec.ts` (with Home in `home.spec.ts` and the 404s in
+`modules-off.spec.ts`). The visual tests (`tests/visual/pages.spec.ts`) serve fixed rounds as the current round,
+since a real one comes from a random seed: `napkin` (a latency question with its request path), one
+`napkin-reveal-<type>` shot per visual (`chars`, `pipe`, `stack`, `fan`, `meter` with the log scale, `nodes`,
+`duel`), `napkin-design` (self-check), `napkin-graded` (Claude's reveal), `napkin-summary` (a played scenario
+with its capacity sketch), plus `napkin-numbers`, `napkin-history` and `napkin-replay`. The reveal and summary
+rounds were captured from the API into `tests/visual/napkin-rounds.json`, and the test checks them against the
+API's zod schemas.
 
 ## Acceptance criteria
 
-- [ ] All 24 skills and 4 scenarios from the POC, with the same prompts, formulas, bands and notes.
-- [ ] Every reveal shows its visual; no question type is text-only.
-- [ ] The parser accepts and rejects the fixture cases identically in Go and TypeScript.
-- [ ] Answers are never sent before the step is answered; grading happens on the server.
-- [ ] Unlocks, weakest skills and practice drills behave as in "Progress", computed from stored answers.
-- [ ] Tokens only, shared primitives, new icons in `icons.tsx`; correct in all four themes and at phone width.
-- [ ] Hidden everywhere and 404 when the module is off.
-- [ ] Every scenario ends with its design question: sketch above the prompt, text area with counter, Dictate,
+- [x] All 24 skills and 4 scenarios from the POC, with the same prompts, formulas, bands and notes.
+- [x] Every reveal shows its visual; no question type is text-only.
+- [x] The parser accepts and rejects the fixture cases identically in Go and TypeScript.
+- [x] Answers are never sent before the step is answered; grading happens on the server.
+- [x] Unlocks, weakest skills and practice drills behave as in "Progress", computed from stored answers.
+- [x] Tokens only, shared primitives, new icons in `icons.tsx`; correct in all four themes and at phone width.
+- [x] Hidden everywhere and 404 when the module is off.
+- [x] Every scenario ends with its design question: sketch above the prompt, text area with counter, Dictate,
       optional 3:00 timer.
-- [ ] With a key, Claude grades it: pending state and polling, evidence quotes, score computed on the server, Re-grade
+- [x] With a key, Claude grades it: pending state and polling, evidence quotes, score computed on the server, Re-grade
       on failure; AI grades count toward XP and concept scores.
-- [ ] Without a key, with grading off or past the limit, the self-check works as in the POC and does not count.
-- [ ] Dictation inserts the whisper transcript at the cursor; the button is disabled when transcription isn't set up;
+- [x] Without a key, with grading off or past the limit, the self-check works as in the POC and does not count.
+- [x] Dictation inserts the whisper transcript at the cursor; the button is disabled when transcription isn't set up;
       audio is not stored.
 
 ## Suggested issues
