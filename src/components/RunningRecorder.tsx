@@ -97,6 +97,8 @@ export default function RunningRecorder() {
     meter: true,
     unavailableMessage: 'Recording unavailable in this browser. Import a voice memo instead.',
     interruptedMessage: 'Recording was interrupted. Check the saved audio; import a native voice memo if needed.',
+    // The partial take is saved like any other, as the message says.
+    keepInterrupted: true,
     onTake: ({ audio, startedAt, durationMs }: VoiceTake) => {
       if (audio.size)
         void save({ clientId: crypto.randomUUID(), recordedAt: new Date(startedAt).toISOString(), durationMs, audio });

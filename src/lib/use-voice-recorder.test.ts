@@ -144,6 +144,21 @@ describe('createVoiceRecorder', () => {
     expect(recorders).toHaveLength(1);
   });
 
+  it('passes on the partial audio of an interrupted take with keepInterrupted', async () => {
+    const { env, stream, recorders, openMic } = fakeEnv();
+    const { options, takes, errors } = fakeOptions();
+    const keep = { ...options, keepInterrupted: true };
+    const recorder = createVoiceRecorder(env, () => keep, vi.fn());
+    openMic();
+    await recorder.start();
+    recorders[0]?.on.error();
+    expect(errors).toEqual(['interrupted']);
+    expect(takes).toHaveLength(1);
+    expect(takes[0]?.audio.size).toBeGreaterThan(0);
+    expect(recorder.isRecording()).toBe(false);
+    expect(stream.stopped).toBe(1);
+  });
+
   it('drops a take the browser interrupted instead of passing on the partial audio', async () => {
     const { env, stream, recorders, openMic } = fakeEnv();
     const { options, takes, errors } = fakeOptions();

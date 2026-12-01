@@ -45,9 +45,11 @@ export interface VoiceRecorderOptions {
   meter?: boolean;
   /** Shown when the browser cannot record at all, as outside a secure context. */
   unavailableMessage: string;
-  /** Shown when the browser interrupts a take; the partial take is dropped. */
+  /** Shown when the browser interrupts a take. */
   interruptedMessage: string;
-  /** Receives every stopped take, including an empty one (audio.size 0), but not an interrupted one. */
+  /** Pass the partial audio of an interrupted take to onTake; otherwise it is dropped. */
+  keepInterrupted?: boolean;
+  /** Receives every stopped take, including an empty one (audio.size 0); an interrupted one only with keepInterrupted. */
   onTake: (take: VoiceTake) => void;
   /** Receives a recording failure, such as a denied microphone. */
   onError: (message: string) => void;
@@ -233,7 +235,7 @@ export function createVoiceRecorder<S extends StreamLike>(
     if (!alive || starting || isRecording()) return;
     starting = true;
     update({ starting: true });
-    const { maxMs, maxBytes, unavailableMessage, interruptedMessage } = options();
+    const { maxMs, maxBytes, unavailableMessage, interruptedMessage, keepInterrupted } = options();
     let stream: S | undefined;
     try {
       if (!env.getUserMedia || !env.createRecorder) throw new Error(unavailableMessage);
@@ -264,7 +266,7 @@ export function createVoiceRecorder<S extends StreamLike>(
           history = [];
           // Idle draws a flat line again; the next take starts a fresh trace.
           update({ recording: false, history });
-          if (interrupted) return;
+          if (interrupted && !keepInterrupted) return;
           // An empty mimeType would reach the server as application/octet-stream.
           const audio = new Blob(chunks, { type: next.mimeType || (mimeType ?? 'audio/webm') });
           options().onTake({ audio, startedAt, durationMs: Math.min(maxMs, Date.now() - startedAt) });
