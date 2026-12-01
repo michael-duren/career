@@ -506,7 +506,7 @@ func TestNapkinSkippedDesignStepIsNoSelfCheck(t *testing.T) {
 	}
 	c.want(c.post(stepURL(v.ID, n), map[string]any{"skip": true}), 200, &out)
 	// Show answer sends the rubric, read-only.
-	if d := out.Reveal.Design; d == nil || len(d.Points) == 0 || len(d.Flags) == 0 || d.Model == "" || d.FollowUp == "" || d.Saved {
+	if d := out.Reveal.Design; d == nil || len(d.Points) == 0 || len(d.Flags) == 0 || d.Model == nil || d.FollowUp == nil || d.Saved || d.Status != play.DesignShown {
 		t.Fatalf("skipped design reveal: %+v", out.Reveal.Design)
 	}
 	if out.Summary == nil || out.Summary.SelfCheck != nil || out.Summary.Rows[n].SelfCheck || !out.Summary.Rows[n].Skipped {

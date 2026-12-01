@@ -307,7 +307,7 @@ func TestGrade(t *testing.T) {
 		sub    Submission
 		score  *int
 		points int
-		source string
+		source GradeSource
 		errMsg string
 	}{
 		{"number spot on", number, Submission{Raw: new(truth)}, new(100), 30, SourceAuto, ""},
@@ -584,7 +584,7 @@ func TestViewAndReveal(t *testing.T) {
 		t.Fatalf("finished view: %+v", v.Summary)
 	}
 	design := v.Steps[len(r.Steps)-1].Reveal.Design
-	if design == nil || design.Status != DesignSelf || len(design.Points) == 0 || design.Model == "" || design.SelfScore != nil || design.Ticks.Points == nil {
+	if design == nil || design.Status != DesignSelf || len(design.Points) == 0 || design.Model == nil || design.Reason == nil || *design.Reason != FallbackOff || design.SelfScore != nil || design.Ticks.Points == nil {
 		t.Fatalf("design reveal: %+v", design)
 	}
 	raw, err := json.Marshal(v)

@@ -10,6 +10,9 @@ import {
   applyAnswer,
   applyReveal,
   emphasis,
+  fallbackText,
+  gradePending,
+  holdText,
   isLastStep,
   openRound,
   optionForKey,
@@ -17,6 +20,8 @@ import {
   previewAnswer,
   selfCheckScore,
   summaryNote,
+  summaryPending,
+  tickComparison,
   timerText,
   toggleTick,
 } from './play';
@@ -24,6 +29,9 @@ import {
   SAMPLE_ANSWER,
   SAMPLE_DESIGN_REVEAL,
   SAMPLE_DESIGN_ROUND,
+  SAMPLE_GRADE,
+  SAMPLE_GRADED_REVEAL,
+  SAMPLE_PENDING_DESIGN,
   SAMPLE_QUESTION,
   SAMPLE_ROUND,
   SAMPLE_SUMMARY,
@@ -174,7 +182,9 @@ it('lists the scenarios internal/napkin/scenarios/scenarios.go registers, in ord
 });
 
 describe('the design step', () => {
-  const design = must(SAMPLE_DESIGN_REVEAL.design);
+  const sample = must(SAMPLE_DESIGN_REVEAL.design);
+  if (sample.status !== 'self') throw new Error('the sample design reveal is not a self-check');
+  const design = sample;
 
   it('scores the self-check live: ticked weights minus 10 per red flag, floor 0', () => {
     expect(selfCheckScore(design, { points: [], flags: [] })).toBe(0);
@@ -222,5 +232,47 @@ describe('the design step', () => {
     expect(grade).toMatch(new RegExp(`MaxDesignAnswer = ${String(DESIGN_MAX_CHARS)}\\b`));
     const scenario = readFileSync(new URL('../../../internal/napkin/scenarios/design.go', import.meta.url), 'utf8');
     expect(scenario).toMatch(new RegExp(`RedFlagPenalty = ${String(RED_FLAG_PENALTY)}\\b`));
+  });
+});
+
+describe('Claude grading', () => {
+  it('says why a design answer is self-checked', () => {
+    expect(fallbackText('off')).toBe('AI grading is off · check yourself');
+    expect(fallbackText('no_key')).toBe('AI grading needs an API key · check yourself');
+    expect(fallbackText('limit')).toBe("Today's AI grading limit is used up · check yourself");
+  });
+
+  it('says why a grade waits', () => {
+    expect(holdText('paused')).toContain('paused');
+    expect(holdText('limit')).toContain('tomorrow');
+    expect(holdText('off')).toContain('Napkin settings');
+    expect(holdText('no_key')).toContain('ANTHROPIC_API_KEY');
+  });
+
+  it('compares your ticks with the key points Claude found (hit or partial)', () => {
+    expect(tickComparison({ points: ['a', 'b', 'c', 'd', 'e'], flags: ['x'] }, SAMPLE_GRADE)).toBe(
+      'You ticked 5 · Claude found 3',
+    );
+  });
+
+  it('knows when a step or a summary waits on a grade', () => {
+    expect(gradePending({ ...SAMPLE_DESIGN_REVEAL, design: SAMPLE_PENDING_DESIGN })).toBe(true);
+    expect(gradePending(SAMPLE_GRADED_REVEAL)).toBe(false);
+    expect(gradePending(SAMPLE_ANSWER.reveal)).toBe(false);
+    expect(gradePending(null)).toBe(false);
+    expect(summaryPending(SAMPLE_SUMMARY)).toBe(false);
+    const row = { ...must(SAMPLE_SUMMARY.rows[0]), pending: true };
+    expect(summaryPending({ ...SAMPLE_SUMMARY, rows: [row] })).toBe(true);
+    expect(summaryPending(null)).toBe(false);
+  });
+
+  it('keeps the samples valid API shapes', () => {
+    for (const reveal of [
+      SAMPLE_DESIGN_REVEAL,
+      SAMPLE_GRADED_REVEAL,
+      { ...SAMPLE_DESIGN_REVEAL, design: SAMPLE_PENDING_DESIGN },
+    ]) {
+      expect(napkinSchemas.reveal.safeParse(reveal).error?.issues ?? []).toEqual([]);
+    }
   });
 });

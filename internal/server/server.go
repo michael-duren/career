@@ -38,10 +38,13 @@ type Server struct {
 	logos        logoCache
 	logoUpstream string
 	logoClient   *http.Client
+	// napkinGrader is woken when a design answer needs grading; nil in tests.
+	napkinGrader napkinKicker
 }
 
 // NewServer returns an http.Server that serves the app with configuration c and store db.
-func NewServer(c config.Config, db *database.Store) *http.Server {
-	s := &Server{db: db, config: c, attempts: map[string]attempt{}}
+// napkinGrader, when not nil, is woken whenever a design answer needs Claude grading.
+func NewServer(c config.Config, db *database.Store, napkinGrader napkinKicker) *http.Server {
+	s := &Server{db: db, config: c, attempts: map[string]attempt{}, napkinGrader: napkinGrader}
 	return &http.Server{Addr: c.ListenAddr, Handler: s.RegisterRoutes(), IdleTimeout: time.Minute, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 3 * time.Minute, MaxHeaderBytes: 32 << 10}
 }

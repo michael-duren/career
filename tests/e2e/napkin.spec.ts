@@ -1,7 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { z } from 'zod';
+import {
+  SAMPLE_DESIGN_REVEAL,
+  SAMPLE_DESIGN_ROUND,
+  SAMPLE_GRADED_REVEAL,
+  SAMPLE_HISTORY,
+  SAMPLE_PENDING_DESIGN,
+} from '../../src/lib/napkin/samples.ts';
 import { defined } from './helpers.ts';
-import { SAMPLE_HISTORY } from '../../src/lib/napkin/samples.ts';
 
 // The /napkin play page (docs/napkin/spec.md, "Core loop" and "Pages") against the real API: every round
 // is generated from a random seed, so the tests answer whatever comes up rather than fixed values.
@@ -172,6 +178,8 @@ for (const name of SCENARIOS) {
     await area.getByRole('button', { name: 'Done' }).click();
     const feedback = area.getByRole('region', { name: 'Answer' });
     await expect(feedback.getByText('Tick what you covered')).toBeVisible();
+    // The test server has no ANTHROPIC_API_KEY, so the step says why it is a self-check.
+    await expect(feedback.getByText('AI grading needs an API key · check yourself')).toBeVisible();
     await expect(essay).toHaveAttribute('readonly', '');
     await expect(essay).toHaveValue(answer);
     await expect(area.getByRole('timer')).toHaveCount(0);
@@ -464,4 +472,77 @@ test('history Load more appends the next page once, and says when it fails', asy
       }),
     ).toHaveCount(1);
   expect(offsets).toEqual(['0', '2', '2']);
+});
+
+test('a self-check saved in another tab shows the saved result with a notice', async ({ page, baseURL }) => {
+  const area = await openDesignStep(page, baseURL, 'Chat app');
+  await area.getByRole('textbox', { name: 'Your answer' }).fill('Partition messages by conversation id.');
+  await area.getByRole('button', { name: 'Done' }).click();
+  const feedback = area.getByRole('region', { name: 'Answer' });
+  await expect(feedback.getByText('Tick what you covered')).toBeVisible();
+  const current = z
+    .object({ round: z.object({ id: z.number(), stepCount: z.number() }) })
+    .parse(await (await page.request.get('/api/napkin/rounds/current')).json());
+  const saved = await page.request.post(
+    `/api/napkin/rounds/${String(current.round.id)}/steps/${String(current.round.stepCount - 1)}/ticks`,
+    { headers: { origin: defined(baseURL, 'baseURL') }, data: { points: [], flags: [], save: true } },
+  );
+  expect(saved.ok()).toBe(true);
+
+  await feedback.getByRole('button', { name: 'Save self-check' }).click();
+  await expect(area.getByRole('status')).toHaveText('Already saved elsewhere. Showing the saved result.');
+  await expect(area.getByRole('alert')).toHaveCount(0);
+  await expect(area.getByText(`Scenario · Chat app · done`)).toBeVisible();
+  await expect(area.getByText('Design · self-check')).toBeVisible();
+});
+
+test('the settings panel says AI grading needs a key', async ({ page }) => {
+  await page.goto('/napkin');
+  const settings = page.getByRole('region', { name: 'Napkin settings' });
+  await settings.locator('summary').click();
+  const toggle = settings.getByRole('switch', { name: 'AI grading of design answers' });
+  await expect(toggle).toBeDisabled();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(settings.getByText('Needs ANTHROPIC_API_KEY on the server.')).toBeVisible();
+  await expect(settings.getByText(/^\d+ \/ \d+ requests$/)).toBeVisible();
+});
+
+test('a pending grade polls until the grade lands', async ({ page }) => {
+  // The test server has no key, so the API is stood in for: the step is pending twice, then graded.
+  const round = {
+    ...SAMPLE_DESIGN_ROUND,
+    steps: [
+      SAMPLE_DESIGN_ROUND.steps[0],
+      {
+        question: SAMPLE_DESIGN_ROUND.steps[1]?.question,
+        reveal: { ...SAMPLE_DESIGN_REVEAL, design: SAMPLE_PENDING_DESIGN },
+      },
+    ],
+  };
+  const graded = {
+    ...round,
+    steps: [round.steps[0], { question: round.steps[1]?.question, reveal: SAMPLE_GRADED_REVEAL }],
+  };
+  let polls = 0;
+  await page.route('**/api/napkin/rounds/current', route => route.fulfill({ json: { round } }));
+  await page.route(`**/api/napkin/rounds/${String(round.id)}/steps/1`, route => {
+    polls++;
+    const reveal = polls < 3 ? round.steps[1]?.reveal : SAMPLE_GRADED_REVEAL;
+    return route.fulfill({ json: { question: round.steps[1]?.question, reveal } });
+  });
+  await page.route(`**/api/napkin/rounds/${String(round.id)}`, route => route.fulfill({ json: graded }));
+  await page.goto('/napkin');
+  const area = play(page);
+  const feedback = area.getByRole('region', { name: 'Answer' });
+  await expect(feedback.getByText('Grading…')).toBeVisible();
+  await expect(feedback.getByText('Model answer', { exact: true })).toHaveCount(0);
+  await expect(feedback.getByText('Graded by Claude')).toBeVisible({ timeout: 15_000 });
+  expect(polls).toBeGreaterThanOrEqual(3);
+  await expect(feedback.getByText('35/100')).toBeVisible();
+  await expect(feedback.getByText('You ticked 3 · Claude found 3')).toBeVisible();
+  await expect(feedback.getByText('Model answer', { exact: true })).toBeVisible();
+  // Once graded, polling stops.
+  const settled = polls;
+  await page.waitForTimeout(2500);
+  expect(polls).toBe(settled);
 });

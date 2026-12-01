@@ -29,6 +29,8 @@ export function roundFlags(round: Pick<NapkinHistoryRound, 'openBook' | 'selfChe
 export function designStatusText(reveal: NapkinReveal, design: NonNullable<NapkinReveal['design']>): string {
   if (reveal.skipped) return 'shown · not scored';
   switch (design.status) {
+    case 'shown':
+      return 'shown · not scored';
     case 'self':
       return design.saved && design.selfScore !== null ? 'self-check · not counted' : 'self-check not saved';
     case 'graded':

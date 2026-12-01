@@ -22,7 +22,7 @@ var (
 
 const napkinRoundColumns = "id, kind, template, seed, sheet_version, step_count, started_at, finished_at"
 
-const napkinAnswerColumns = "skill, tier, raw, value, score, points, grade_source, grade_status, feedback, open_book, skipped"
+const napkinAnswerColumns = "skill, tier, raw, value, score, points, grade_source, grade_status, feedback, open_book, skipped, grade_error"
 
 // CreateNapkinRound stores a new round and returns it as stored.
 func (s *Store) CreateNapkinRound(ctx context.Context, kind, template string, seed int64, version string, stepCount int) (play.Saved, error) {
@@ -98,8 +98,8 @@ func (s *Store) SaveNapkinAnswer(ctx context.Context, roundID int64, index int, 
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO napkin_answers(round_id, step_index, "+napkinAnswerColumns+") VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13)",
-		roundID, index, a.Skill, a.Tier, a.Raw, a.Value, a.Score, a.Points, a.Source, a.Status, feedback, a.OpenBook, a.Skipped)
+	_, err = tx.ExecContext(ctx, "INSERT INTO napkin_answers(round_id, step_index, "+napkinAnswerColumns+") VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,NULLIF($14,''))",
+		roundID, index, a.Skill, a.Tier, a.Raw, a.Value, a.Score, a.Points, a.Source, a.Status, feedback, a.OpenBook, a.Skipped, a.Error)
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
 		return ErrNapkinAnswered
 	}
@@ -114,10 +114,12 @@ func (s *Store) SaveNapkinAnswer(ctx context.Context, roundID int64, index int, 
 	return tx.Commit()
 }
 
-// SaveNapkinTicks stores the ticks on an answered design step. With save it also stores score as
-// the self-check score and locks the ticks; ticks on a locked step return play.ErrTicksLocked.
+// SaveNapkinTicks stores the ticks on an answered design step. On a self-check, save also stores
+// score as the self-check score and locks the ticks. While Claude grades the answer (or after
+// grading failed) the ticks are kept for the comparison with the grade, without a score; save is
+// refused there. Ticks on a locked self-check, a graded or skipped step return play.ErrTicksLocked.
 func (s *Store) SaveNapkinTicks(ctx context.Context, roundID int64, index int, ticks play.Ticks, save bool, score int) error {
-	feedback, err := napkinFeedbackJSON(&play.Feedback{Ticks: ticks, Saved: save})
+	raw, err := json.Marshal(map[string]any{"ticks": ticks, "saved": save})
 	if err != nil {
 		return err
 	}
@@ -125,9 +127,12 @@ func (s *Store) SaveNapkinTicks(ctx context.Context, roundID int64, index int, t
 	if save {
 		stored = &score
 	}
-	res, err := s.DB.ExecContext(ctx, `UPDATE napkin_answers SET feedback=$3::jsonb, score=$4
-		WHERE round_id=$1 AND step_index=$2 AND NOT skipped AND grade_source='self'
-		AND NOT COALESCE((feedback->>'saved')::boolean, false)`, roundID, index, feedback, stored)
+	// Merging keys keeps the fallback reason and a grade that lands meanwhile.
+	res, err := s.DB.ExecContext(ctx, `UPDATE napkin_answers SET feedback=COALESCE(feedback, '{}'::jsonb) || $3::jsonb,
+		score=CASE WHEN grade_source='self' THEN $4 ELSE score END
+		WHERE round_id=$1 AND step_index=$2 AND NOT skipped AND (
+			(grade_source='self' AND NOT COALESCE((feedback->>'saved')::boolean, false))
+			OR (grade_source='ai' AND grade_status IN ('pending', 'failed') AND NOT $5))`, roundID, index, string(raw), stored, save)
 	if err != nil {
 		return err
 	}
@@ -250,13 +255,15 @@ func scanNapkinAnswer(row scanner, lead ...any) (play.Answer, error) {
 	var value sql.NullFloat64
 	var score sql.NullInt32
 	var feedback []byte
-	dest := append(append([]any{}, lead...), &a.Skill, &a.Tier, &raw, &value, &score, &a.Points, &a.Source, &a.Status, &feedback, &a.OpenBook, &a.Skipped)
+	var gradeError sql.NullString
+	dest := append(append([]any{}, lead...), &a.Skill, &a.Tier, &raw, &value, &score, &a.Points, &a.Source, &a.Status, &feedback, &a.OpenBook, &a.Skipped, &gradeError)
 	if err := row.Scan(dest...); err != nil {
 		return play.Answer{}, err
 	}
 	if raw.Valid {
 		a.Raw = &raw.String
 	}
+	a.Error = gradeError.String
 	if value.Valid {
 		a.Value = &value.Float64
 	}

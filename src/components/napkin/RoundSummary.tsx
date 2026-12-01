@@ -7,8 +7,9 @@ import { CapacitySketch } from './CapacitySketch';
 import { Chip } from './QuestionParts';
 
 // RoundSummary: a finished round's average, XP and (for a scenario) its capacity sketch, then one row per
-// step. A design step's self-check has its own stat, apart from the average. Without onAgain and onMixed
-// (a history replay) it has no buttons.
+// step. A design step's self-check has its own stat, apart from the average; a design step Claude is still
+// grading reads "grading…" until its score lands. Without onAgain and onMixed (a history replay) it has no
+// buttons.
 export function RoundSummary({
   round,
   summary,
@@ -100,7 +101,7 @@ export function RoundSummary({
                       low && 'text-accent',
                     )}
                   >
-                    {row.skipped ? 'skip' : (row.score ?? '—')}
+                    {row.skipped ? 'skip' : row.pending ? 'grading…' : (row.score ?? '—')}
                   </td>
                   <td className="border-b border-ink-14 px-2 py-[7px] text-right font-mono whitespace-nowrap tabular-nums">
                     +{row.points}

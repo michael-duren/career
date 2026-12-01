@@ -12,8 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/michael-duren/career-strategy/internal/config"
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/napkin"
+	"github.com/michael-duren/career-strategy/internal/napkin/grader"
 	"github.com/michael-duren/career-strategy/internal/napkin/play"
 )
 
@@ -98,6 +100,7 @@ func TestNapkinResponsesFixture(t *testing.T) {
 	w = c.get("/api/napkin/numbers")
 	c.want(w, 200, nil)
 	record("numbers", w.Body.Bytes())
+	recordNapkinGrading(ctx, t, db, record)
 
 	if *updateNapkinResponses {
 		data, err := json.MarshalIndent(got, "", "  ")
@@ -125,6 +128,43 @@ func TestNapkinResponsesFixture(t *testing.T) {
 	if len(want) != len(got) {
 		t.Errorf("fixture has %d responses, the test records %d (rerun with -update)", len(want), len(got))
 	}
+}
+
+// recordNapkinGrading records a design step while Claude grades it, once graded, and once grading
+// gave up, and the settings panel's grading section, from a server with a key and a fake API.
+func recordNapkinGrading(ctx context.Context, t *testing.T, db *database.Store, record func(string, []byte)) {
+	t.Helper()
+	g := newNapkinGrading(t, db, func(*config.Config) {})
+	designStep := func(template, text string) (int64, int) {
+		id := seedNapkinRound(ctx, t, db, play.KindScenario, template)
+		var v napkinView
+		g.want(g.get(fmt.Sprintf("/api/napkin/rounds/%d", id)), 200, &v)
+		n := skipToDesign(g.napkinClient, v)
+		g.want(g.post(stepURL(id, n), map[string]any{"raw": text}), 200, nil)
+		return id, n
+	}
+	id, n := designStep("shortener", gradedAnswer)
+	g.want(g.post(stepURL(id, n)+"/ticks", map[string]any{"points": []string{"read_path", "regional_caches"}, "flags": []string{}}), 200, nil)
+	w := g.get(stepURL(id, n))
+	g.want(w, 200, nil)
+	record("pending", w.Body.Bytes())
+	g.step()
+	w = g.get(stepURL(id, n))
+	g.want(w, 200, nil)
+	record("graded", w.Body.Bytes())
+
+	id, n = designStep("chat", "Partition messages by conversation id.")
+	g.api.Reply(500, `{"type":"error","error":{"type":"api_error","message":"busy"}}`)
+	for try := 1; try <= grader.MaxTries; try++ {
+		g.step()
+		g.clock.t = g.clock.t.Add(grader.Backoff(try))
+	}
+	w = g.get(stepURL(id, n))
+	g.want(w, 200, nil)
+	record("failed", w.Body.Bytes())
+	w = g.get("/api/napkin/settings")
+	g.want(w, 200, nil)
+	record("settings", w.Body.Bytes())
 }
 
 // seedNapkinRound stores a round with napkinFixtureSeed, as POST /rounds would with that seed.

@@ -3,6 +3,7 @@ import { THEMES } from '../../src/lib/theme.ts';
 import { defined } from '../e2e/helpers.ts';
 import {
   SAMPLE_DESIGN_ROUND,
+  SAMPLE_GRADED_ROUND,
   SAMPLE_HISTORY,
   SAMPLE_REPLAY_ROUND,
   SAMPLE_VISUAL_ROUND,
@@ -61,6 +62,12 @@ const PAGES: Shot[] = [
     name: 'napkin-design',
     path: '/napkin',
     routes: { '**/api/napkin/rounds/current': { round: SAMPLE_DESIGN_ROUND } },
+  },
+  // The same design step graded by Claude: marks with evidence quotes, your ticks, red flags and notes.
+  {
+    name: 'napkin-graded',
+    path: '/napkin',
+    routes: { '**/api/napkin/rounds/current': { round: SAMPLE_GRADED_ROUND } },
   },
   { name: 'napkin-numbers', path: '/napkin/numbers' },
   { name: 'napkin-history', path: '/napkin/history', routes: napkinHistory },

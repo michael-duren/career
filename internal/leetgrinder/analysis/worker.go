@@ -2,7 +2,6 @@ package analysis
 
 import (
 	"context"
-	"errors"
 	"log"
 	"net/http"
 	"sync"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
+	"github.com/michael-duren/career-strategy/internal/llm"
 )
 
 // maxPerStep bounds the requests one tick sends, one after another.
@@ -18,7 +18,7 @@ const maxPerStep = 10
 // ConfigPause is how long every worker waits after an error that would hit
 // every attempt (bad key, permissions, billing, model, or a 400) before
 // sending again.
-const ConfigPause = 15 * time.Minute
+const ConfigPause = llm.ConfigPause
 
 // Worker analyses queued attempts in the background, one request at a time.
 type Worker struct {
@@ -135,20 +135,12 @@ func (w *Worker) analyse(ctx context.Context, job database.LeetgrinderAnalysisJo
 // the redacted detail, the try count, and whether every worker should pause.
 // A configuration error does not count as a try.
 func (w *Worker) failure(err error, job database.LeetgrinderAnalysisJob) (string, string, int, bool) {
-	tries := job.Tries + 1
-	message, retry := "the analysis failed", true
-	var pause bool
-	if e, ok := errors.AsType[*Error](err); ok {
-		message, retry, pause = e.Message, e.Retry, e.Pause
-		if e.Config {
-			tries = job.Tries
-		}
-	}
+	f := llm.Classify(err, job.Tries, w.Key)
 	status := leetgrinder.AnalysisFailed
-	if retry && tries < leetgrinder.AnalysisMaxTries {
+	if f.Retry && f.Tries < leetgrinder.AnalysisMaxTries {
 		status = leetgrinder.AnalysisPending
 	}
-	return status, Redact(message, w.Key), tries, pause
+	return status, f.Message, f.Tries, f.Pause
 }
 
 // recordPause pauses every worker for ConfigPause, even after ctx is cancelled.

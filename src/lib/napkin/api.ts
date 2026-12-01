@@ -81,6 +81,48 @@ const question = z.object({
 
 const ticks = z.object({ points: z.array(z.string()), flags: z.array(z.string()) });
 
+/** Why a design answer is self-checked instead of graded by Claude (play.Fallback). */
+const fallback = z.enum(['no_key', 'off', 'limit']);
+/** Why a pending grade waits, or a failed one cannot be graded again yet (play.Hold). */
+const hold = z.enum(['no_key', 'off', 'limit', 'paused']);
+
+const grade = z.object({
+  model: z.string(),
+  points: z.array(
+    z.object({ id: z.string(), concept: z.string(), mark: z.enum(['hit', 'partial', 'miss']), quote: z.string() }),
+  ),
+  flags: z.array(z.object({ id: z.string(), quote: z.string() })),
+  numbers: z.array(z.object({ quote: z.string(), label: z.string(), value: z.string(), mark: z.enum(['ok', 'off']) })),
+  strengths: z.array(z.string()),
+  gaps: z.array(z.string()),
+});
+
+// An answered design step (play.DesignReveal), told apart by status. Fields that do not apply to a status
+// are null, and each variant says which: the model answer is hidden while Claude grades, a self-check
+// carries its reason, a grade only comes with "graded", an error only with "failed".
+const designBase = z.object({
+  text: z.string().nullable(),
+  points: z.array(z.object({ id: z.string(), text: z.string(), concept: z.string(), weight: int })),
+  flags: z.array(z.object({ id: z.string(), text: z.string() })),
+  ticks,
+  model: z.string(),
+  followUp: z.string(),
+  saved: z.literal(false),
+  selfScore: z.null(),
+  reason: z.null(),
+  hold: z.null(),
+  grade: z.null(),
+  error: z.null(),
+});
+
+const design = z.discriminatedUnion('status', [
+  designBase.extend({ status: z.literal('shown') }),
+  designBase.extend({ status: z.literal('self'), saved: z.boolean(), selfScore: int.nullable(), reason: fallback }),
+  designBase.extend({ status: z.literal('pending'), model: z.null(), followUp: z.null(), hold: hold.nullable() }),
+  designBase.extend({ status: z.literal('graded'), grade }),
+  designBase.extend({ status: z.literal('failed'), error: z.string(), hold: hold.nullable() }),
+]);
+
 const reveal = z.object({
   index: int,
   skipped: z.boolean(),
@@ -105,19 +147,7 @@ const reveal = z.object({
       picked: int.nullable(),
     })
     .nullable(),
-  design: z
-    .object({
-      status: z.enum(['self', 'graded', 'pending', 'failed']),
-      text: z.string().nullable(),
-      points: z.array(z.object({ id: z.string(), text: z.string(), concept: z.string(), weight: int })),
-      flags: z.array(z.object({ id: z.string(), text: z.string() })),
-      model: z.string(),
-      followUp: z.string(),
-      ticks,
-      saved: z.boolean(),
-      selfScore: int.nullable(),
-    })
-    .nullable(),
+  design: design.nullable(),
   solution: z.array(z.string()),
   know: z.array(z.string()),
   visuals: z.array(visual),
@@ -138,6 +168,7 @@ const roundSummary = z.object({
       openBook: z.boolean(),
       skipped: z.boolean(),
       selfCheck: z.boolean(),
+      pending: z.boolean(),
     }),
   ),
   sketch: sketch.nullable(),
@@ -183,6 +214,20 @@ const progress = z.object({
     }),
   ),
   weakest: z.array(z.object({ skill: z.string(), name: z.string(), tier: int, icon, score: int, answers: int })),
+  concepts: z.array(z.object({ concept: z.string(), score: int, answers: int })),
+});
+
+const settings = z.object({
+  grading: z.object({
+    keyConfigured: z.boolean(),
+    enabled: z.boolean(),
+    model: z.string(),
+    dailyLimit: int,
+    usedToday: int,
+    pausedUntil: z.string().nullable(),
+    pauseReason: z.string().nullable(),
+    fallback: fallback.nullable(),
+  }),
 });
 
 const sheet = z.object({
@@ -213,7 +258,18 @@ const historyRound = z.object({
 const history = z.object({ rounds: z.array(historyRound), nextOffset: int.nullable() });
 
 /** The schemas, exported for tests that check fixtures against the API's shapes. */
-export const napkinSchemas = { question, reveal, round, roundSummary, step, answer, progress, sheet, history };
+export const napkinSchemas = {
+  question,
+  reveal,
+  round,
+  roundSummary,
+  step,
+  answer,
+  progress,
+  sheet,
+  history,
+  settings,
+};
 
 /** A step as shown before it is answered. */
 export type NapkinQuestion = z.infer<typeof question>;
@@ -235,8 +291,18 @@ export type NapkinHistory = z.infer<typeof history>;
 export type NapkinHistoryRound = z.infer<typeof historyRound>;
 /** One step of a round view. */
 export type NapkinStep = NapkinRound['steps'][number];
-/** An answered design step: your text, the rubric, the model answer and your ticks. */
-export type NapkinDesignReveal = NonNullable<NapkinReveal['design']>;
+/** An answered design step: your text, the rubric, your ticks, and by status the model answer and Claude's grade. */
+export type NapkinDesignReveal = z.infer<typeof design>;
+/** What an answered design step shows. */
+export type NapkinDesignStatus = NapkinDesignReveal['status'];
+/** Claude's validated grade of a design answer. */
+export type NapkinGrade = z.infer<typeof grade>;
+/** Why a design answer is self-checked instead of graded by Claude. */
+export type NapkinFallback = z.infer<typeof fallback>;
+/** Why a pending grade waits, or a failed one cannot be graded again yet. */
+export type NapkinHold = z.infer<typeof hold>;
+/** The Napkin settings panel: AI grading's switch, model, daily limit and today's count. */
+export type NapkinSettings = z.infer<typeof settings>;
 /** The key points and red flags ticked on a design step, by id. */
 export type NapkinTicks = z.infer<typeof ticks>;
 
@@ -306,8 +372,20 @@ export const answerStep = (id: number, n: number, submission: NapkinSubmission) 
 export const saveTicks = (id: number, n: number, ticked: NapkinTicks & { save: boolean }) =>
   request(step, `rounds/${String(id)}/steps/${String(n)}/ticks`, ticked);
 
+/** Step n of round id as the server has it now; the page polls it while Claude grades a design answer. */
+export const readStep = (id: number, n: number) => request(step, `rounds/${String(id)}/steps/${String(n)}`);
+
+/** Queues Claude grading of design step n of round id again after it failed. */
+export const regrade = (id: number, n: number) => request(step, `rounds/${String(id)}/steps/${String(n)}/regrade`, {});
+
 /** XP, accuracy, the ladder and the weakest skills. */
 export const loadProgress = () => request(progress, 'summary');
+
+/** The Napkin settings. */
+export const loadSettings = () => request(settings, 'settings');
+
+/** Turns Claude grading on or off and returns the settings. */
+export const saveGrading = (enabled: boolean) => request(settings, 'settings', { grading: { enabled } });
 
 /** The numbers sheet. */
 export const loadSheet = () => request(sheet, 'numbers');

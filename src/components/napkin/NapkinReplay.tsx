@@ -31,7 +31,7 @@ function DesignReplay({ reveal, design }: { reveal: NapkinReveal; design: Design
           <p className="m-0 text-[13.5px] text-ink-60">Not written: the answer was shown.</p>
         )}
       </div>
-      <KeyPointFeedback design={design} skipped={reveal.skipped} />
+      <KeyPointFeedback design={design} score={reveal.score} points={reveal.points} />
     </section>
   );
 }

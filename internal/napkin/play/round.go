@@ -10,14 +10,24 @@ import (
 // KindDesign is the kind of a scenario's last step, the written design question.
 const KindDesign skills.Kind = "design"
 
-// Grade sources and statuses, as napkin_answers stores them.
+// GradeSource is who graded an answer, as napkin_answers.grade_source stores it.
+type GradeSource string
+
+// Grade sources.
 const (
-	SourceAuto    = "auto"
-	SourceSelf    = "self"
-	SourceAI      = "ai"
-	StatusFinal   = "final"
-	StatusPending = "pending"
-	StatusFailed  = "failed"
+	SourceAuto GradeSource = "auto"
+	SourceSelf GradeSource = "self"
+	SourceAI   GradeSource = "ai"
+)
+
+// GradeStatus is where an answer's grade stands, as napkin_answers.grade_status stores it.
+type GradeStatus string
+
+// Grade statuses. Only an AI grade is ever pending or failed.
+const (
+	StatusFinal   GradeStatus = "final"
+	StatusPending GradeStatus = "pending"
+	StatusFailed  GradeStatus = "failed"
 )
 
 // Answer is one stored answer: a row of napkin_answers.
@@ -31,9 +41,11 @@ type Answer struct {
 	// Score is nil when skipped, and on a design step until it is graded or self-checked.
 	Score    *int
 	Points   int
-	Source   string
-	Status   string
+	Source   GradeSource
+	Status   GradeStatus
 	Feedback *Feedback
+	// Error is the redacted reason the last grading try failed, empty otherwise.
+	Error    string
 	OpenBook bool
 	Skipped  bool
 }
@@ -44,11 +56,16 @@ func (a Answer) Counted() bool {
 	return !a.Skipped && a.Source != SourceSelf && a.Status == StatusFinal && a.Score != nil
 }
 
-// Feedback is what napkin_answers.feedback holds for a design step: your ticks, and whether you
-// saved them as a self-check (which locks them).
+// Feedback is what napkin_answers.feedback holds for a design step: your ticks and whether you
+// saved them as a self-check (which locks them), why the answer was left to the self-check, and
+// the validated AI grade. The store writes the ticks and the grade as separate keys, so ticks sent
+// while grading runs and the grade landing never overwrite each other.
 type Feedback struct {
 	Ticks Ticks `json:"ticks"`
 	Saved bool  `json:"saved"`
+	// Fallback is set on a self-check: why Claude did not grade it.
+	Fallback Fallback `json:"fallback,omitempty"`
+	Grade    *AIGrade `json:"grade,omitempty"`
 }
 
 // Ticks are the key points and red flags you ticked on a design step, by id. Ids are unique only

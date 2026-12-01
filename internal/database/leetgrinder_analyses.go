@@ -223,19 +223,25 @@ ON CONFLICT (id) DO UPDATE SET paused_until=EXCLUDED.paused_until,reason=EXCLUDE
 // so only one analysis request is in flight across server replicas. It
 // returns false without running fn when another worker holds the lock.
 func (s *Store) WithLeetgrinderAnalysisLock(ctx context.Context, fn func(context.Context) error) (bool, error) {
+	return s.withAdvisoryLock(ctx, leetgrinderAnalysisLockKey, fn)
+}
+
+// withAdvisoryLock runs fn while holding the session advisory lock key on one connection. It
+// returns false without running fn when another session holds the lock.
+func (s *Store) withAdvisoryLock(ctx context.Context, key int64, fn func(context.Context) error) (bool, error) {
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer conn.Close()
 	var locked bool
-	if err = conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", leetgrinderAnalysisLockKey).Scan(&locked); err != nil || !locked {
+	if err = conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", key).Scan(&locked); err != nil || !locked {
 		return false, err
 	}
 	defer func() {
 		unlock, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if _, err := conn.ExecContext(unlock, "SELECT pg_advisory_unlock($1)", leetgrinderAnalysisLockKey); err != nil {
+		if _, err := conn.ExecContext(unlock, "SELECT pg_advisory_unlock($1)", key); err != nil {
 			// A connection that may still hold the lock must not return to the pool.
 			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		}

@@ -27,6 +27,7 @@ import (
 	"github.com/michael-duren/career-strategy/internal/leetgrinder/analysis"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder/leetcode"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder/notify"
+	"github.com/michael-duren/career-strategy/internal/napkin/grader"
 	"github.com/michael-duren/career-strategy/internal/otel"
 	"github.com/michael-duren/career-strategy/internal/running"
 	"github.com/michael-duren/career-strategy/internal/server"
@@ -200,8 +201,8 @@ func serve(ctx context.Context, c config.Config, db *database.Store) error {
 		// The process is exiting, so the meter provider goes away either way.
 		_ = dbMetrics.Unregister()
 	}()
-	startWorkers(ctx, c, db)
-	srv := server.NewServer(c, db)
+	napkinGrader := startWorkers(ctx, c, db)
+	srv := server.NewServer(c, db, napkinGrader)
 	done := make(chan error, 1)
 	go func() { done <- srv.ListenAndServe() }()
 	log.Printf("Go API listening at %s", c.ListenAddr)
@@ -241,8 +242,9 @@ func checkLeetgrinderSecret(ctx context.Context, c config.Config, db *database.S
 	return c.RequireLeetgrinderSecret(stored)
 }
 
-// startWorkers starts the background workers as goroutines that stop when ctx is done.
-func startWorkers(ctx context.Context, c config.Config, db *database.Store) {
+// startWorkers starts the background workers as goroutines that stop when ctx is done. It
+// returns the Napkin grading worker, which the server wakes after each design answer.
+func startWorkers(ctx context.Context, c config.Config, db *database.Store) *grader.Worker {
 	if c.RunningTranscribeEnabled {
 		worker := &running.Worker{Store: db, URL: c.WhisperURL, Model: c.WhisperModel}
 		go worker.Run(ctx)
@@ -251,7 +253,10 @@ func startWorkers(ctx context.Context, c config.Config, db *database.Store) {
 	go notifier.Run(ctx)
 	analyser := &analysis.Worker{Store: db, Key: c.AnthropicAPIKey.Reveal(), Model: c.AnalysisModel, DailyLimit: c.AnalysisDailyLimit}
 	go analyser.Run(ctx)
+	napkinGrader := &grader.Worker{Store: db, Key: c.AnthropicAPIKey.Reveal(), Model: c.NapkinGraderModel, DailyLimit: c.NapkinGradingDailyLimit}
+	go napkinGrader.Run(ctx)
 	fetcher := &leetcode.Worker{Store: db, Client: &leetcode.Client{}}
 	go fetcher.Run(ctx)
 	go server.RunScheduler(ctx, c, db)
+	return napkinGrader
 }

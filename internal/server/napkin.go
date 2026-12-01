@@ -25,8 +25,7 @@ const (
 )
 
 // registerNapkin adds the Napkin math API (docs/napkin/spec.md, "API"). The module guard answers
-// 404 for all of it while the module is off. Regrade and dictation come with AI grading and
-// dictation.
+// 404 for all of it while the module is off. Dictation comes with its own issue.
 func (s *Server) registerNapkin(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(s.private)
@@ -36,6 +35,9 @@ func (s *Server) registerNapkin(r chi.Router) {
 		r.Get("/api/napkin/rounds/{id}/steps/{n}", s.readNapkinStep)
 		r.Post("/api/napkin/rounds/{id}/steps/{n}", s.answerNapkinStep)
 		r.Post("/api/napkin/rounds/{id}/steps/{n}/ticks", s.tickNapkinStep)
+		r.Post("/api/napkin/rounds/{id}/steps/{n}/regrade", s.regradeNapkinStep)
+		r.Get("/api/napkin/settings", s.napkinSettings)
+		r.Post("/api/napkin/settings", s.saveNapkinSettings)
 		r.Get("/api/napkin/summary", s.napkinSummary)
 		r.Get("/api/napkin/history", s.napkinHistory)
 		r.Get("/api/napkin/numbers", s.napkinNumbers)
@@ -126,7 +128,12 @@ func (s *Server) startNapkinRound(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	respond(w, 201, play.NewView(round.saved, round.round))
+	view, err := s.napkinView(r.Context(), round)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	respond(w, 201, view)
 }
 
 func (s *Server) currentNapkinRound(w http.ResponseWriter, r *http.Request) {
@@ -144,7 +151,12 @@ func (s *Server) currentNapkinRound(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"round": play.NewView(round.saved, round.round)})
+	view, err := s.napkinView(r.Context(), round)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"round": view})
 }
 
 // napkinRoundParam reads the {id} route parameter and loads that round, answering 404 itself.
@@ -186,7 +198,12 @@ func (s *Server) readNapkinRound(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	respond(w, 200, play.NewView(round.saved, round.round))
+	view, err := s.napkinView(r.Context(), round)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	respond(w, 200, view)
 }
 
 func (s *Server) readNapkinStep(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +216,12 @@ func (s *Server) readNapkinStep(w http.ResponseWriter, r *http.Request) {
 		respondError(w, 409, "Step "+strconv.Itoa(n)+" is not answered yet")
 		return
 	}
-	respond(w, 200, napkinStepView(round, n))
+	view := napkinStepView(round, n)
+	if err := s.holdNapkinReveals(r.Context(), view.Reveal); err != nil {
+		failure(w, err)
+		return
+	}
+	respond(w, 200, view)
 }
 
 func napkinStepView(round napkinRound, n int) play.StepView {
@@ -247,6 +269,15 @@ func (s *Server) answerNapkinStep(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
+	if answer.Source == play.SourceSelf {
+		// A written design answer goes to Claude, or to the self-check with the reason.
+		st, statusErr := s.napkinGrading(r.Context())
+		if statusErr != nil {
+			failure(w, statusErr)
+			return
+		}
+		answer = answer.Route(st.Fallback())
+	}
 	err = s.db.SaveNapkinAnswer(r.Context(), round.saved.ID, n, answer)
 	if errors.Is(err, database.ErrNapkinAnswered) || errors.Is(err, database.ErrNapkinOutOfOrder) {
 		respondError(w, 409, err.Error())
@@ -256,8 +287,15 @@ func (s *Server) answerNapkinStep(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
+	if answer.Source == play.SourceAI {
+		s.kickNapkinGrader()
+	}
 	answers := append(slices.Clone(round.saved.Answers), answer)
 	out := napkinAnswer{Reveal: round.round.Reveal(n, answer)}
+	if err = s.holdNapkinReveals(r.Context(), &out.Reveal); err != nil {
+		failure(w, err)
+		return
+	}
 	if n+1 < len(round.round.Steps) {
 		out.Next = new(round.round.Question(n+1, len(answers)))
 	} else {
@@ -299,19 +337,14 @@ func (s *Server) tickNapkinStep(w http.ResponseWriter, r *http.Request) {
 	}
 	err = s.db.SaveNapkinTicks(r.Context(), round.saved.ID, n, ticks, input.Save, score)
 	if errors.Is(err, play.ErrTicksLocked) {
-		respondError(w, 409, "This self-check is saved, or the step was skipped")
+		respondError(w, 409, "These ticks are locked: the self-check is saved, the grade is in, or the step was skipped")
 		return
 	}
 	if err != nil {
 		failure(w, err)
 		return
 	}
-	round, err = s.loadNapkinRound(r.Context(), round.saved.ID)
-	if err != nil {
-		failure(w, err)
-		return
-	}
-	respond(w, 200, napkinStepView(round, n))
+	s.respondNapkinStep(w, r, round.saved.ID, n)
 }
 
 func (s *Server) napkinSummary(w http.ResponseWriter, r *http.Request) {

@@ -4,10 +4,11 @@ import type { NapkinProgress, NapkinSheet, NapkinTemplate } from '../../lib/napk
 import { DRILL_TIERS, NAPKIN_SCENARIOS, TIER_ICONS } from '../../lib/napkin/play';
 import { cn } from '../../lib/utils';
 import { NapkinIcon } from './NapkinIcon';
+import { NapkinSettings } from './NapkinSettings';
 import { SheetGroup } from './SheetGroup';
 
 // The play page's right rail (docs/napkin/spec.md, "Pages"): the ladder, MIXED DRILL, the scenarios,
-// the weakest skills with practice drills, and the numbers sheet. On phones it sits below the play area
+// the weakest skills with practice drills, the numbers sheet and the settings. On phones it sits below the play area
 // and the ladder becomes a row of tier chips.
 
 type Rung = NapkinProgress['ladder'][number];
@@ -156,7 +157,7 @@ function NumbersSheet({
   );
 }
 
-/** NapkinRail: the ladder, mixed drill, scenarios, weakest skills and numbers sheet. */
+/** NapkinRail: the ladder, mixed drill, scenarios, weakest skills, numbers sheet and settings. */
 export function NapkinRail({
   progress,
   progressError,
@@ -263,6 +264,7 @@ export function NapkinRail({
         )}
       </RailSection>
       <NumbersSheet sheet={sheet} sheetError={sheetError} onToggle={onSheetToggle} />
+      <NapkinSettings />
     </aside>
   );
 }
