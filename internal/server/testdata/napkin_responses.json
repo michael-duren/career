@@ -2607,19 +2607,19 @@
     "steps": [
       {
         "question": {
-          "answerKind": "Rate · per second",
+          "answerKind": "Size · bytes",
           "design": null,
-          "hint": "per second",
-          "icon": "rate",
+          "hint": "with a unit: GB, TB…",
+          "icon": "size",
           "index": 0,
           "kind": "number",
           "options": [],
           "path": null,
-          "prompt": "**100M** rides a day. Average per second?",
-          "skill": "per_sec",
-          "skillName": "Per day → per second",
+          "prompt": "**100B** chat messages at **200 B** each. Total size?",
+          "skill": "size_total",
+          "skillName": "Dataset size",
           "tier": 1,
-          "unit": "rate"
+          "unit": "bytes"
         },
         "reveal": null
       }
@@ -2633,7 +2633,7 @@
       {
         "icon": "rate",
         "label": "New links/day",
-        "value": "100M"
+        "value": "50M"
       },
       {
         "icon": "rate",
@@ -2648,7 +2648,7 @@
       {
         "icon": "id",
         "label": "Plan IDs for",
-        "value": "1T"
+        "value": "100B"
       },
       {
         "icon": "cache",
