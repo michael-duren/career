@@ -54,19 +54,20 @@ function VerdictRow({ question, reveal }: { question: NapkinQuestion; reveal: Na
 }
 
 // RevealPanel: the score and verdict, the visuals, the worked lines in the handwritten font, the numbers
-// to know, and Next (Finish on the last step). takeFocus moves focus to Next, so Enter advances.
+// to know, and Next (Finish on the last step). takeFocus moves focus to Next, so Enter advances. Without
+// onNext (a history replay) there is no Next.
 export function RevealPanel({
   question,
   reveal,
-  last,
-  takeFocus,
+  last = false,
+  takeFocus = false,
   onNext,
 }: {
   question: NapkinQuestion;
   reveal: NapkinReveal;
-  last: boolean;
-  takeFocus: boolean;
-  onNext: () => void;
+  last?: boolean;
+  takeFocus?: boolean;
+  onNext?: () => void;
 }) {
   const next = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -95,11 +96,13 @@ export function RevealPanel({
           ))}
         </ul>
       )}
-      <div className="flex justify-end">
-        <button ref={next} type="button" className={buttonClassName({ variant: 'primary' })} onClick={onNext}>
-          {last ? 'Finish' : 'Next'}
-        </button>
-      </div>
+      {onNext && (
+        <div className="flex justify-end">
+          <button ref={next} type="button" className={buttonClassName({ variant: 'primary' })} onClick={onNext}>
+            {last ? 'Finish' : 'Next'}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

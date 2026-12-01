@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { defined } from './helpers.ts';
+import { SAMPLE_HISTORY } from '../../src/lib/napkin/samples.ts';
 
 // Home is today's todo list: the day's planned goal sessions, checked off by hand.
 // The scheduler API is mocked so the list is deterministic at any time of day;
@@ -189,9 +190,11 @@ const leet = {
   newPicks: [],
   due: [],
 };
+const lastNapkinRound = { rounds: SAMPLE_HISTORY.rounds.slice(1, 2), nextOffset: 1 };
 async function mockSections(page: Page, modules: Record<string, boolean> = {}) {
   await page.route('**/api/goals', route => route.fulfill({ json: { goals, revisions: {} } }));
   await page.route('**/api/leetgrinder/today', route => route.fulfill({ json: leet }));
+  await page.route('**/api/napkin/history?*', route => route.fulfill({ json: lastNapkinRound }));
   await page.route('**/api/settings', route =>
     route.request().method() === 'GET'
       ? route.fulfill({ json: { modules, moduleOrder: [], theme: 'dark', setupCompletedAt: '2026-01-01T00:00:00Z' } })
@@ -226,13 +229,55 @@ test('home shows active goals and the Leetgrinder streak and review pick', async
 
 test('home sections disappear when their module is off', async ({ page }) => {
   await mockWeek(page);
-  await mockSections(page, { leetgrinder: false, timeline: false });
+  await mockSections(page, { leetgrinder: false, timeline: false, napkin: false });
   await page.goto('/');
-  // Schedule needs Timeline, so all three sections are off.
-  await expect(page.getByText('Schedule, Timeline and Leetgrinder are turned off')).toBeVisible();
+  // Schedule needs Timeline, so every section is off.
+  await expect(page.getByText('Schedule, Timeline, Leetgrinder and Napkin math are turned off')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'GOAL SESSIONS' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'ACTIVE GOALS' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'LEETGRINDER' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'NAPKIN MATH' })).toHaveCount(0);
+});
+
+test("home shows the last Napkin round's score and a Mixed drill button", async ({ page }) => {
+  await mockWeek(page);
+  await mockSections(page);
+  await page.goto('/');
+  const napkin = page.getByRole('complementary', { name: 'NAPKIN MATH' });
+  await expect(napkin).toContainText('88');
+  await expect(napkin).toContainText('LAST ROUND');
+  await expect(napkin).toContainText('Drill · Tier 2 Rates');
+  await expect(napkin).toContainText('+212 XP');
+  await expect(napkin.getByRole('link', { name: 'History →' })).toHaveAttribute('href', '/napkin/history');
+  await expect(napkin.getByRole('button', { name: 'Mixed drill' })).toBeVisible();
+});
+
+test('home Napkin section says when no round is finished yet', async ({ page }) => {
+  await mockWeek(page);
+  await mockSections(page);
+  await page.route('**/api/napkin/history?*', route => route.fulfill({ json: { rounds: [], nextOffset: null } }));
+  await page.goto('/');
+  const napkin = page.getByRole('complementary', { name: 'NAPKIN MATH' });
+  await expect(napkin).toContainText('No rounds yet.');
+  await expect(napkin.getByRole('button', { name: 'Mixed drill' })).toBeVisible();
+});
+
+test('home Mixed drill starts a mixed drill and opens the play page on it', async ({ page }) => {
+  await mockWeek(page);
+  await mockSections(page);
+  await page.goto('/');
+  await page.getByRole('complementary', { name: 'NAPKIN MATH' }).getByRole('button', { name: 'Mixed drill' }).click();
+  await expect(page).toHaveURL(/\/napkin$/);
+  await expect(page.getByRole('region', { name: 'Play' }).getByText(/^Mixed drill · 1\/\d+$/)).toBeVisible();
+});
+
+test('home hides only the Napkin section when Napkin math is off', async ({ page }) => {
+  await mockWeek(page);
+  await mockSections(page, { napkin: false });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'LEETGRINDER' })).toBeVisible();
+  await expect(page.getByRole('list', { name: "Today's todos" })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'NAPKIN MATH' })).toHaveCount(0);
 });
 
 test('home keeps sessions and goals when only Leetgrinder is off', async ({ page }) => {

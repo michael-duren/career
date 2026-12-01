@@ -1,7 +1,17 @@
 // Sample Napkin API responses, captured from the server for a URL-shortener round. The play-page tests use
 // them, and the visual test (tests/visual/pages.spec.ts) serves SAMPLE_VISUAL_ROUND and SAMPLE_DESIGN_ROUND
-// as the current round so its screenshots do not depend on a random seed.
-import type { NapkinAnswer, NapkinQuestion, NapkinReveal, NapkinRound, NapkinRoundSummary } from './api';
+// as the current round so its screenshots do not depend on a random seed; it serves SAMPLE_HISTORY and
+// SAMPLE_REPLAY_ROUND to /napkin/history and Home the same way.
+import type {
+  NapkinAnswer,
+  NapkinHistory,
+  NapkinQuestion,
+  NapkinReveal,
+  NapkinRound,
+  NapkinRoundSummary,
+  NapkinStep,
+} from './api';
+import type { CapacitySketch } from './visuals';
 
 /** A number step: peak link creations per second. */
 export const SAMPLE_QUESTION: NapkinQuestion = {
@@ -111,6 +121,14 @@ export const SAMPLE_ANSWER: NapkinAnswer = {
   summary: null,
 };
 
+/** A one-component capacity sketch. */
+export const SAMPLE_SKETCH: CapacitySketch = {
+  type: 'sketch',
+  components: [
+    { name: 'Database', count: '1 primary + replicas', reason: '3.47k/s writes is light', icon: 'database' },
+  ],
+};
+
 /** A finished one-step round. */
 export const SAMPLE_SUMMARY: NapkinRoundSummary = {
   score: 86,
@@ -129,12 +147,7 @@ export const SAMPLE_SUMMARY: NapkinRoundSummary = {
       selfCheck: false,
     },
   ],
-  sketch: {
-    type: 'sketch',
-    components: [
-      { name: 'Database', count: '1 primary + replicas', reason: '3.47k/s writes is light', icon: 'database' },
-    ],
-  },
+  sketch: SAMPLE_SKETCH,
 };
 
 /** The round the visual test resumes: the first step answered, the latency step up next. */
@@ -255,4 +268,188 @@ export const SAMPLE_DESIGN_ROUND: NapkinRound = {
     { question: SAMPLE_QUESTION, reveal: SAMPLE_ANSWER.reveal },
     { question: SAMPLE_DESIGN_QUESTION, reveal: SAMPLE_DESIGN_REVEAL },
   ],
+};
+
+/** A choice step, answered wrong with the numbers sheet open. */
+export const SAMPLE_CHOICE_STEP: NapkinStep = {
+  question: {
+    ...SAMPLE_QUESTION,
+    index: 1,
+    skill: 'db_writes',
+    skillName: 'DB write limits',
+    kind: 'choice',
+    answerKind: 'Decision',
+    icon: 'database',
+    prompt: 'Do link creations (3.47k/s peak) need anything beyond one DB primary?',
+    hint: '',
+    unit: null,
+    options: ['Yes: shard by short code.', 'Yes: put a queue in front.', 'No: one primary takes it.'],
+  },
+  reveal: {
+    index: 1,
+    skipped: false,
+    score: 0,
+    points: 0,
+    openBook: true,
+    verdict: { text: 'Not quite', bad: true },
+    number: null,
+    choice: {
+      options: [
+        {
+          label: 'Yes: shard by short code.',
+          correct: false,
+          note: 'Premature sharding: writes are well under one primary.',
+        },
+        { label: 'Yes: put a queue in front.', correct: false, note: 'Over-engineering: nothing to buffer.' },
+        { label: 'No: one primary takes it.', correct: true, note: 'Right: under 10–20k simple writes/s.' },
+      ],
+      picked: 0,
+    },
+    design: null,
+    solution: ['3.47k/s vs 10–20k/s per primary', 'one primary + replicas'],
+    know: ['DB primary: 10–20k simple writes/s'],
+    visuals: [{ type: 'meter', value: 3472.2, warn: 10000, max: 20000, unit: 'rate', label: 'writes vs one primary' }],
+  },
+};
+
+/** The design step, written and self-checked. */
+export const SAMPLE_DESIGN_STEP: NapkinStep = {
+  question: {
+    ...SAMPLE_QUESTION,
+    index: 2,
+    skill: 'design',
+    skillName: 'Design question',
+    kind: 'design',
+    answerKind: 'Written · design',
+    icon: 'pen',
+    prompt:
+      'Non-functional requirements: redirects p99 under **50 ms** for users worldwide, **99.99%** availability. Which direction do you scale, and why?',
+    hint: '',
+    unit: null,
+    design: { chip: 'Non-functional requirements', sketch: SAMPLE_SKETCH },
+  },
+  reveal: {
+    index: 2,
+    skipped: false,
+    score: 70,
+    points: 0,
+    openBook: false,
+    verdict: null,
+    number: null,
+    choice: null,
+    design: {
+      status: 'self',
+      text: 'Reads dominate at 100:1, so cache redirects in each region. Writes fit one primary.',
+      points: [
+        { id: 'read_path', text: 'Read-heavy: scale the read path', concept: 'read_scaling', weight: 25 },
+        { id: 'one_primary', text: 'Writes fit one primary', concept: 'write_scaling', weight: 20 },
+      ],
+      flags: [{ id: 'shards_writes', text: 'Shards the database for writes' }],
+      model: 'This is read-heavy at 100:1, so the read path is where scale goes. Writes stay on one primary.',
+      followUp: 'An app server crashes halfway through its ID block. What happens?',
+      ticks: { points: ['read_path', 'one_primary'], flags: [] },
+      saved: true,
+      selfScore: 70,
+    },
+    solution: [],
+    know: [],
+    visuals: [],
+  },
+};
+
+/** A finished three-step scenario: what /napkin/history replays in its tests and screenshots. */
+export const SAMPLE_REPLAY_ROUND: NapkinRound = {
+  ...SAMPLE_ROUND,
+  stepCount: 3,
+  finishedAt: '2026-11-17T22:41:10Z',
+  steps: [{ question: SAMPLE_QUESTION, reveal: SAMPLE_ANSWER.reveal }, SAMPLE_CHOICE_STEP, SAMPLE_DESIGN_STEP],
+  summary: {
+    score: 43,
+    xp: 26,
+    selfCheck: 70,
+    openBook: true,
+    rows: [
+      ...SAMPLE_SUMMARY.rows,
+      {
+        index: 1,
+        skill: 'db_writes',
+        skillName: 'DB write limits',
+        score: 0,
+        points: 0,
+        openBook: true,
+        skipped: false,
+        selfCheck: false,
+      },
+      {
+        index: 2,
+        skill: 'design',
+        skillName: 'Design question',
+        score: 70,
+        points: 0,
+        openBook: false,
+        skipped: false,
+        selfCheck: true,
+      },
+    ],
+    sketch: SAMPLE_SKETCH,
+  },
+};
+
+/** A page of history: the replay round, a drill, a preview and an older mixed drill. */
+export const SAMPLE_HISTORY: NapkinHistory = {
+  rounds: [
+    {
+      id: SAMPLE_REPLAY_ROUND.id,
+      kind: 'scenario',
+      template: 'shortener',
+      title: 'Scenario · URL shortener',
+      startedAt: '2026-11-17T22:25:29Z',
+      finishedAt: '2026-11-17T22:41:10Z',
+      stepCount: 3,
+      score: 43,
+      xp: 26,
+      selfCheck: 70,
+      openBook: true,
+    },
+    {
+      id: 18,
+      kind: 'drill',
+      template: 'tier:2',
+      title: 'Drill · Tier 2 Rates',
+      startedAt: '2026-11-17T14:02:00Z',
+      finishedAt: '2026-11-17T14:09:45Z',
+      stepCount: 8,
+      score: 88,
+      xp: 212,
+      selfCheck: null,
+      openBook: false,
+    },
+    {
+      id: 17,
+      kind: 'scenario',
+      template: 'chat',
+      title: 'Scenario · Chat app',
+      startedAt: '2026-11-16T19:30:00Z',
+      finishedAt: '2026-11-16T19:33:12Z',
+      stepCount: 9,
+      score: null,
+      xp: 0,
+      selfCheck: null,
+      openBook: false,
+    },
+    {
+      id: 15,
+      kind: 'drill',
+      template: 'mixed',
+      title: 'Mixed drill',
+      startedAt: '2026-11-15T08:10:00Z',
+      finishedAt: '2026-11-15T08:18:30Z',
+      stepCount: 8,
+      score: 71,
+      xp: 160,
+      selfCheck: null,
+      openBook: false,
+    },
+  ],
+  nextOffset: null,
 };

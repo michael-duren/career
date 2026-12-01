@@ -88,6 +88,10 @@ func TestNapkinResponsesFixture(t *testing.T) {
 	c.want(w, 200, nil)
 	record("drillRound", w.Body.Bytes())
 
+	w = c.get("/api/napkin/history")
+	c.want(w, 200, nil)
+	record("history", w.Body.Bytes())
+
 	w = c.get("/api/napkin/summary")
 	c.want(w, 200, nil)
 	record("progress", w.Body.Bytes())

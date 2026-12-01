@@ -312,6 +312,7 @@ const COUNT_NOUNS: Partial<Record<ModuleId, [string, string]>> = {
   journal: ['entry', 'entries'],
   notes: ['note', 'notes'],
   audio: ['recording', 'recordings'],
+  napkin: ['round', 'rounds'],
 };
 
 /** Where a module shows up besides its page: the menu always, then Home, search and reminders. */

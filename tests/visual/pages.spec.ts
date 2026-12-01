@@ -1,7 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import { THEMES } from '../../src/lib/theme.ts';
 import { defined } from '../e2e/helpers.ts';
-import { SAMPLE_DESIGN_ROUND, SAMPLE_VISUAL_ROUND } from '../../src/lib/napkin/samples.ts';
+import {
+  SAMPLE_DESIGN_ROUND,
+  SAMPLE_HISTORY,
+  SAMPLE_REPLAY_ROUND,
+  SAMPLE_VISUAL_ROUND,
+} from '../../src/lib/napkin/samples.ts';
 
 // Every page at desktop and phone size in every theme, against tests/visual/workspace.json.
 // Run with scripts/visual-tests.sh (see playwright.visual.config.ts and docs/developer.md).
@@ -34,8 +39,11 @@ interface Shot {
   routes?: Record<string, unknown>;
 }
 
+// Napkin history the server cannot hold without dating it by today: Home's last round and the history list.
+const napkinHistory = { '**/api/napkin/history?*': SAMPLE_HISTORY };
+
 const PAGES: Shot[] = [
-  { name: 'home', path: '/' },
+  { name: 'home', path: '/', routes: napkinHistory },
   { name: 'timeline', path: '/timeline' },
   { name: 'schedule', path: '/weekly-scheduler' },
   { name: 'leetgrinder', path: '/leetgrinder' },
@@ -53,6 +61,13 @@ const PAGES: Shot[] = [
     name: 'napkin-design',
     path: '/napkin',
     routes: { '**/api/napkin/rounds/current': { round: SAMPLE_DESIGN_ROUND } },
+  },
+  { name: 'napkin-numbers', path: '/napkin/numbers' },
+  { name: 'napkin-history', path: '/napkin/history', routes: napkinHistory },
+  {
+    name: 'napkin-replay',
+    path: `/napkin/history?round=${String(SAMPLE_REPLAY_ROUND.id)}`,
+    routes: { [`**/api/napkin/rounds/${String(SAMPLE_REPLAY_ROUND.id)}`]: SAMPLE_REPLAY_ROUND },
   },
   { name: 'settings-modules', path: '/settings/modules' },
   { name: 'login', path: '/login', signedOut: true },

@@ -1,8 +1,9 @@
 # Napkin math
 
-Status: in progress. The engine (`internal/napkin`), storage, API, module registration and the `/napkin` play
-page are built, with the design step's written answer and self-check (Dictate stays disabled until dictation,
-and AI grading is not built yet, so every design answer is self-checked); the other pages are not built yet. Module id
+Status: in progress. The engine (`internal/napkin`), storage, API, module registration, the `/napkin` play
+page, `/napkin/numbers`, `/napkin/history` and the Home section are built, with the design step's written
+answer and self-check (Dictate stays disabled until dictation, and AI grading is not built yet, so every design
+answer is self-checked). Module id
 `napkin`, label **Napkin math**, short **NAPKIN**, route `/napkin`.
 
 **Reference:** `docs/napkin/reference/poc.html`, a self-contained prototype (open it in a browser). It is
@@ -387,6 +388,12 @@ and the scenario facts become a compact list.
 
 **Home section** (module on): the last round's score and a MIXED DRILL button. **Setup:** the
 Interview prep focus turns the module on.
+
+As built: the three pages link to each other under their title (Play · History · Numbers), and the rail's
+numbers sheet links to the full page. `/napkin/history?round=<id>` replays a round: its summary, then every
+step read-only with its reveal; a design step shows the written answer, its status (self-check, graded,
+pending, failed, or shown), its score when there is one, and the model answer. Home's MIXED DRILL starts the
+round and opens `/napkin` on it. Settings → Modules counts a paused Napkin's rounds ("paused · 12 rounds kept").
 
 ## Architecture
 

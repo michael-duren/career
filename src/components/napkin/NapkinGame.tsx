@@ -25,6 +25,7 @@ import {
   openRound,
   type GameRound,
 } from '../../lib/napkin/play';
+import { NapkinHeader } from './NapkinHeader';
 import { NapkinRail } from './NapkinRail';
 import { NapkinStep, type StepAnswer, type StepFocus } from './NapkinStep';
 import { ScenarioFacts } from './QuestionParts';
@@ -246,13 +247,9 @@ export function NapkinGame() {
 
   return (
     <>
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-        <div className="flex flex-col gap-1.5 md:gap-2">
-          <Label>Back-of-envelope math · graded on orders of magnitude</Label>
-          <h1 className="m-0 font-extralight !text-[40px] !leading-[0.9] md:!text-[52px]">Napkin math</h1>
-        </div>
+      <NapkinHeader label="Back-of-envelope math · graded on orders of magnitude" title="Napkin math" current="play">
         <Stats progress={progress} />
-      </header>
+      </NapkinHeader>
       <div className="mt-6 grid items-start gap-5 md:mt-[30px] lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px]">
         <section ref={play} aria-label="Play" className="ui-box flex min-w-0 scroll-mt-4 flex-col gap-4 p-4 md:p-6">
           <p className="ui-sr-only" aria-live="polite">

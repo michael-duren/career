@@ -41,6 +41,13 @@ func (s *Store) NapkinRound(ctx context.Context, id int64) (play.Saved, error) {
 	return s.napkinRoundWhere(ctx, "WHERE id=$1", id)
 }
 
+// NapkinRoundCount returns how many rounds are stored, finished or not.
+func (s *Store) NapkinRoundCount(ctx context.Context) (int, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM napkin_rounds").Scan(&n)
+	return n, err
+}
+
 // CurrentNapkinRound returns the newest unfinished round, or ErrNotFound when every round is
 // finished.
 func (s *Store) CurrentNapkinRound(ctx context.Context) (play.Saved, error) {

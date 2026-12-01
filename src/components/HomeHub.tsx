@@ -26,9 +26,11 @@ import {
   windowHours,
 } from '../lib/home';
 import type { Goal } from '../lib/timeline';
-import { Box, Checkbox, Label, MeasurementLine, Progress, SkippedIcon, TickScale } from './ui';
+import { lastRound, startRound, type NapkinHistoryRound } from '../lib/napkin/api';
+import { roundFlags, roundWhen } from '../lib/napkin/history';
+import { Box, Button, Checkbox, Label, MeasurementLine, Progress, SkippedIcon, TickScale } from './ui';
 
-type Modules = Record<'schedule' | 'timeline' | 'leetgrinder', boolean>;
+type Modules = Record<'schedule' | 'timeline' | 'leetgrinder' | 'napkin', boolean>;
 interface Today {
   week: SchedulerWeek;
   today: string;
@@ -99,7 +101,7 @@ async function loadModules(): Promise<Modules> {
     return undefined;
   });
   const on = (id: ModuleId) => !settings || isEnabled(settings, id);
-  return { schedule: on('schedule'), timeline: on('timeline'), leetgrinder: on('leetgrinder') };
+  return { schedule: on('schedule'), timeline: on('timeline'), leetgrinder: on('leetgrinder'), napkin: on('napkin') };
 }
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const settle = <T,>(promise: Promise<T>, fallback: string): Promise<NonNullable<Part<T>>> =>
@@ -133,6 +135,7 @@ export function HomeHub() {
   const [schedule, setSchedule] = useState<Part<Today>>();
   const [goals, setGoals] = useState<Part<Goal[]>>();
   const [leet, setLeet] = useState<Part<Leet>>();
+  const [napkin, setNapkin] = useState<Part<NapkinHistoryRound | null>>();
   const [error, setError] = useState('');
   const [pending, setPending] = useState<string>();
   const [now, setNow] = useState(() => Date.now());
@@ -171,6 +174,11 @@ export function HomeHub() {
           if (current()) setLeet(part);
         });
       else setLeet(undefined);
+      if (on.napkin)
+        void settle(lastRound(), 'Could not load your last Napkin round.').then(part => {
+          if (current()) setNapkin(part);
+        });
+      else setNapkin(undefined);
     });
   }, []);
   useEffect(() => {
@@ -255,8 +263,9 @@ export function HomeHub() {
   const earlier = data ? earlierUnchecked(data.week, data.today, touched).filter(hasPlan) : [];
   const next = nextSession(todos, now);
   const day = data?.week.days.find(d => d.date === data.today);
-  const none = modules && !modules.schedule && !modules.timeline && !modules.leetgrinder;
+  const none = modules && !modules.schedule && !modules.timeline && !modules.leetgrinder && !modules.napkin;
   const left = modules && (modules.schedule || modules.timeline);
+  const right = modules && (modules.leetgrinder || modules.napkin);
 
   return (
     <div className="flex flex-col">
@@ -318,14 +327,14 @@ export function HomeHub() {
         </p>
       ) : none ? (
         <p className="mt-8 text-ink-60">
-          Nothing to show here: Schedule, Timeline and Leetgrinder are turned off.{' '}
+          Nothing to show here: Schedule, Timeline, Leetgrinder and Napkin math are turned off.{' '}
           <a className={link} href="/settings/modules">
             Turn them on in Settings → Modules.
           </a>
         </p>
       ) : (
         <div
-          className={`mt-[22px] grid gap-6 md:mt-[30px] md:gap-10 ${modules.leetgrinder && left ? 'xl:grid-cols-[minmax(0,680px)_minmax(300px,520px)] xl:gap-[58px]' : ''}`}
+          className={`mt-[22px] grid gap-6 md:mt-[30px] md:gap-10 ${right && left ? 'xl:grid-cols-[minmax(0,680px)_minmax(300px,520px)] xl:gap-[58px]' : ''}`}
         >
           {left && (
             <div className="flex min-w-0 flex-col gap-[22px] md:gap-[26px]">
@@ -386,7 +395,12 @@ export function HomeHub() {
               {modules.timeline && <GoalsSection goals={goals} today={today} />}
             </div>
           )}
-          {modules.leetgrinder && <LeetSection leet={leet} />}
+          {right && (
+            <div className="flex min-w-0 flex-col gap-8 md:gap-10">
+              {modules.leetgrinder && <LeetSection leet={leet} />}
+              {modules.napkin && <NapkinSection last={napkin} />}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -674,6 +688,75 @@ function LeetSection({ leet }: { leet: Part<Leet> }) {
             OPEN PROBLEM <span aria-hidden="true" className="inline-block w-10 border-t border-ink" />→
           </a>
         </Box>
+      )}
+    </aside>
+  );
+}
+
+// The Napkin math section: the last finished round's score and a Mixed drill button, which starts the
+// round and opens the play page on it.
+function NapkinSection({ last }: { last: Part<NapkinHistoryRound | null> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function mixed() {
+    setBusy(true);
+    setError('');
+    try {
+      await startRound({ kind: 'drill', template: 'mixed' });
+      window.location.assign('/napkin');
+    } catch (e) {
+      setError(message(e, 'Could not start the drill.'));
+      setBusy(false);
+    }
+  }
+  const round = last && 'value' in last ? last.value : undefined;
+  return (
+    <aside aria-labelledby="napkin-heading" className="flex min-w-0 flex-col gap-2.5">
+      <div className="flex items-center gap-2.5">
+        <h2 id="napkin-heading" className={heading}>
+          <a href="/napkin" className="text-ink no-underline hover:text-ink-hover">
+            NAPKIN MATH
+          </a>
+        </h2>
+        <a href="/napkin/history" className="ui-label ml-auto no-underline hover:!text-ink">
+          History →
+        </a>
+      </div>
+      {!last ? (
+        <p role="status" className="text-sm text-ink-60">
+          Loading your last round…
+        </p>
+      ) : 'error' in last ? (
+        <p role="alert" className="text-sm text-accent">
+          {last.error}
+        </p>
+      ) : round ? (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-end gap-3.5 md:gap-4">
+            <span className="text-[64px] leading-[0.78] font-extralight tracking-[-0.03em] tabular-nums md:text-[84px]">
+              {round.score ?? '—'}
+            </span>
+            <span className="flex min-w-0 flex-col gap-[3px] pb-0.5 md:gap-1">
+              <span className="text-[13px] font-light tracking-[0.12em] md:text-[15px]">LAST ROUND</span>
+              <Label className="text-[9px] md:text-[10px]">{round.title}</Label>
+            </span>
+          </div>
+          <span className="text-xs text-ink-60">
+            {[roundWhen(round.finishedAt ?? round.startedAt), `+${String(round.xp)} XP`, ...roundFlags(round)].join(
+              ' · ',
+            )}
+          </span>
+        </div>
+      ) : (
+        <p className="text-sm text-ink-60">No rounds yet. A mixed drill is a good first one.</p>
+      )}
+      <Button variant="primary" className="mt-1.5 self-start" disabled={busy} onClick={() => void mixed()}>
+        Mixed drill
+      </Button>
+      {error && (
+        <p role="alert" className="text-sm text-accent">
+          {error}
+        </p>
       )}
     </aside>
   );

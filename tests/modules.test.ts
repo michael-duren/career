@@ -131,6 +131,7 @@ void test('Settings → Modules status: locked, paused with real counts, blocked
     text: 'paused · 1 recording kept',
     tone: 'muted',
   });
+  assert.equal(moduleStatus(settings({ napkin: false }), 'napkin', { napkin: 12 })?.text, 'paused · 12 rounds kept');
   // Nothing saved, an unknown count, or a module that saves nothing countable: just "paused".
   assert.equal(moduleStatus(settings({ audio: false }), 'audio', { audio: 0 })?.text, 'paused');
   assert.equal(moduleStatus(settings({ audio: false }), 'audio')?.text, 'paused');

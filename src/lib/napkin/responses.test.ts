@@ -27,6 +27,7 @@ const SCHEMAS: Record<string, z.ZodType> = {
   drillRound: napkinSchemas.round,
   progress: napkinSchemas.progress,
   numbers: napkinSchemas.sheet,
+  history: napkinSchemas.history,
 };
 
 describe('internal/server/testdata/napkin_responses.json', () => {
@@ -61,6 +62,13 @@ describe('internal/server/testdata/napkin_responses.json', () => {
     expect(round.summary?.selfCheck).toBe(design.selfScore);
     expect(round.summary?.rows.at(-1)?.selfCheck).toBe(true);
     expect(round.summary?.rows.filter(row => row.selfCheck)).toHaveLength(1);
+  });
+
+  it('lists finished rounds newest first, each with its score and XP', () => {
+    const page = napkinSchemas.history.parse(responses.history);
+    expect(page.rounds.map(round => round.kind)).toEqual(['drill', 'scenario']);
+    expect(page.rounds.every(round => round.finishedAt !== null && round.xp > 0)).toBe(true);
+    expect(page.nextOffset).toBeNull();
   });
 
   it('replays a finished round with every reveal', () => {

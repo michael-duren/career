@@ -7,22 +7,23 @@ import { CapacitySketch } from './CapacitySketch';
 import { Chip } from './QuestionParts';
 
 // RoundSummary: a finished round's average, XP and (for a scenario) its capacity sketch, then one row per
-// step. A design step's self-check has its own stat, apart from the average.
+// step. A design step's self-check has its own stat, apart from the average. Without onAgain and onMixed
+// (a history replay) it has no buttons.
 export function RoundSummary({
   round,
   summary,
-  busy,
-  takeFocus,
+  busy = false,
+  takeFocus = false,
   onAgain,
   onMixed,
 }: {
   round: NapkinRound;
   summary: NapkinRoundSummary;
-  busy: boolean;
+  busy?: boolean;
   /** Focus the heading, as when Finish lands here. */
-  takeFocus: boolean;
-  onAgain: () => void;
-  onMixed: () => void;
+  takeFocus?: boolean;
+  onAgain?: () => void;
+  onMixed?: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -110,14 +111,16 @@ export function RoundSummary({
           </tbody>
         </table>
       </div>
-      <div className="flex flex-wrap justify-end gap-2.5">
-        <Button variant="primary" disabled={busy} onClick={onAgain}>
-          {round.kind === 'scenario' ? 'Same scenario, new numbers' : 'Another drill'}
-        </Button>
-        <Button disabled={busy} onClick={onMixed}>
-          Mixed drill
-        </Button>
-      </div>
+      {onAgain && onMixed && (
+        <div className="flex flex-wrap justify-end gap-2.5">
+          <Button variant="primary" disabled={busy} onClick={onAgain}>
+            {round.kind === 'scenario' ? 'Same scenario, new numbers' : 'Another drill'}
+          </Button>
+          <Button disabled={busy} onClick={onMixed}>
+            Mixed drill
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

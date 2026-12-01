@@ -287,3 +287,125 @@ test('resume the unfinished round after a reload', async ({ page }) => {
   await page.reload();
   await expect(area.getByText(/^Scenario · Chat app · 2\/\d+$/)).toBeVisible();
 });
+
+test('the numbers page shows the whole sheet and marks nothing open book', async ({ page }) => {
+  await page.goto('/napkin');
+  await page.getByRole('button', { name: 'Drill tier 1 Units' }).click();
+  const area = play(page);
+  await stepCount(area, 'Drill · Tier 1 Units');
+
+  await page.getByRole('navigation', { name: 'Napkin math pages' }).getByRole('link', { name: 'Numbers' }).click();
+  await expect(page).toHaveURL(/\/napkin\/numbers$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Numbers' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Numbers' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByText('Seconds per day')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2 })).not.toHaveCount(0);
+
+  // Back on the play page the open question is not open book.
+  await page.getByRole('link', { name: 'Play' }).click();
+  await expect(area.getByText(/^Drill · Tier 1 Units · 1\/\d+$/)).toBeVisible();
+  await expect(area.getByText('Open book ×0.75')).toHaveCount(0);
+  const field = area.getByRole('textbox', { name: 'Your answer' });
+  await field.fill(answerFor(await field.getAttribute('placeholder')));
+  await area.getByRole('button', { name: 'Check' }).click();
+  await expect(area.getByText('/100')).toBeVisible();
+  await expect(area.getByRole('region', { name: 'Answer' }).getByText('open book ×0.75')).toHaveCount(0);
+});
+
+test('history lists a finished round and replays its reveals', async ({ page }) => {
+  await page.goto('/napkin');
+  await page.getByRole('button', { name: 'Drill tier 1 Units' }).click();
+  const area = play(page);
+  const title = 'Drill · Tier 1 Units';
+  const total = await stepCount(area, title);
+  // Peeking at the sheet on the first step makes the round open book.
+  await page.locator('summary', { hasText: 'Numbers to know' }).click();
+  for (let i = 1; i <= total; i++) {
+    await expect(area.getByText(`${title} · ${String(i)}/${String(total)}`)).toBeVisible();
+    const field = area.getByRole('textbox', { name: 'Your answer' });
+    await field.fill(answerFor(await field.getAttribute('placeholder')));
+    await area.getByRole('button', { name: 'Check' }).click();
+    await expect(area.getByText('/100')).toBeVisible();
+    await area.getByRole('button', { name: i === total ? 'Finish' : 'Next' }).click();
+  }
+  await expect(area.getByText(`${title} · done`)).toBeVisible();
+  const earned = defined(
+    await area
+      .getByText(/^\+\d+$/)
+      .first()
+      .textContent(),
+    'the XP earned',
+  );
+
+  await page.goto('/napkin/history');
+  const newest = page.getByRole('table', { name: 'Finished rounds, newest first' }).getByRole('row').nth(1);
+  await expect(newest).toContainText(title);
+  await expect(newest).toContainText(earned);
+  await expect(newest).toContainText('open book');
+
+  await newest.getByRole('link', { name: new RegExp(`^Replay ${title}, `) }).click();
+  await expect(page).toHaveURL(/\/napkin\/history\?round=\d+$/);
+  const replay = page.getByRole('region', { name: 'Replay' });
+  await expect(replay.getByText(`${title} · done`)).toBeVisible();
+  await expect(replay.getByRole('region', { name: /^Step \d+$/ })).toHaveCount(total);
+  await expect(replay.getByRole('region', { name: 'Answer' })).toHaveCount(total);
+  await expect(
+    replay.getByRole('region', { name: 'Step 1' }).getByText('open book ×0.75', { exact: true }),
+  ).toBeVisible();
+  await expect(replay.getByRole('button', { name: /^(Next|Finish|Check|Show answer)$/ })).toHaveCount(0);
+  await page.getByRole('link', { name: '← All rounds' }).click();
+  await expect(page).toHaveURL(/\/napkin\/history$/);
+});
+
+test('replaying a scenario shows its design step', async ({ page }) => {
+  await page.goto('/napkin');
+  await page.getByRole('button', { name: 'Start Contest leaderboard' }).click();
+  const area = play(page);
+  const title = 'Scenario · Contest leaderboard';
+  const total = await stepCount(area, title);
+  for (let i = 1; i <= total; i++) {
+    await expect(area.getByText(`${title} · ${String(i)}/${String(total)}`)).toBeVisible();
+    await area.getByRole('button', { name: 'Show answer' }).click();
+    await area.getByRole('button', { name: i === total ? 'Finish' : 'Next' }).click();
+  }
+  await expect(area.getByText(`${title} · done`)).toBeVisible();
+
+  await page.goto('/napkin/history');
+  const newest = page.getByRole('table', { name: 'Finished rounds, newest first' }).getByRole('row').nth(1);
+  await expect(newest).toContainText(title);
+  await expect(newest).toContainText('preview');
+  await newest.getByRole('link').click();
+  const design = page.getByRole('region', { name: `Step ${String(total)}` });
+  await expect(design.getByRole('region', { name: 'Your capacity sketch' })).toBeVisible();
+  await expect(design.getByRole('region', { name: 'Design answer' })).toContainText('shown · not scored');
+  await expect(design.getByText('Model answer')).toBeVisible();
+});
+
+test('Napkin math off: its pages 404 and Home hides its section', async ({ page, request, baseURL }) => {
+  const origin = defined(baseURL, 'baseURL');
+  const settings = z
+    .object({ modules: z.record(z.string(), z.boolean()) })
+    .parse(await (await request.get('/api/settings')).json());
+  const patch = async (modules: Record<string, boolean>) => {
+    const response = await request.patch('/api/settings', { headers: { origin }, data: { modules } });
+    expect(response.status(), await response.text()).toBe(200);
+  };
+  const home = async () => {
+    await page.goto('/');
+    await expect(page.getByText('Loading today…')).toHaveCount(0);
+    await expect(page.getByText('Loading your last round…')).toHaveCount(0);
+  };
+  try {
+    await patch({ ...settings.modules, napkin: true });
+    await home();
+    await expect(page.getByRole('heading', { name: 'NAPKIN MATH' })).toBeVisible();
+
+    await patch({ ...settings.modules, napkin: false });
+    for (const path of ['/napkin', '/napkin/numbers', '/napkin/history', '/api/napkin/history'])
+      expect((await request.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
+    await home();
+    await expect(page.getByRole('heading', { name: 'NAPKIN MATH' })).toHaveCount(0);
+  } finally {
+    await patch(settings.modules);
+  }
+});

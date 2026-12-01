@@ -221,7 +221,7 @@ exact configured `Origin` and a JSON content type.
   Companies while that module is off. The page shows a monogram for anything but a logo.
 - `GET /api/counts` returns `{ counts: { <moduleId>: n } }`: saved entries per usable module that
   owns entry kinds (0 when none are saved; Journal sums weekly logs and personal entries), and saved
-  attempts for Leetgrinder. Schedule and Agents are left out. Turned-off modules are left out unless
+  attempts for Leetgrinder, saved rounds (finished or not) for Napkin math. Schedule and Agents are left out. Turned-off modules are left out unless
   `?all=1` is passed. The phone More page shows them; Settings → Modules uses `?all=1` for "paused · N kept".
 - `GET /api/settings` returns `{ modules, moduleOrder, theme, setupCompletedAt, effective }`.
   `PATCH /api/settings` changes any of `modules`, `moduleOrder`, `theme` and `setupCompletedAt`
