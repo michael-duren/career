@@ -250,7 +250,7 @@ export function KeyPointFeedback({
   const toggle = (change: (now: NapkinTicks) => NapkinTicks) => {
     const changed = change(ticked);
     setTicked(changed);
-    if (waiting) onTicks?.(changed);
+    if (waiting) onTicks(changed);
   };
 
   let head: ReactNode;
