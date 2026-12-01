@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, buttonClassName } from '../ui';
 import { MicIcon } from '../ui/icons';
 import { dictate, loadDictationStatus } from '../../lib/napkin/api';
-import { DICTATION_MAX_BYTES, DICTATION_MAX_MS, DICTATION_OFF, dictationClock } from '../../lib/napkin/dictation';
+import {
+  DICTATION_MAX_BYTES,
+  DICTATION_MAX_MS,
+  DICTATION_OFF,
+  dictationClock,
+  transcriptOutcome,
+} from '../../lib/napkin/dictation';
 import { useVoiceRecorder } from '../../lib/use-voice-recorder';
 import { cn } from '../../lib/utils';
 
@@ -12,16 +18,21 @@ import { cn } from '../../lib/utils';
 
 type Status = 'checking' | 'on' | 'off';
 
-/** DictateButton: records a clip and passes its transcript to onTranscript; failures go to onError. */
+/**
+ * DictateButton: records a clip and passes its transcript to onTranscript, which says whether the answer took it;
+ * failures go to onError. onActive reports whether a take is being recorded or transcribed.
+ */
 export function DictateButton({
   disabled,
   onTranscript,
   onError,
+  onActive,
 }: {
   /** The answer is sent or a request is running. */
   disabled: boolean;
-  onTranscript: (text: string) => void;
+  onTranscript: (text: string) => boolean;
   onError: (message: string) => void;
+  onActive: (active: boolean) => void;
 }) {
   const [status, setStatus] = useState<Status>('checking');
   const [transcribing, setTranscribing] = useState(false);
@@ -60,13 +71,9 @@ export function DictateButton({
       dictate(audio)
         .then(text => {
           if (!mounted.current) return;
-          if (text) {
-            onTranscript(text);
-            setSaid('Transcript inserted');
-          } else {
-            onError('No speech was heard. Try again, closer to the mic.');
-            setSaid('');
-          }
+          const { announce, error } = transcriptOutcome(text, onTranscript);
+          setSaid(announce);
+          if (error) onError(error);
         })
         .catch((e: unknown) => {
           if (!mounted.current) return;
@@ -79,6 +86,11 @@ export function DictateButton({
     },
     onError,
   });
+  // The step holds Done and Show answer while a take is under way, so its text can't be sent without it.
+  const active = recorder.starting || recorder.recording || transcribing;
+  useEffect(() => {
+    onActive(active);
+  }, [active, onActive]);
 
   if (status !== 'on') {
     return (

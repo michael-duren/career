@@ -70,10 +70,17 @@ test('dictate a clip: Stop · time while recording, then the transcript lands at
   await expect(stop).toBeVisible();
   await expect(stop.locator('.bg-accent.motion-safe\\:animate-pulse')).toHaveCount(1);
   await expect(area.getByRole('button', { name: 'Stop · 0:01' })).toBeVisible();
+  // The answer can't be sent while a take is under way.
+  const done = area.getByRole('button', { name: 'Done' });
+  const show = area.getByRole('button', { name: 'Show answer' });
+  await expect(done).toBeDisabled();
+  await expect(show).toBeDisabled();
   await stop.click();
 
   const transcribing = area.getByRole('button', { name: 'Transcribing…' });
   await expect(transcribing).toBeDisabled();
+  await expect(done).toBeDisabled();
+  await expect(show).toBeDisabled();
   await expect.poll(() => bodies.length).toBe(1);
   release(undefined);
   await expect(essay).toHaveValue(`${TRANSCRIPT} Writes fit one primary.`);
@@ -83,6 +90,8 @@ test('dictate a clip: Stop · time while recording, then the transcript lands at
     TRANSCRIPT.length + 1,
   );
   await expect(area.getByRole('button', { name: 'Dictate' })).toBeEnabled();
+  await expect(done).toBeEnabled();
+  await expect(show).toBeEnabled();
   await expect(area.getByText(`${String(TRANSCRIPT.length + 24)} / 3000`)).toBeVisible();
 
   // One multipart clip, the recorder's own audio type.

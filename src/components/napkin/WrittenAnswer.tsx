@@ -95,6 +95,8 @@ export function WrittenAnswer({
   const area = useRef<HTMLTextAreaElement>(null);
   const [empty, setEmpty] = useState(false);
   const [dictation, setDictation] = useState('');
+  // A take is being recorded or transcribed: Done and Show answer wait for it.
+  const [dictating, setDictating] = useState(false);
   // Where the cursor goes once a dictated transcript is in the text.
   const caret = useRef<number | null>(null);
   useEffect(() => {
@@ -110,19 +112,20 @@ export function WrittenAnswer({
   }, [text]);
 
   // The transcript lands at the cursor (or over the selection). It is read from the text area itself:
-  // you may have typed while it was transcribing.
+  // you may have typed while it was transcribing. False when the answer was already sent.
   const insert = (transcript: string) => {
     const el = area.current;
-    if (!el || el.readOnly) return;
+    if (!el || el.readOnly) return false;
     const next = insertTranscript(el.value, el.selectionStart, el.selectionEnd, transcript, DESIGN_MAX_CHARS);
     caret.current = next.caret;
     onText(next.text);
     setEmpty(false);
     setDictation(next.truncated ? `Dictation cut to fit ${String(DESIGN_MAX_CHARS)} characters` : '');
+    return true;
   };
 
   const done = () => {
-    if (busy || answered) return;
+    if (busy || answered || dictating) return;
     if (!text.trim()) {
       setEmpty(true);
       area.current?.focus();
@@ -170,7 +173,12 @@ export function WrittenAnswer({
           </Label>
         )}
         <div className="flex flex-wrap gap-2">
-          <DictateButton disabled={answered || busy} onTranscript={insert} onError={setDictation} />
+          <DictateButton
+            disabled={answered || busy}
+            onTranscript={insert}
+            onError={setDictation}
+            onActive={setDictating}
+          />
           {!answered && <PacingTimer />}
         </div>
       </div>
@@ -181,10 +189,10 @@ export function WrittenAnswer({
       )}
       {!answered && (
         <div className="flex flex-wrap gap-2.5">
-          <Button variant="primary" disabled={busy} onClick={done}>
+          <Button variant="primary" disabled={busy || dictating} onClick={done}>
             Done
           </Button>
-          <Button disabled={busy} onClick={onSkip}>
+          <Button disabled={busy || dictating} onClick={onSkip}>
             Show answer
           </Button>
         </div>

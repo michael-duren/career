@@ -42,3 +42,18 @@ export function insertTranscript(text: string, start: number, end: number, trans
   if (truncated) words = words.slice(0, room);
   return { text: before + words + after, caret: before.length + words.length, truncated };
 }
+
+/** Shown when a transcript comes back after the answer was sent. */
+export const DICTATION_TOO_LATE = 'Answer already sent; the dictated text was not added.';
+
+/**
+ * transcriptOutcome puts a returned transcript in the answer through insert, which says whether the answer took
+ * it, and returns what to announce and what error to show (empty for none).
+ */
+export function transcriptOutcome(
+  text: string,
+  insert: (text: string) => boolean,
+): { announce: string; error: string } {
+  if (!text) return { announce: '', error: 'No speech was heard. Try again, closer to the mic.' };
+  return insert(text) ? { announce: 'Transcript inserted', error: '' } : { announce: '', error: DICTATION_TOO_LATE };
+}

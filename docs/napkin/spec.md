@@ -289,25 +289,27 @@ which ("AI grading is off · check yourself").
 
 ### Dictation
 
-The **Dictate** button beside the text area records like Audio thoughts:
+The **Dictate** button beside the text area (`src/components/napkin/DictateButton.tsx`) records like Audio
+thoughts:
 
-- Extract the recorder from `src/components/RunningRecorder.tsx` (MediaRecorder, mime-type choice, wake lock,
-  permission errors) into a `useVoiceRecorder` hook that both pages use.
-- `POST /api/napkin/dictation` takes one clip (≤ 3 minutes) and sends it straight to the configured whisper
-  server, sharing the client in `internal/running` (extracted to `internal/whisper`). The transcript comes back in
-  the response and is inserted at the cursor for editing before you press Done. The audio is not stored.
-- Enabled only when transcription is configured (`RUNNING_TRANSCRIBE_ENABLED`, `WHISPER_*`); otherwise disabled with
-  the tooltip "Dictation needs transcription set up". While recording, the button reads **Stop · 0:42** with a
-  pulsing accent dot, then "Transcribing…" until the text arrives. Audio never leaves the homelab, as with Audio
-  thoughts.
-
-As built: the hook is `useVoiceRecorder` in `src/lib/use-voice-recorder.ts`, and the button is
-`src/components/napkin/DictateButton.tsx`. The recorder stops on its own at 3:00 or just under 3 MiB. Dictate stays
-disabled, dashed, until `GET /api/napkin/dictation` says transcription is on, and once the answer is sent. The
-transcript replaces the selection (or goes in at the cursor), with a space where it would run into a word, and is
-cut to fit 3,000 characters (the step says so). It reads the text area as it is when the transcript arrives, so
-anything typed meanwhile is kept. Failures show under the bar, and the text stays as it was. The dot only pulses
-without reduced motion. Leaving the step mid-take stops the recording and sends nothing.
+- Both pages record with the `useVoiceRecorder` hook (`src/lib/use-voice-recorder.ts`): MediaRecorder, the mime-type
+  choice, the wake lock and permission errors. Its logic is a plain controller (`createVoiceRecorder`) over the
+  browser APIs, tested with fakes. Leaving the page while the microphone prompt is open lets go of the mic, and a
+  take the browser interrupts is dropped rather than sent.
+- `POST /api/napkin/dictation` takes one clip (≤ 3 minutes) and sends it straight to the configured whisper server
+  through `internal/whisper`, the client the Audio thoughts worker uses too. The transcript comes back in the
+  response and is inserted at the cursor for editing before you press Done. The audio is not stored.
+- Enabled only when transcription is configured (`RUNNING_TRANSCRIBE_ENABLED`, `WHISPER_*`): until
+  `GET /api/napkin/dictation` says so, Dictate is disabled, dashed, with the tooltip "Dictation needs transcription
+  set up". While recording, the button reads **Stop · 0:42** with an accent dot that pulses only without reduced
+  motion, then "Transcribing…" until the text arrives. Audio never leaves the homelab, as with Audio thoughts.
+- The recorder stops on its own at 3:00 or just under 3 MiB. Done and Show answer wait while a take is recorded or
+  transcribed, and Dictate is disabled once the answer is sent.
+- The transcript replaces the selection (or goes in at the cursor), with a space where it would run into a word, and
+  is cut to fit 3,000 characters (the step says so). It reads the text area as it is when the transcript arrives, so
+  anything typed meanwhile is kept. A transcript that comes back after the answer was sent is not added, and the step
+  says "Answer already sent; the dictated text was not added." Failures show under the bar, and the text stays as it
+  was. Leaving the step mid-take stops the recording and sends nothing.
 
 ## Progress
 
@@ -575,8 +577,9 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
   trust a duration the client reports. The part is streamed into memory, so it never touches disk or the database,
   and sent to `WHISPER_URL` through `internal/whisper` (shared with the Audio thoughts worker) with a 2-minute
   timeout. Without transcription it answers 503 "Dictation needs transcription set up"; a whisper server that
-  can't be reached or answers 5xx gives 503, any other whisper failure 502. `GET /api/napkin/dictation` answers
-  `{ enabled }` so the page can disable Dictate.
+  can't be reached or answers 5xx gives 503, any other whisper failure 502. A body that isn't `multipart/form-data`
+  answers 415; a missing, empty or non-audio `audio` part, or a body it can't read, answers 400.
+  `GET /api/napkin/dictation` answers `{ enabled }` so the page can disable Dictate.
 
 ## Later
 - **MCP tools:** `get_napkin_summary`, `start_napkin_round`, `answer_napkin_step`. An assistant can then
@@ -633,7 +636,7 @@ In order; each builds on the ones before it.
 4. Migration, store, API, computed progress; module registry entry, server guard, Setup focus.
 5. The 14 new icons in `icons.tsx` (Clock and Mic already exist) and the visual components in `src/components/napkin/`.
 6. `/napkin` play page and rail; TypeScript parser for the live preview.
-7. Design step with self-check: `WrittenAnswer` (Dictate disabled until issue 11), `KeyPointFeedback`, ticks API.
+7. Design step with self-check: `WrittenAnswer`, `KeyPointFeedback`, ticks API.
 8. Claude grading: share the analysis client, grader worker, response validation, pending/poll/Re-grade, settings
    panel, the AI reveal and the comparison with your ticks. Before tuning the prompt, write a few real answers in
    the self-check from issue 7 to grade against.

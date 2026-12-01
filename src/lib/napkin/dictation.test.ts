@@ -1,5 +1,23 @@
-import { describe, expect, it } from 'vitest';
-import { dictationClock, insertTranscript } from './dictation';
+import { describe, expect, it, vi } from 'vitest';
+import { DICTATION_TOO_LATE, dictationClock, insertTranscript, transcriptOutcome } from './dictation';
+
+describe('transcriptOutcome', () => {
+  it('announces a transcript the answer took', () => {
+    const insert = vi.fn(() => true);
+    expect(transcriptOutcome('Cache by region.', insert)).toEqual({ announce: 'Transcript inserted', error: '' });
+    expect(insert).toHaveBeenCalledWith('Cache by region.');
+  });
+
+  it('does not announce a transcript that arrives after the answer was sent', () => {
+    expect(transcriptOutcome('Cache by region.', () => false)).toEqual({ announce: '', error: DICTATION_TOO_LATE });
+  });
+
+  it('says so when no speech was heard, without touching the answer', () => {
+    const insert = vi.fn(() => true);
+    expect(transcriptOutcome('', insert).error).toBe('No speech was heard. Try again, closer to the mic.');
+    expect(insert).not.toHaveBeenCalled();
+  });
+});
 
 describe('dictationClock', () => {
   it('shows minutes and seconds', () => {
