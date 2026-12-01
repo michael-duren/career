@@ -1,7 +1,8 @@
 # Career
 
 A private, single-user workspace for planning a career move: goals and timelines, study
-progress, reading, target companies, network connections, journals, and LeetCode practice.
+progress, reading, target companies, network connections, journals, LeetCode practice and
+back-of-envelope system design math.
 One Go service serves the Astro frontend and the API, backed by PostgreSQL, and runs on a
 homelab k3s cluster.
 
@@ -49,6 +50,14 @@ See [Weekly scheduler](docs/weekly-scheduler.md).
 repetition, todo sets, stats, ntfy reminders, and optional Claude analysis of each attempt's
 complexity, correctness and code. A browser extension logs LeetCode and NeetCode submissions.
 See [Leetgrinder](docs/leetgrinder.md) and the [extension](extension/leetgrinder/README.md).
+
+### Napkin math
+
+`/napkin` drills the back-of-envelope math of system design interviews: tiered drills of generated questions
+(units, rates, latency, hardware limits) graded on orders of magnitude, each reveal drawn as a log scale, time
+stack, load meter or node grid, and four scenarios that end in a capacity sketch and a written design question.
+The answer can be typed or dictated (transcribed by the self-hosted whisper server, audio never stored). Claude
+grades it against its key points when an Anthropic API key is set; otherwise you check it yourself. Progress, history and the numbers sheet follow the account. See [Napkin math](docs/napkin.md).
 
 ### Bookshelf
 

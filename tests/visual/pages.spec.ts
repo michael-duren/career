@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
+import { z } from 'zod';
+import { napkinSchemas } from '../../src/lib/napkin/api.ts';
 import { THEMES } from '../../src/lib/theme.ts';
 import { defined } from '../e2e/helpers.ts';
 import {
@@ -43,6 +46,28 @@ interface Shot {
 // Napkin history the server cannot hold without dating it by today: Home's last round and the history list.
 const napkinHistory = { '**/api/napkin/history?*': SAMPLE_HISTORY };
 
+// Napkin rounds captured from the API (tests/visual/napkin-rounds.json): one open on a reveal for each visual
+// type the samples above do not show, and a played URL-shortener scenario on its summary.
+const NAPKIN_ROUNDS = z
+  .object({
+    chars: napkinSchemas.round,
+    pipe: napkinSchemas.round,
+    stack: napkinSchemas.round,
+    fan: napkinSchemas.round,
+    meter: napkinSchemas.round,
+    nodes: napkinSchemas.round,
+    duel: napkinSchemas.round,
+    summary: napkinSchemas.round,
+  })
+  .parse(JSON.parse(readFileSync(new URL('napkin-rounds.json', import.meta.url), 'utf8')));
+
+/** A /napkin shot that resumes a fixed round instead of starting a random one. */
+const napkinShot = (name: string, round: unknown): Shot => ({
+  name,
+  path: '/napkin',
+  routes: { '**/api/napkin/rounds/current': { round } },
+});
+
 const PAGES: Shot[] = [
   { name: 'home', path: '/', routes: napkinHistory },
   { name: 'timeline', path: '/timeline' },
@@ -69,6 +94,13 @@ const PAGES: Shot[] = [
     path: '/napkin',
     routes: { '**/api/napkin/rounds/current': { round: SAMPLE_GRADED_ROUND } },
   },
+  // A reveal for each visual type: character boxes, unit chain, time stack, fan-out lanes, log scale with a
+  // load meter, node grid and constraint bars. The capacity sketch is on the summary and the design step.
+  ...(['chars', 'pipe', 'stack', 'fan', 'meter', 'nodes', 'duel'] as const).map(type =>
+    napkinShot(`napkin-reveal-${type}`, NAPKIN_ROUNDS[type]),
+  ),
+  // A played scenario's summary: score, XP, self-check stat, the capacity sketch and every step's row.
+  napkinShot('napkin-summary', NAPKIN_ROUNDS.summary),
   { name: 'napkin-numbers', path: '/napkin/numbers' },
   { name: 'napkin-history', path: '/napkin/history', routes: napkinHistory },
   {

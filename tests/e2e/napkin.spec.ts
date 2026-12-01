@@ -52,6 +52,8 @@ test('play a tier 1 drill to its summary', async ({ page }) => {
     await expect(area.getByText(/^= /)).toBeVisible();
     await area.getByRole('button', { name: 'Check' }).click();
     await expect(area.getByText('/100')).toBeVisible();
+    // No reveal is text only: tier 1 draws a log scale or character boxes, both labelled images.
+    await expect(area.getByRole('region', { name: 'Answer' }).getByRole('img').first()).toBeVisible();
     if (i === total)
       await expect(area.getByRole('region', { name: 'Answer' }).getByText('open book ×0.75')).toBeVisible();
     await area.getByRole('button', { name: i === total ? 'Finish' : 'Next' }).click();
@@ -265,7 +267,7 @@ test('a step answered in another tab reloads the round without an error', async 
   await expect(area.locator(':focus')).toHaveCount(1);
 });
 
-test('preview a scenario with Show answer to its capacity sketch', async ({ page }) => {
+test('preview a scenario with Show answer to its capacity sketch and design step', async ({ page }) => {
   await page.goto('/napkin');
   await page.getByRole('button', { name: 'Start URL shortener' }).click();
   const area = play(page);
@@ -275,9 +277,20 @@ test('preview a scenario with Show answer to its capacity sketch', async ({ page
 
   for (let i = 1; i <= total; i++) {
     await expect(area.getByText(`${title} · ${String(i)}/${String(total)}`)).toBeVisible();
-    if (i === total) await expect(area.getByRole('region', { name: 'Your capacity sketch' })).toBeVisible();
+    if (i === total) {
+      // The last step is the design question, with the sketch of the answers so far above its prompt.
+      await expect(area.getByText('Written · design')).toBeVisible();
+      await expect(area.getByRole('region', { name: 'Your capacity sketch' })).toBeVisible();
+      await expect(area.getByRole('textbox', { name: 'Your answer' })).toBeVisible();
+    }
     await area.getByRole('button', { name: 'Show answer' }).click();
     await expect(area.getByText('skipped · not scored')).toBeVisible();
+    if (i === total) {
+      const feedback = area.getByRole('region', { name: 'Answer' });
+      await expect(feedback.getByRole('region', { name: 'Key points' })).toBeVisible();
+      await expect(feedback.getByText('Model answer', { exact: true })).toBeVisible();
+      await expect(feedback.getByText('Interviewer follows up')).toBeVisible();
+    }
     await area.getByRole('button', { name: i === total ? 'Finish' : 'Next' }).click();
   }
 
