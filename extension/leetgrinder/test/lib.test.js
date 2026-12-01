@@ -1,4 +1,4 @@
-// Run with: node --test extension/leetgrinder/test/
+// Run with: node --test extension/leetgrinder/test/*.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import lib from '../lib.js';
