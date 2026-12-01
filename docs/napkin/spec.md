@@ -391,9 +391,10 @@ Interview prep focus turns the module on.
 
 As built: the three pages link to each other under their title (Play · History · Numbers), and the rail's
 numbers sheet links to the full page. `/napkin/history?round=<id>` replays a round: its summary, then every
-step read-only with its reveal; a design step shows the written answer, its status (self-check, graded,
-pending, failed, or shown), its score when there is one, and the model answer. Home's MIXED DRILL starts the
-round and opens `/napkin` on it. Settings → Modules counts a paused Napkin's rounds ("paused · 12 rounds kept").
+step read-only with its reveal; a design step shows its status (self-check, graded, pending, failed, or
+shown), the written answer, and `KeyPointFeedback` read-only (the saved ticks and self-check score, the model
+answer and the follow-up). Home's MIXED DRILL starts the round and opens `/napkin` on it; while a round is
+open, Home offers RESUME ROUND instead. Settings → Modules counts a paused Napkin's rounds ("paused · 12 rounds kept").
 
 ## Architecture
 

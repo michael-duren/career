@@ -396,7 +396,7 @@ test('replaying a scenario shows its design step', async ({ page }) => {
   const design = page.getByRole('region', { name: `Step ${String(total)}` });
   await expect(design.getByRole('region', { name: 'Your capacity sketch' })).toBeVisible();
   await expect(design.getByRole('region', { name: 'Design answer' })).toContainText('shown · not scored');
-  await expect(design.getByText('Model answer')).toBeVisible();
+  await expect(design.getByText('Model answer', { exact: true })).toBeVisible();
 });
 
 test('Napkin math off: its pages 404 and Home hides its section', async ({ page, request, baseURL }) => {

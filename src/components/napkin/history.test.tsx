@@ -5,10 +5,17 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { napkinSchemas } from '../../lib/napkin/api';
 import { replayHref } from '../../lib/napkin/history';
-import { SAMPLE_ANSWER, SAMPLE_HISTORY, SAMPLE_QUESTION, SAMPLE_REPLAY_ROUND } from '../../lib/napkin/samples';
+import { selfCheckScore } from '../../lib/napkin/play';
+import {
+  SAMPLE_ANSWER,
+  SAMPLE_DESIGN_STEP,
+  SAMPLE_HISTORY,
+  SAMPLE_QUESTION,
+  SAMPLE_REPLAY_ROUND,
+} from '../../lib/napkin/samples';
 import { HistoryList, HistoryTable } from './NapkinHistory';
 import { NapkinNumbersView } from './NapkinNumbers';
-import { NapkinReplay } from './NapkinReplay';
+import { NapkinReplay, ReplayStep } from './NapkinReplay';
 import { RevealPanel } from './RevealPanel';
 
 // /napkin/numbers, /napkin/history and the replay (docs/napkin/spec.md, "Pages"), rendered from the samples
@@ -130,6 +137,32 @@ describe('NapkinReplay', () => {
     expect(plain).toContain('self-check · not counted');
     expect(plain).toContain('Model answer');
     expect(plain).toContain('An app server crashes halfway through its ID block.');
+  });
+
+  it('shows the key-point feedback read-only, with the saved ticks and no Save or Next', () => {
+    const html = render(<NapkinReplay round={SAMPLE_REPLAY_ROUND} />);
+    const design = SAMPLE_DESIGN_STEP.reveal?.design;
+    if (!design) throw new Error('sample design reveal missing');
+    expect(selfCheckScore(design, design.ticks)).toBe(design.selfScore);
+    const boxes = html.match(/<input[^>]*type="checkbox"[^>]*>/g) ?? [];
+    expect(boxes).toHaveLength(design.points.length + design.flags.length);
+    expect(boxes.every(box => box.includes('disabled'))).toBe(true);
+    expect(boxes.filter(box => box.includes('checked'))).toHaveLength(design.ticks.points.length);
+    expect(text(html)).toContain('Self-check saved');
+    expect(html).not.toMatch(/>Save self-check<\/button>/);
+  });
+
+  it('marks an unsaved self-check as not saved in a replay', () => {
+    const step = SAMPLE_DESIGN_STEP;
+    const reveal = step.reveal;
+    if (!reveal?.design) throw new Error('sample design reveal missing');
+    const unsaved = {
+      ...step,
+      reveal: { ...reveal, score: null, design: { ...reveal.design, saved: false, selfScore: null } },
+    };
+    const plain = text(render(<ReplayStep step={unsaved} stepCount={3} />));
+    expect(plain).toContain('Self-check not saved');
+    expect(plain).toContain('self-check not saved');
   });
 
   it.each(['scenarioRound', 'drillRound'])('replays the real %s response', name => {

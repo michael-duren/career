@@ -312,7 +312,7 @@ export const SAMPLE_CHOICE_STEP: NapkinStep = {
   },
 };
 
-/** The design step, written and self-checked. */
+/** The design step, written and self-checked: two of three key points ticked, saved at 70. */
 export const SAMPLE_DESIGN_STEP: NapkinStep = {
   question: {
     ...SAMPLE_QUESTION,
@@ -341,8 +341,9 @@ export const SAMPLE_DESIGN_STEP: NapkinStep = {
       status: 'self',
       text: 'Reads dominate at 100:1, so cache redirects in each region. Writes fit one primary.',
       points: [
-        { id: 'read_path', text: 'Read-heavy: scale the read path', concept: 'read_scaling', weight: 25 },
-        { id: 'one_primary', text: 'Writes fit one primary', concept: 'write_scaling', weight: 20 },
+        { id: 'read_path', text: 'Read-heavy: scale the read path', concept: 'read_scaling', weight: 40 },
+        { id: 'one_primary', text: 'Writes fit one primary', concept: 'write_scaling', weight: 30 },
+        { id: 'hot_keys', text: 'Viral links are hot keys: replicate them', concept: 'contention', weight: 30 },
       ],
       flags: [{ id: 'shards_writes', text: 'Shards the database for writes' }],
       model: 'This is read-heavy at 100:1, so the read path is where scale goes. Writes stay on one primary.',
