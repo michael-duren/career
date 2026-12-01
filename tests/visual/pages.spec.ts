@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { THEMES } from '../../src/lib/theme.ts';
 import { defined } from '../e2e/helpers.ts';
-import { SAMPLE_VISUAL_ROUND } from '../../src/lib/napkin/samples.ts';
+import { SAMPLE_DESIGN_ROUND, SAMPLE_VISUAL_ROUND } from '../../src/lib/napkin/samples.ts';
 
 // Every page at desktop and phone size in every theme, against tests/visual/workspace.json.
 // Run with scripts/visual-tests.sh (see playwright.visual.config.ts and docs/developer.md).
@@ -48,6 +48,12 @@ const PAGES: Shot[] = [
   { name: 'agents', path: '/agents' },
   // A Napkin round comes from a random seed, so the page resumes a fixed sample round instead.
   { name: 'napkin', path: '/napkin', routes: { '**/api/napkin/rounds/current': { round: SAMPLE_VISUAL_ROUND } } },
+  // A scenario's design step, answered, with a few key points and a red flag ticked.
+  {
+    name: 'napkin-design',
+    path: '/napkin',
+    routes: { '**/api/napkin/rounds/current': { round: SAMPLE_DESIGN_ROUND } },
+  },
   { name: 'settings-modules', path: '/settings/modules' },
   { name: 'login', path: '/login', signedOut: true },
 ];

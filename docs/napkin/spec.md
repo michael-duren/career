@@ -1,8 +1,8 @@
 # Napkin math
 
 Status: in progress. The engine (`internal/napkin`), storage, API, module registration and the `/napkin` play
-page are built. A scenario's design step shows its capacity sketch and prompt with only Show answer until the
-written answer and self-check land; the other pages are not built yet. Module id
+page are built, with the design step's written answer and self-check (Dictate stays disabled until dictation,
+and AI grading is not built yet, so every design answer is self-checked); the other pages are not built yet. Module id
 `napkin`, label **Napkin math**, short **NAPKIN**, route `/napkin`.
 
 **Reference:** `docs/napkin/reference/poc.html`, a self-contained prototype (open it in a browser). It is
@@ -494,7 +494,11 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
   sketch holds their answers.
 - Until AI grading lands, a design answer is stored as a self-check (`grade_source = 'self'`,
   `grade_status = 'final'`; the API reports its status as `self`);
-  `ticks` with `save` stores the self-check score and locks the ticks (409 after).
+  `ticks` with `save` stores the self-check score and locks the ticks (409 after). The play page sends ticks
+  only on Save self-check; Next without saving keeps the text and stores no score. A skipped design step
+  (Show answer) is stored as an `auto` grade, not a self-check: the summary neither tags it nor shows a
+  self-check stat for it, and it takes no ticks (409).
+- In the text area, Ctrl+Enter (⌘+Enter) is Done; Enter types a new line.
 - A drill's skills are drawn with weights from the answers given before the round started, so a round
   regenerates the same way however many answers come later.
 - `GET /api/napkin/rounds/current` answers `{ "round": null }` when nothing is in progress.

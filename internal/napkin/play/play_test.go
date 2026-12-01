@@ -124,6 +124,55 @@ func TestSummary(t *testing.T) {
 	}
 }
 
+func TestSelfChecksStayOutOfProgress(t *testing.T) {
+	base := append(repeat(5, counted("per_sec", 1, 80)), counted("nic", 1, 90), counted("nic", 1, 70))
+	self := func(skill string, tier, score int) Answer {
+		a := counted(skill, tier, score)
+		a.Source, a.Points = SourceSelf, 30
+		return a
+	}
+	// Saved self-checks: a design step's, and rows on a real skill and tier, which would change XP,
+	// accuracy, the ladder and the weakest skills if they counted.
+	withSelf := append(slices.Clone(base), self(scenarios.DesignSkill, scenarios.Tier, 100), self("nic", 1, 0), self("nic", 1, 0), self("per_sec", 1, 0))
+	want, got := Compute(base), Compute(withSelf)
+	if !reflect.DeepEqual(got.Summary(), want.Summary()) {
+		t.Fatalf("self-checks changed progress:\n got %+v\nwant %+v", got.Summary(), want.Summary())
+	}
+	if !got.Unlocked(2) {
+		t.Fatal("self-checks closed tier 2")
+	}
+	if score, _ := got.SkillScore("nic"); score != 80 {
+		t.Fatalf("nic score %v, want 80", score)
+	}
+}
+
+func TestSummarizeTagsOnlyAnsweredSelfChecks(t *testing.T) {
+	saved := counted(scenarios.DesignSkill, scenarios.Tier, 60)
+	saved.Source, saved.Points = SourceSelf, 0
+	unsaved := Answer{Skill: scenarios.DesignSkill, Tier: scenarios.Tier, Raw: new("shard"), Source: SourceSelf, Status: StatusFinal}
+	skipped := Answer{Skill: scenarios.DesignSkill, Tier: scenarios.Tier, Skipped: true, Source: SourceAuto, Status: StatusFinal}
+	// Before skips were stored as auto grades, a skipped design step was stored as a self-check.
+	legacy := skipped
+	legacy.Source = SourceSelf
+	cases := []struct {
+		name      string
+		answer    Answer
+		selfCheck *int
+		tagged    bool
+	}{
+		{"saved", saved, new(60), true},
+		{"answered, not saved", unsaved, nil, true},
+		{"skipped", skipped, nil, false},
+		{"skipped, stored as self", legacy, nil, false},
+	}
+	for _, c := range cases {
+		s := Summarize([]Answer{counted("per_sec", 1, 80), c.answer}, nil)
+		if !reflect.DeepEqual(s.SelfCheck, c.selfCheck) || s.Rows[1].SelfCheck != c.tagged || s.Score == nil || *s.Score != 80 || s.XP != 8 {
+			t.Errorf("%s: %+v", c.name, s)
+		}
+	}
+}
+
 func TestWeakestKeepsFiveLowestAndSkillScoreUsesLastEight(t *testing.T) {
 	answers := make([]Answer, 0, 26)
 	for i, s := range skills.Skills()[:7] {
@@ -274,6 +323,7 @@ func TestGrade(t *testing.T) {
 		{"skip", number, Submission{Skip: true, OpenBook: true}, nil, 0, SourceAuto, ""},
 		{"skip with answer", number, Submission{Skip: true, Raw: new("1")}, nil, 0, "", "Send skip alone"},
 		{"design", design, Submission{Raw: new("  scale reads  "), OpenBook: true}, nil, 0, SourceSelf, ""},
+		{"design skip", design, Submission{Skip: true}, nil, 0, SourceAuto, ""},
 		{"design empty", design, Submission{Raw: new("   ")}, nil, 0, "", "Write something first, or use Show answer"},
 		{"design too long", design, Submission{Raw: new(strings.Repeat("é", 3001))}, nil, 0, "", "Keep the answer under 3,000 characters"},
 	}

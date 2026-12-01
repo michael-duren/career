@@ -1,7 +1,7 @@
 // Sample Napkin API responses, captured from the server for a URL-shortener round. The play-page tests use
-// them, and the visual test (tests/visual/pages.spec.ts) serves SAMPLE_VISUAL_ROUND as the current round so
-// its screenshots do not depend on a random seed.
-import type { NapkinAnswer, NapkinQuestion, NapkinRound, NapkinRoundSummary } from './api';
+// them, and the visual test (tests/visual/pages.spec.ts) serves SAMPLE_VISUAL_ROUND and SAMPLE_DESIGN_ROUND
+// as the current round so its screenshots do not depend on a random seed.
+import type { NapkinAnswer, NapkinQuestion, NapkinReveal, NapkinRound, NapkinRoundSummary } from './api';
 
 /** A number step: peak link creations per second. */
 export const SAMPLE_QUESTION: NapkinQuestion = {
@@ -143,5 +143,116 @@ export const SAMPLE_VISUAL_ROUND: NapkinRound = {
   steps: [
     { question: SAMPLE_QUESTION, reveal: SAMPLE_ANSWER.reveal },
     { question: SAMPLE_PATH_QUESTION, reveal: null },
+  ],
+};
+
+/** The URL shortener's design step, with the capacity sketch above its prompt. */
+export const SAMPLE_DESIGN_QUESTION: NapkinQuestion = {
+  index: 1,
+  skill: 'design',
+  skillName: 'Design question',
+  tier: 5,
+  kind: 'design',
+  answerKind: 'Written · design',
+  icon: 'pen',
+  prompt:
+    'Non-functional requirements: redirects p99 under **50 ms** for users worldwide, **99.99%** availability, short codes never collide. Which direction do you scale, and why? What tells you whether to scale reads or writes, and where is the contention?',
+  hint: '',
+  unit: null,
+  options: [],
+  path: null,
+  design: {
+    chip: 'Non-functional requirements',
+    sketch: {
+      type: 'sketch',
+      components: [
+        { name: 'App tier', count: '63 servers', reason: 'CPU-bound', icon: 'server' },
+        { name: 'Cache', count: '7 nodes', reason: 'ops/s, not memory', icon: 'cache' },
+        { name: 'Database', count: '1 primary + replicas', reason: '6.94k/s writes is light', icon: 'database' },
+        { name: 'Queue', count: 'none', reason: 'nothing to buffer', icon: 'queue' },
+      ],
+    },
+  },
+};
+
+/** The design step answered: a self-check with two key points and one red flag ticked, not saved yet. */
+export const SAMPLE_DESIGN_REVEAL: NapkinReveal = {
+  index: 1,
+  skipped: false,
+  score: null,
+  points: 0,
+  openBook: false,
+  verdict: null,
+  number: null,
+  choice: null,
+  design: {
+    status: 'self',
+    text: 'Reads dominate at 100:1, so I scale the read path: a cache in each region and read replicas. Writes peak near 7k/s, which one primary takes, but I would still put a queue in front of them.',
+    points: [
+      {
+        id: 'read_path',
+        text: 'Read-heavy (100:1): scale the read path with cache and read replicas',
+        concept: 'read_scaling',
+        weight: 25,
+      },
+      {
+        id: 'one_primary',
+        text: 'Writes (~6.94k/s peak) fit one primary: no write sharding, no queue',
+        concept: 'write_scaling',
+        weight: 20,
+      },
+      {
+        id: 'regional_caches',
+        text: '50 ms worldwide is under one cross-region round trip: serve redirects from regional or edge caches',
+        concept: 'latency',
+        weight: 20,
+      },
+      {
+        id: 'id_blocks',
+        text: 'One global counter is contended: hand each server a block of IDs (ranges), or hash with a collision check',
+        concept: 'contention',
+        weight: 15,
+      },
+      {
+        id: 'hot_keys',
+        text: 'Viral links are hot keys: replicate them across cache nodes or cache in-process',
+        concept: 'contention',
+        weight: 10,
+      },
+      {
+        id: 'signals',
+        text: 'Signals: cache ops/s per node vs 100k, DB reads vs 50k, replica lag, p99 latency',
+        concept: 'signals',
+        weight: 10,
+      },
+    ],
+    flags: [
+      { id: 'shards_writes', text: 'Shards the database for writes' },
+      { id: 'write_queue', text: 'Puts a queue in front of the writes' },
+      {
+        id: 'cache_for_latency',
+        text: 'Adds the cache to cut indexed-read latency instead of for volume and geography',
+      },
+      { id: 'one_region', text: 'Serves the whole world from one region' },
+    ],
+    model:
+      "This is read-heavy at 100:1, so the read path is where scale goes. Peak creations are about 6.94k/s, well under what one Postgres primary handles, so writes stay on one primary with replicas for failover; no sharding, no queue. Redirects hit a cache first (7 nodes, sized by ops/s, not memory) and only ~5% reach the DB. A 50 ms p99 worldwide is less than one cross-region round trip, so I'd put read caches in each region or at the edge and replicate links out asynchronously; a new link taking a second to appear elsewhere is fine. For collisions, one shared counter becomes a contention point, so each app server leases a block of IDs and encodes them in base62 (7 characters). Viral links become hot keys, so I'd replicate those or cache them in-process. I'd scale when cache nodes approach 100k ops/s, DB reads approach 50k/s, replica lag grows, or p99 drifts toward the budget.",
+    followUp: 'An app server crashes halfway through its ID block. What happens, and does it matter?',
+    ticks: { points: ['read_path', 'regional_caches'], flags: ['write_queue'] },
+    saved: false,
+    selfScore: null,
+  },
+  solution: [],
+  know: [],
+  visuals: [],
+};
+
+/** The round the design visual test resumes: the first step answered, then the design step's self-check. */
+export const SAMPLE_DESIGN_ROUND: NapkinRound = {
+  ...SAMPLE_ROUND,
+  stepCount: 2,
+  steps: [
+    { question: SAMPLE_QUESTION, reveal: SAMPLE_ANSWER.reveal },
+    { question: SAMPLE_DESIGN_QUESTION, reveal: SAMPLE_DESIGN_REVEAL },
   ],
 };

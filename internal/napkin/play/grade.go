@@ -51,10 +51,8 @@ func (s Step) Grade(sub Submission) (Answer, error) {
 		if sub.Raw != nil || sub.Option != nil {
 			return Answer{}, &InputError{"Send skip alone"}
 		}
+		// A skipped design step stays an auto grade: Show answer is not a self-check.
 		a.Skipped = true
-		if s.Kind == KindDesign {
-			a.Source = SourceSelf
-		}
 		return a, nil
 	}
 	var score int

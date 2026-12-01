@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import type { NapkinRound } from '../../lib/napkin/api';
+import type { NapkinRound, NapkinTicks } from '../../lib/napkin/api';
 import { parseAnswer } from '../../lib/napkin-units';
 import { optionForKey } from '../../lib/napkin/play';
-import { DesignSketch, DesignStepSeam } from './DesignStepSeam';
+import { KeyPointFeedback } from './KeyPointFeedback';
 import { ChoiceAnswer, NumberAnswer, Prompt, QuestionHead } from './QuestionParts';
 import { RequestPath } from './RequestPath';
 import { RevealPanel } from './RevealPanel';
+import { DesignSketch, WrittenAnswer } from './WrittenAnswer';
 
 /** What a step's controls send: typed text, an option, or Show answer. */
 export type StepAnswer = { raw: string } | { option: number } | { skip: true };
@@ -26,6 +27,7 @@ export function NapkinStep({
   focus,
   onAnswer,
   onEdit,
+  onSaveTicks,
   onNext,
 }: {
   round: NapkinRound;
@@ -37,6 +39,8 @@ export function NapkinStep({
   focus: StepFocus;
   onAnswer: (answer: StepAnswer) => void;
   onEdit: () => void;
+  /** Saves a design step's ticks as its self-check; resolves true once saved. */
+  onSaveTicks: (ticks: NapkinTicks) => Promise<boolean>;
   onNext: () => void;
 }) {
   const step = round.steps[index];
@@ -97,6 +101,8 @@ export function NapkinStep({
   const skip = () => {
     onAnswer({ skip: true });
   };
+  // A design answer as sent, or after Show answer what was typed (not stored, but still worth comparing).
+  const writtenText = reveal ? (reveal.design?.text ?? draft) : draft;
 
   return (
     <div ref={root} className="flex flex-col gap-4">
@@ -135,15 +141,39 @@ export function NapkinStep({
           onSkip={skip}
         />
       )}
-      {question.kind === 'design' && !reveal && (
-        <DesignStepSeam busy={busy} takeFocus={focus === 'step'} onSkip={skip} />
+      {question.kind === 'design' && (!reveal || writtenText !== '') && (
+        <WrittenAnswer
+          text={writtenText}
+          answered={reveal !== null}
+          busy={busy}
+          takeFocus={focus === 'step'}
+          onText={value => {
+            setDraft(value);
+            onEdit();
+          }}
+          onDone={() => {
+            onAnswer({ raw: draft });
+          }}
+          onSkip={skip}
+        />
       )}
       {error && question.kind !== 'number' && question.kind !== 'int' && (
         <p role="alert" className="m-0 font-mono text-[12.5px] text-accent">
           {error}
         </p>
       )}
-      {reveal && (
+      {reveal?.design && (
+        <KeyPointFeedback
+          design={reveal.design}
+          skipped={reveal.skipped}
+          last={last}
+          busy={busy}
+          takeFocus={focus === 'next'}
+          onSave={onSaveTicks}
+          onNext={onNext}
+        />
+      )}
+      {reveal && !reveal.design && (
         <RevealPanel question={question} reveal={reveal} last={last} takeFocus={focus === 'next'} onNext={onNext} />
       )}
     </div>

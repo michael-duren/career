@@ -7,17 +7,20 @@ import {
   loadSheet,
   readRound,
   resumeOrStart,
+  saveTicks,
   startRound,
   type NapkinProgress,
   type NapkinReveal,
   type NapkinSheet,
   type NapkinTemplate,
+  type NapkinTicks,
 } from '../../lib/napkin/api';
 import {
   FIRST_DRILL,
   advance,
   againTemplate,
   applyAnswer,
+  applyReveal,
   isLastStep,
   openRound,
   type GameRound,
@@ -161,6 +164,36 @@ export function NapkinGame() {
     }
   };
 
+  // Saves the shown design step's ticks as its self-check, then refreshes the round's summary, which
+  // shows the self-check score in its own stat.
+  const saveSelfCheck = async (ticked: NapkinTicks): Promise<boolean> => {
+    if (!game || busy) return false;
+    const { round, current } = game;
+    setBusy(true);
+    setError(null);
+    try {
+      const { reveal } = await saveTicks(round.id, current, { ...ticked, save: true });
+      setGame(now => (now?.round.id === round.id ? applyReveal(now, current, reveal) : now));
+      setAnnouncement(`Self-check saved, ${String(reveal.design?.selfScore ?? 0)} of 100.`);
+      try {
+        const { summary } = await readRound(round.id);
+        setGame(now => (now?.round.id === round.id ? applyReveal(now, current, reveal, summary) : now));
+      } catch {
+        setError('Self-check saved, but the round summary could not be refreshed. Reload the page.');
+      }
+      return true;
+    } catch (err) {
+      if (err instanceof NapkinApiError && err.status === 409) {
+        await reloadRound(round.id);
+      } else {
+        setError(message(err, 'Could not save the self-check.'));
+      }
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // Shows a round as the server has it after a 409 (the step was answered elsewhere, e.g. another tab).
   const reloadRound = async (id: number) => {
     try {
@@ -284,6 +317,7 @@ export function NapkinGame() {
                 onEdit={() => {
                   setError(null);
                 }}
+                onSaveTicks={saveSelfCheck}
                 onNext={next}
               />
             </>

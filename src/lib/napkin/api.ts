@@ -158,6 +158,8 @@ const round = z.object({
   summary: roundSummary.nullable(),
 });
 
+const step = z.object({ question, reveal });
+
 const answer = z.object({
   reveal,
   next: question.nullable(),
@@ -195,7 +197,7 @@ const sheet = z.object({
 });
 
 /** The schemas, exported for tests that check fixtures against the API's shapes. */
-export const napkinSchemas = { question, reveal, round, roundSummary, answer, progress, sheet };
+export const napkinSchemas = { question, reveal, round, roundSummary, step, answer, progress, sheet };
 
 /** A step as shown before it is answered. */
 export type NapkinQuestion = z.infer<typeof question>;
@@ -213,6 +215,10 @@ export type NapkinProgress = z.infer<typeof progress>;
 export type NapkinSheet = z.infer<typeof sheet>;
 /** One step of a round view. */
 export type NapkinStep = NapkinRound['steps'][number];
+/** An answered design step: your text, the rubric, the model answer and your ticks. */
+export type NapkinDesignReveal = NonNullable<NapkinReveal['design']>;
+/** The key points and red flags ticked on a design step, by id. */
+export type NapkinTicks = z.infer<typeof ticks>;
 
 /** What a round is started from: a drill template ("tier:1", "skill:base_n", "mixed") or a scenario id. */
 export interface NapkinTemplate {
@@ -275,6 +281,10 @@ export const readRound = (id: number) => request(round, `rounds/${String(id)}`);
 /** Answers step n of round id. */
 export const answerStep = (id: number, n: number, submission: NapkinSubmission) =>
   request(answer, `rounds/${String(id)}/steps/${String(n)}`, submission);
+
+/** Stores the ticks on answered design step n of round id; save also stores the self-check score and locks them. */
+export const saveTicks = (id: number, n: number, ticked: NapkinTicks & { save: boolean }) =>
+  request(step, `rounds/${String(id)}/steps/${String(n)}/ticks`, ticked);
 
 /** XP, accuracy, the ladder and the weakest skills. */
 export const loadProgress = () => request(progress, 'summary');

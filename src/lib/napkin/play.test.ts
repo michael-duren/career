@@ -2,18 +2,37 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { napkinSchemas, type NapkinAnswer, type NapkinRound } from './api';
 import {
+  DESIGN_MAX_CHARS,
+  DESIGN_TIMER_MS,
   NAPKIN_SCENARIOS,
+  RED_FLAG_PENALTY,
   advance,
   applyAnswer,
+  applyReveal,
   emphasis,
   isLastStep,
   openRound,
   optionForKey,
   placeholderFor,
   previewAnswer,
+  selfCheckScore,
   summaryNote,
+  timerText,
+  toggleTick,
 } from './play';
-import { SAMPLE_ANSWER, SAMPLE_QUESTION, SAMPLE_ROUND, SAMPLE_SUMMARY } from './samples';
+import {
+  SAMPLE_ANSWER,
+  SAMPLE_DESIGN_REVEAL,
+  SAMPLE_DESIGN_ROUND,
+  SAMPLE_QUESTION,
+  SAMPLE_ROUND,
+  SAMPLE_SUMMARY,
+} from './samples';
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('sample value missing');
+  return value;
+}
 
 it('rejects a question that carries an unknown icon', () => {
   expect(napkinSchemas.question.safeParse({ ...SAMPLE_QUESTION, icon: 'rocket' }).success).toBe(false);
@@ -152,4 +171,56 @@ it('lists the scenarios internal/napkin/scenarios/scenarios.go registers, in ord
   }));
   expect(registered.length).toBeGreaterThan(0);
   expect(NAPKIN_SCENARIOS).toEqual(registered);
+});
+
+describe('the design step', () => {
+  const design = must(SAMPLE_DESIGN_REVEAL.design);
+
+  it('scores the self-check live: ticked weights minus 10 per red flag, floor 0', () => {
+    expect(selfCheckScore(design, { points: [], flags: [] })).toBe(0);
+    expect(selfCheckScore(design, design.ticks)).toBe(25 + 20 - 10);
+    expect(selfCheckScore(design, { points: design.points.map(point => point.id), flags: [] })).toBe(100);
+    expect(
+      selfCheckScore(design, { points: ['read_path'], flags: ['write_queue', 'one_region', 'shards_writes'] }),
+    ).toBe(0);
+    // Repeats and ids the rubric does not have add nothing, as on the server.
+    expect(selfCheckScore(design, { points: ['read_path', 'read_path', 'bogus'], flags: ['bogus'] })).toBe(25);
+  });
+
+  it('toggles a tick, keeping the order and no repeats', () => {
+    expect(toggleTick(['a'], 'b', true)).toEqual(['a', 'b']);
+    expect(toggleTick(['a', 'b'], 'b', true)).toEqual(['a', 'b']);
+    expect(toggleTick(['a', 'b'], 'a', false)).toEqual(['b']);
+  });
+
+  it('reads the timer as m:ss, then "time · wrap up"', () => {
+    expect(timerText(DESIGN_TIMER_MS)).toBe('3:00');
+    expect(timerText(DESIGN_TIMER_MS - 250)).toBe('3:00');
+    expect(timerText(DESIGN_TIMER_MS - 1000)).toBe('2:59');
+    expect(timerText(29_100)).toBe('0:30');
+    expect(timerText(1)).toBe('0:01');
+    expect(timerText(0)).toBe('time · wrap up');
+    expect(timerText(-5)).toBe('time · wrap up');
+  });
+
+  it('replaces a saved reveal and the summary it changes', () => {
+    const game = openRound(SAMPLE_DESIGN_ROUND);
+    expect(game.current).toBe(1);
+    expect(game.showSummary).toBe(false);
+    const saved = { ...SAMPLE_DESIGN_REVEAL, design: { ...design, saved: true, selfScore: 35 } };
+    const summary = { ...SAMPLE_SUMMARY, selfCheck: 35 };
+    const updated = applyReveal(game, 1, saved, summary);
+    expect(updated.round.steps[1]?.reveal?.design?.selfScore).toBe(35);
+    expect(updated.round.steps[0]).toBe(game.round.steps[0]);
+    expect(updated.round.summary?.selfCheck).toBe(35);
+    expect(updated.current).toBe(1);
+    expect(applyReveal(updated, 1, saved).round.summary?.selfCheck).toBe(35);
+  });
+
+  it('keeps the answer limit and red-flag penalty the server uses', () => {
+    const grade = readFileSync(new URL('../../../internal/napkin/play/grade.go', import.meta.url), 'utf8');
+    expect(grade).toMatch(new RegExp(`MaxDesignAnswer = ${String(DESIGN_MAX_CHARS)}\\b`));
+    const scenario = readFileSync(new URL('../../../internal/napkin/scenarios/design.go', import.meta.url), 'utf8');
+    expect(scenario).toMatch(new RegExp(`RedFlagPenalty = ${String(RED_FLAG_PENALTY)}\\b`));
+  });
 });
