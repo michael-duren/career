@@ -1,0 +1,8 @@
+---
+import DocsLayout from '../../layouts/DocsLayout.astro';
+import { NapkinHistory } from '../../components/napkin/NapkinHistory';
+---
+
+<DocsLayout page title="Napkin history" description="Finished Napkin math rounds, with a replay of each">
+  <NapkinHistory client:only="react" />
+</DocsLayout>

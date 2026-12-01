@@ -4,6 +4,7 @@ import type { NapkinProgress, NapkinSheet, NapkinTemplate } from '../../lib/napk
 import { DRILL_TIERS, NAPKIN_SCENARIOS, TIER_ICONS } from '../../lib/napkin/play';
 import { cn } from '../../lib/utils';
 import { NapkinIcon } from './NapkinIcon';
+import { SheetGroup } from './SheetGroup';
 
 // The play page's right rail (docs/napkin/spec.md, "Pages"): the ladder, MIXED DRILL, the scenarios,
 // the weakest skills with practice drills, and the numbers sheet. On phones it sits below the play area
@@ -144,24 +145,11 @@ function NumbersSheet({
           {sheetError && <p className="m-0 text-sm text-accent">{sheetError}</p>}
           {!sheet && !sheetError && <p className="m-0 text-sm text-ink-60">Loading the sheet…</p>}
           {sheet?.groups.map(group => (
-            <div key={group.name} className="flex flex-col gap-1">
-              <h3 className="m-0 flex items-center gap-1.5 font-mono text-[10.5px] font-medium tracking-[0.1em] text-ink-60 uppercase">
-                <NapkinIcon name={group.icon} size={14} />
-                {group.name}
-              </h3>
-              <dl className="m-0 grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-x-2.5 gap-y-1 text-[13px]">
-                {group.rows.map(row => (
-                  <div key={row.label} className="contents">
-                    <dt className="text-ink-60">{row.label}</dt>
-                    <dd className="m-0 font-mono text-[12px]">
-                      {row.value}
-                      {row.scale && <span className="ui-note block !text-[13px]">{row.scale}</span>}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
+            <SheetGroup key={group.name} group={group} />
           ))}
+          <a href="/napkin/numbers" className="ui-label self-start no-underline hover:!text-ink">
+            Full page, no penalty →
+          </a>
         </div>
       </details>
     </Box>

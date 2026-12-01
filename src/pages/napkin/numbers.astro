@@ -1,0 +1,8 @@
+---
+import DocsLayout from '../../layouts/DocsLayout.astro';
+import { NapkinNumbers } from '../../components/napkin/NapkinNumbers';
+---
+
+<DocsLayout page title="Napkin numbers" description="The numbers to know for back-of-envelope math, as a full page">
+  <NapkinNumbers client:only="react" />
+</DocsLayout>

@@ -43,31 +43,34 @@ function TickRow({
   );
 }
 
-/** KeyPointFeedback: the self-check of an answered design step, or its read-only rubric once skipped. */
+/**
+ * KeyPointFeedback: the self-check of an answered design step, or its read-only rubric once skipped.
+ * Without onSave and onNext (a history replay) it is read-only, with no buttons.
+ */
 export function KeyPointFeedback({
   design,
   skipped,
-  last,
-  busy,
-  takeFocus,
+  last = false,
+  busy = false,
+  takeFocus = false,
   onSave,
   onNext,
 }: {
   design: NapkinDesignReveal;
   skipped: boolean;
-  last: boolean;
-  busy: boolean;
+  last?: boolean;
+  busy?: boolean;
   /** Focus the first key point (or Next once nothing is left to tick), as when Done lands here. */
-  takeFocus: boolean;
+  takeFocus?: boolean;
   /** Saves the ticks as the self-check; resolves true once saved. */
-  onSave: (ticks: NapkinTicks) => Promise<boolean>;
-  onNext: () => void;
+  onSave?: (ticks: NapkinTicks) => Promise<boolean>;
+  onNext?: () => void;
 }) {
   const [ticked, setTicked] = useState<NapkinTicks>(design.ticks);
   const pointList = useRef<HTMLUListElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const selfCheck = design.status === 'self' && !skipped;
-  const locked = !selfCheck || design.saved;
+  const locked = !selfCheck || design.saved || !onSave;
   const shown = locked ? design.ticks : ticked;
   const score = design.saved ? (design.selfScore ?? 0) : selfCheckScore(design, ticked);
 
@@ -78,7 +81,7 @@ export function KeyPointFeedback({
   }, [takeFocus, locked]);
 
   const save = async () => {
-    if (await onSave(ticked)) next.current?.focus({ preventScroll: true });
+    if (onSave && (await onSave(ticked))) next.current?.focus({ preventScroll: true });
   };
 
   return (
@@ -94,7 +97,7 @@ export function KeyPointFeedback({
               <small className="text-sm text-ink-60">/100</small>
             </span>
             <span className="text-[17px] font-medium">
-              {design.saved ? 'Self-check saved' : 'Tick what you covered'}
+              {design.saved ? 'Self-check saved' : locked ? 'Self-check not saved' : 'Tick what you covered'}
             </span>
             <span className="font-mono text-[13px] text-ink-60">self-graded · not counted toward XP or unlocks</span>
           </div>
@@ -168,21 +171,23 @@ export function KeyPointFeedback({
         </Label>
         <p className="ui-note m-0 !text-[18px] leading-[1.35]">{design.followUp}</p>
       </div>
-      <div className="flex flex-wrap justify-end gap-2.5">
-        {!locked && (
-          <Button
-            disabled={busy}
-            onClick={() => {
-              void save();
-            }}
-          >
-            Save self-check
-          </Button>
-        )}
-        <button ref={next} type="button" className={buttonClassName({ variant: 'primary' })} onClick={onNext}>
-          {last ? 'Finish' : 'Next'}
-        </button>
-      </div>
+      {onNext && (
+        <div className="flex flex-wrap justify-end gap-2.5">
+          {!locked && (
+            <Button
+              disabled={busy}
+              onClick={() => {
+                void save();
+              }}
+            >
+              Save self-check
+            </Button>
+          )}
+          <button ref={next} type="button" className={buttonClassName({ variant: 'primary' })} onClick={onNext}>
+            {last ? 'Finish' : 'Next'}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

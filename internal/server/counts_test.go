@@ -29,7 +29,7 @@ func TestCountsAPI(t *testing.T) {
 		t.Fatal("anonymous read", w.Code)
 	}
 	before := counts()
-	// Schedule and Agents save nothing countable; Leetgrinder counts its attempts.
+	// Schedule and Agents save nothing countable; Leetgrinder counts its attempts, Napkin math its rounds.
 	for _, id := range []string{"schedule", "agents"} {
 		if _, ok := before[id]; ok {
 			t.Errorf("%s has no entries but is counted", id)
@@ -40,6 +40,12 @@ func TestCountsAPI(t *testing.T) {
 	}
 	if got := counts()["leetgrinder"]; got != before["leetgrinder"]+1 {
 		t.Fatalf("leetgrinder %d after one attempt, want %d", got, before["leetgrinder"]+1)
+	}
+	if _, err := db.CreateNapkinRound(ctx, "drill", "tier:1", 7, "2026", 8); err != nil {
+		t.Fatal(err)
+	}
+	if got := counts()["napkin"]; got != before["napkin"]+1 {
+		t.Fatalf("napkin %d after one round, want %d", got, before["napkin"]+1)
 	}
 	if _, err := db.Save(ctx, "company", database.Entity{"slug": "tracked/globex", "title": "Globex", "category": "Test", "type": "company", "url": "https://globex.example", "status": "applied", "featured": false, "priority": "high", "tags": []any{}, "body": ""}, nil); err != nil {
 		t.Fatal(err)
@@ -62,14 +68,16 @@ func TestCountsAPI(t *testing.T) {
 		t.Errorf("notes is on but missing: %v", after)
 	}
 	// ?all=1 keeps them, for "paused · N kept" in Settings → Modules.
-	if _, err := db.UpdateAppSettings(ctx, modules.Patch{Modules: map[string]bool{"leetgrinder": false}}); err != nil {
+	if _, err := db.UpdateAppSettings(ctx, modules.Patch{Modules: map[string]bool{"leetgrinder": false, "napkin": false}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := counts()["leetgrinder"]; ok {
-		t.Error("leetgrinder is off but counted")
+	for _, id := range []string{"leetgrinder", "napkin"} {
+		if _, ok := counts()[id]; ok {
+			t.Errorf("%s is off but counted", id)
+		}
 	}
 	all := countsAt("/api/counts?all=1")
-	for id, want := range map[string]int{"companies": before["companies"] + 1, "timeline": before["timeline"], "leetgrinder": before["leetgrinder"] + 1} {
+	for id, want := range map[string]int{"companies": before["companies"] + 1, "timeline": before["timeline"], "leetgrinder": before["leetgrinder"] + 1, "napkin": before["napkin"] + 1} {
 		if n, ok := all[id]; !ok || n != want {
 			t.Errorf("?all=1 %s = %d (present %v), want %d", id, n, ok, want)
 		}

@@ -196,8 +196,24 @@ const sheet = z.object({
   ),
 });
 
+const historyRound = z.object({
+  id: int,
+  kind: z.enum(['drill', 'scenario']),
+  template: z.string(),
+  title: z.string(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+  stepCount: int,
+  score: int.nullable(),
+  xp: int,
+  selfCheck: int.nullable(),
+  openBook: z.boolean(),
+});
+
+const history = z.object({ rounds: z.array(historyRound), nextOffset: int.nullable() });
+
 /** The schemas, exported for tests that check fixtures against the API's shapes. */
-export const napkinSchemas = { question, reveal, round, roundSummary, step, answer, progress, sheet };
+export const napkinSchemas = { question, reveal, round, roundSummary, step, answer, progress, sheet, history };
 
 /** A step as shown before it is answered. */
 export type NapkinQuestion = z.infer<typeof question>;
@@ -213,6 +229,10 @@ export type NapkinAnswer = z.infer<typeof answer>;
 export type NapkinProgress = z.infer<typeof progress>;
 /** The numbers sheet. */
 export type NapkinSheet = z.infer<typeof sheet>;
+/** A page of finished rounds, newest first; nextOffset is null on the last page. */
+export type NapkinHistory = z.infer<typeof history>;
+/** One finished round in the history list. */
+export type NapkinHistoryRound = z.infer<typeof historyRound>;
 /** One step of a round view. */
 export type NapkinStep = NapkinRound['steps'][number];
 /** An answered design step: your text, the rubric, the model answer and your ticks. */
@@ -291,3 +311,10 @@ export const loadProgress = () => request(progress, 'summary');
 
 /** The numbers sheet. */
 export const loadSheet = () => request(sheet, 'numbers');
+
+/** A page of finished rounds, newest first, starting at offset. */
+export const loadHistory = (offset = 0, limit = 20) =>
+  request(history, `history?offset=${String(offset)}&limit=${String(limit)}`);
+
+/** The newest finished round, or null when none is finished yet. */
+export const lastRound = async () => (await loadHistory(0, 1)).rounds[0] ?? null;
