@@ -1,14 +1,15 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { Button, Label, buttonClassName } from '../ui';
-import { MicIcon } from '../ui/icons';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Button, Label } from '../ui';
 import type { CapacitySketch as CapacitySketchVisual } from '../../lib/napkin/visuals';
 import { DESIGN_MAX_CHARS, DESIGN_TIMER_MS, DESIGN_TIMER_WARN_MS, timerText } from '../../lib/napkin/play';
+import { insertTranscript } from '../../lib/napkin/dictation';
 import { cn } from '../../lib/utils';
 import { CapacitySketch } from './CapacitySketch';
+import { DictateButton } from './DictateButton';
 
 // The written half of a scenario's design step (docs/napkin/spec.md, "Answering"): the capacity sketch
-// above the prompt, then the text area with its counter, Dictate and the optional 3:00 timer, Done and
-// Show answer. The text lives in the step (NapkinStep), so it survives re-renders such as the numbers
+// above the prompt, then the text area with its counter, Dictate (DictateButton) and the optional 3:00 timer,
+// Done and Show answer. The text lives in the step (NapkinStep), so it survives re-renders such as the numbers
 // sheet opening.
 
 const EMPTY_MESSAGE = 'Write something first, or use Show answer';
@@ -93,12 +94,38 @@ export function WrittenAnswer({
   const id = useId();
   const area = useRef<HTMLTextAreaElement>(null);
   const [empty, setEmpty] = useState(false);
+  const [dictation, setDictation] = useState('');
+  // A take is being recorded or transcribed: Done and Show answer wait for it.
+  const [dictating, setDictating] = useState(false);
+  // Where the cursor goes once a dictated transcript is in the text.
+  const caret = useRef<number | null>(null);
   useEffect(() => {
     if (takeFocus) area.current?.focus({ preventScroll: true });
   }, [takeFocus]);
+  useLayoutEffect(() => {
+    const el = area.current,
+      at = caret.current;
+    if (!el || at === null) return;
+    caret.current = null;
+    el.focus();
+    el.setSelectionRange(at, at);
+  }, [text]);
+
+  // The transcript lands at the cursor (or over the selection). It is read from the text area itself:
+  // you may have typed while it was transcribing. False when the answer was already sent.
+  const insert = (transcript: string) => {
+    const el = area.current;
+    if (!el || el.readOnly) return false;
+    const next = insertTranscript(el.value, el.selectionStart, el.selectionEnd, transcript, DESIGN_MAX_CHARS);
+    caret.current = next.caret;
+    onText(next.text);
+    setEmpty(false);
+    setDictation(next.truncated ? `Dictation cut to fit ${String(DESIGN_MAX_CHARS)} characters` : '');
+    return true;
+  };
 
   const done = () => {
-    if (busy || answered) return;
+    if (busy || answered || dictating) return;
     if (!text.trim()) {
       setEmpty(true);
       area.current?.focus();
@@ -146,24 +173,26 @@ export function WrittenAnswer({
           </Label>
         )}
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled
-            title="Dictation needs transcription set up"
-            className={cn(buttonClassName(), 'border-dashed')}
-          >
-            <MicIcon size={16} />
-            Dictate
-          </button>
+          <DictateButton
+            disabled={answered || busy}
+            onTranscript={insert}
+            onError={setDictation}
+            onActive={setDictating}
+          />
           {!answered && <PacingTimer />}
         </div>
       </div>
+      {dictation && (
+        <p role="alert" className="m-0 font-mono text-[12.5px] text-accent">
+          {dictation}
+        </p>
+      )}
       {!answered && (
         <div className="flex flex-wrap gap-2.5">
-          <Button variant="primary" disabled={busy} onClick={done}>
+          <Button variant="primary" disabled={busy || dictating} onClick={done}>
             Done
           </Button>
-          <Button disabled={busy} onClick={onSkip}>
+          <Button disabled={busy || dictating} onClick={onSkip}>
             Show answer
           </Button>
         </div>

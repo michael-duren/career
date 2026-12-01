@@ -156,7 +156,12 @@ for (const name of SCENARIOS) {
     const area = await openDesignStep(page, baseURL, name);
     const before = await progress(page);
     const essay = area.getByRole('textbox', { name: 'Your answer' });
+    // The e2e server has no transcription set up.
     await expect(area.getByRole('button', { name: 'Dictate' })).toBeDisabled();
+    await expect(area.getByRole('button', { name: 'Dictate' })).toHaveAttribute(
+      'title',
+      'Dictation needs transcription set up',
+    );
     await expect(area.getByText('0 / 3000')).toBeVisible();
 
     // Done with nothing written stays put.

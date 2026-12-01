@@ -2,7 +2,10 @@
 
 The Go application defaults to transcription disabled. Recording, durable local queueing,
 uploading and editing still work. Only `WHISPER_URL` receives audio; no browser speech
-API or paid/third-party speech service is used. Choose an internal endpoint.
+API or paid/third-party speech service is used. Choose an internal endpoint. The same
+setting turns on Napkin's Dictate button (`POST /api/napkin/dictation`), which sends one
+clip of up to 3 minutes straight to whisper and stores none of it. Both use the client
+in `internal/whisper`.
 
 1. Build `docker build -f deploy/running/Dockerfile -t career-whisper:v1.7.6 .`. The image
    bundles `ggml-base.en.bin` (sha256-checked at build), so no model volume is needed.
@@ -26,7 +29,7 @@ API or paid/third-party speech service is used. Choose an internal endpoint.
    using the existing OTel metrics pipeline. Upload/transcription spans are emitted
    through the global tracer (a trace provider must be configured to export spans).
 
-The worker sends multipart `file` to `/inference` with `response_format=json`.
+The worker and dictation send multipart `file` to `/inference` with `response_format=json`.
 `--convert` converts browser audio to whisper's WAV input using ffmpeg. See the
 [upstream server documentation](https://github.com/ggml-org/whisper.cpp/tree/master/examples/server).
 There is one in-flight job per application process; database claims use SKIP LOCKED.
