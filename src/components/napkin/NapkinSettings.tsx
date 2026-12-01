@@ -72,6 +72,8 @@ export function NapkinSettings() {
   const [grading, setGrading] = useState<Grading | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // The loading line is drawn only while the panel is open, so a closed panel says nothing is loading.
+  const [open, setOpen] = useState(false);
 
   const load = async () => {
     try {
@@ -98,7 +100,9 @@ export function NapkinSettings() {
     <Box as="section" aria-label="Napkin settings" className="min-w-0 p-4 md:p-5">
       <details
         onToggle={event => {
-          if (event.currentTarget.open) void load();
+          const opened = event.currentTarget.open;
+          setOpen(opened);
+          if (opened) void load();
         }}
       >
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
@@ -121,7 +125,7 @@ export function NapkinSettings() {
               </Button>
             </div>
           )}
-          {!grading && !error && <p className="m-0 text-sm text-ink-60">Loading the settings…</p>}
+          {open && !grading && !error && <p className="m-0 text-sm text-ink-60">Loading the settings…</p>}
           {grading && (
             <GradingPanel
               grading={grading}

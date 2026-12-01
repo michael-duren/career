@@ -476,13 +476,14 @@ test('history Load more appends the next page once, and says when it fails', asy
 
 test('a self-check saved in another tab shows the saved result with a notice', async ({ page, baseURL }) => {
   const area = await openDesignStep(page, baseURL, 'Chat app');
+  // Read the round while it is still the unfinished one: Done finishes it.
+  const current = z
+    .object({ round: z.object({ id: z.number(), stepCount: z.number() }) })
+    .parse(await (await page.request.get('/api/napkin/rounds/current')).json());
   await area.getByRole('textbox', { name: 'Your answer' }).fill('Partition messages by conversation id.');
   await area.getByRole('button', { name: 'Done' }).click();
   const feedback = area.getByRole('region', { name: 'Answer' });
   await expect(feedback.getByText('Tick what you covered')).toBeVisible();
-  const current = z
-    .object({ round: z.object({ id: z.number(), stepCount: z.number() }) })
-    .parse(await (await page.request.get('/api/napkin/rounds/current')).json());
   const saved = await page.request.post(
     `/api/napkin/rounds/${String(current.round.id)}/steps/${String(current.round.stepCount - 1)}/ticks`,
     { headers: { origin: defined(baseURL, 'baseURL') }, data: { points: [], flags: [], save: true } },
@@ -536,7 +537,7 @@ test('a pending grade polls until the grade lands', async ({ page }) => {
   const feedback = area.getByRole('region', { name: 'Answer' });
   await expect(feedback.getByText('Grading…')).toBeVisible();
   await expect(feedback.getByText('Model answer', { exact: true })).toHaveCount(0);
-  await expect(feedback.getByText('Graded by Claude')).toBeVisible({ timeout: 15_000 });
+  await expect(feedback.getByText('Graded by Claude', { exact: true })).toBeVisible({ timeout: 15_000 });
   expect(polls).toBeGreaterThanOrEqual(3);
   await expect(feedback.getByText('35/100')).toBeVisible();
   await expect(feedback.getByText('You ticked 3 · Claude found 3')).toBeVisible();

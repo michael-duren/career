@@ -84,7 +84,7 @@ describe('KeyPointFeedback once Claude graded', () => {
     expect(html).not.toContain('type="checkbox"');
     expect(out).toContain('I scale the read path: a cache in each region and read replicas');
     expect(out.match(/you ticked/g)).toHaveLength(3);
-    expect(out.match(/not ticked/g)).toHaveLength(3);
+    expect(out).not.toContain('not ticked');
     // A hit is an X, a partial half hatched, a miss empty; the word says the same.
     expect(html.match(/<path d="M3 3 L13 13 M13 3 L3 13"/g)).toHaveLength(1);
     expect(html.match(/ui-hatch--diagonal absolute/g)).toHaveLength(2);

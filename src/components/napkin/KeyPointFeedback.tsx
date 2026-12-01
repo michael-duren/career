@@ -110,15 +110,15 @@ function GradedPoints({ design, grade }: { design: NapkinDesignReveal; grade: Na
             <span className="min-w-0">
               {point.text}
               {mark?.quote && <Quote>{mark.quote}</Quote>}
-            </span>
-            <span className="flex flex-wrap items-center justify-end gap-2">
-              <span className="font-mono text-[10.5px] tracking-[0.08em] text-ink-60 uppercase">
-                {MARK_LABEL[mark?.mark ?? 'miss']}
+              <span className="mt-1.5 flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[10.5px] tracking-[0.08em] text-ink-60 uppercase">
+                  {MARK_LABEL[mark?.mark ?? 'miss']}
+                </span>
+                {showTicks && ticked && <Chip>you ticked</Chip>}
+                <Chip>{conceptLabel(point.concept)}</Chip>
               </span>
-              {showTicks && <Chip>{ticked ? 'you ticked' : 'not ticked'}</Chip>}
-              <Chip>{conceptLabel(point.concept)}</Chip>
-              <Weight>{point.weight}</Weight>
             </span>
+            <Weight>{point.weight}</Weight>
           </li>
         );
       })}
