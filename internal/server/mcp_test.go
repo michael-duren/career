@@ -35,8 +35,16 @@ type oauthHarness struct {
 
 func newOAuthHarness(t *testing.T, db *database.Store) *oauthHarness {
 	t.Helper()
+	return newOAuthHarnessWith(t, db, func(*Server) {})
+}
+
+// newOAuthHarnessWith is newOAuthHarness with setup applied to the server before its routes are
+// built, for tests that need more configuration.
+func newOAuthHarnessWith(t *testing.T, db *database.Store, setup func(*Server)) *oauthHarness {
+	t.Helper()
 	hash, _ := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.MinCost)
 	s := &Server{db: db, config: config.Config{Username: "admin", PasswordHash: string(hash), JWTSecret: "test-secret", PublicOrigin: testOrigin}, attempts: map[string]attempt{}}
+	setup(s)
 	h := &oauthHarness{t: t, handler: s.RegisterRoutes()}
 	w := h.do("POST", "/api/auth/login", `{"username":"admin","password":"password"}`, map[string]string{"Origin": testOrigin, "Content-Type": "application/json"}, false)
 	if w.Code != 200 {

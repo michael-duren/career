@@ -38,6 +38,11 @@ type Config struct {
 	AnalysisModel string
 	// AnalysisDailyLimit caps analysis requests per local day; 0 sends none.
 	AnalysisDailyLimit int
+	// NapkinGraderModel is the model that grades Napkin design answers; it defaults to
+	// AnalysisModel.
+	NapkinGraderModel string
+	// NapkinGradingDailyLimit caps grading requests per local day; 0 sends none.
+	NapkinGradingDailyLimit int
 }
 
 // Secret is a credential that never prints its value.
@@ -69,6 +74,8 @@ var (
 	errAnthropicAPIKey      = errors.New("ANTHROPIC_API_KEY must be a single token without spaces")
 	errAnalysisModel        = errors.New("LEETGRINDER_ANALYSIS_MODEL must be a model ID such as claude-sonnet-5")
 	errAnalysisDailyLimit   = errors.New("LEETGRINDER_ANALYSIS_DAILY_LIMIT must be a whole number from 0 to 10000")
+	errNapkinGraderModel    = errors.New("NAPKIN_GRADER_MODEL must be a model ID such as claude-sonnet-5")
+	errNapkinGradingLimit   = errors.New("NAPKIN_GRADING_DAILY_LIMIT must be a whole number from 0 to 10000")
 	errLeetgrinderSecretKey = errors.New("LEETGRINDER_SECRET_KEY must be 32 bytes encoded as base64")
 	errLeetgrinderSecretReq = errors.New("LEETGRINDER_SECRET_KEY is required because an encrypted ntfy token is stored")
 )
@@ -240,8 +247,9 @@ func (c Config) RequireLeetgrinderSecret(tokenStored bool) error {
 	return nil
 }
 
-// loadAnalysis reads the Leetgrinder complexity analysis settings. Its errors
-// never contain the API key.
+// loadAnalysis reads the settings of the features that call the Anthropic API:
+// Leetgrinder complexity analysis and Napkin design grading. Its errors never
+// contain the API key.
 func loadAnalysis(c *Config) error {
 	key := strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY"))
 	if strings.IndexFunc(key, func(r rune) bool { return r <= ' ' || r == 0x7f }) >= 0 || len(key) > 512 {
@@ -255,13 +263,30 @@ func loadAnalysis(c *Config) error {
 	if !analysisModel.MatchString(c.AnalysisModel) {
 		return errAnalysisModel
 	}
-	c.AnalysisDailyLimit = 50
-	if v := strings.TrimSpace(os.Getenv("LEETGRINDER_ANALYSIS_DAILY_LIMIT")); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 || n > 10000 {
-			return errAnalysisDailyLimit
-		}
-		c.AnalysisDailyLimit = n
+	var err error
+	if c.AnalysisDailyLimit, err = dailyLimit("LEETGRINDER_ANALYSIS_DAILY_LIMIT", errAnalysisDailyLimit); err != nil {
+		return err
 	}
-	return nil
+	c.NapkinGraderModel = strings.TrimSpace(os.Getenv("NAPKIN_GRADER_MODEL"))
+	if c.NapkinGraderModel == "" {
+		c.NapkinGraderModel = c.AnalysisModel
+	}
+	if !analysisModel.MatchString(c.NapkinGraderModel) {
+		return errNapkinGraderModel
+	}
+	c.NapkinGradingDailyLimit, err = dailyLimit("NAPKIN_GRADING_DAILY_LIMIT", errNapkinGradingLimit)
+	return err
+}
+
+// dailyLimit reads a daily request cap from name: 50 when unset, otherwise 0 to 10000.
+func dailyLimit(name string, invalid error) (int, error) {
+	v := strings.TrimSpace(os.Getenv(name))
+	if v == "" {
+		return 50, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 || n > 10000 {
+		return 0, invalid
+	}
+	return n, nil
 }

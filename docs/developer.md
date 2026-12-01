@@ -40,6 +40,8 @@ least 32 characters.
 Optional features have their own settings:
 
 - Leetgrinder: `LEETGRINDER_SECRET_KEY`, `ANTHROPIC_API_KEY`, `LEETGRINDER_ANALYSIS_*` (see [Leetgrinder](leetgrinder.md))
+- Napkin Claude grading: `ANTHROPIC_API_KEY`, `NAPKIN_GRADER_MODEL` (defaults to `LEETGRINDER_ANALYSIS_MODEL`),
+  `NAPKIN_GRADING_DAILY_LIMIT` (default 50; 0 sends none) (see [Napkin spec](napkin/spec.md), "Claude grading")
 - Weekly scheduler Google Calendar: `SCHEDULER_GOOGLE_*`, `SCHEDULER_SECRET_KEY` (see [Weekly scheduler](weekly-scheduler.md))
 - Audio thought transcription: `RUNNING_TRANSCRIBE_ENABLED`, `WHISPER_*` (see [running notes deployment](../deploy/running/README.md))
 - Metrics: `OTEL_*`

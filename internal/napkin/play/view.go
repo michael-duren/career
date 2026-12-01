@@ -95,26 +95,45 @@ type RevealedOption struct {
 	Note    string `json:"note"`
 }
 
+// DesignStatus is what an answered design step shows, and what the play page switches on.
+type DesignStatus string
+
 // Design step statuses.
 const (
-	DesignSelf    = "self"
-	DesignGraded  = "graded"
-	DesignPending = "pending"
-	DesignFailed  = "failed"
+	// DesignShown: skipped with Show answer; the rubric is read-only and unscored.
+	DesignShown DesignStatus = "shown"
+	// DesignSelf: left to the self-check, for the reason in Reason.
+	DesignSelf DesignStatus = "self"
+	// DesignPending: Claude is grading it; the model answer stays hidden until the grade lands.
+	DesignPending DesignStatus = "pending"
+	// DesignGraded: Claude's grade is in Grade.
+	DesignGraded DesignStatus = "graded"
+	// DesignFailed: grading gave up; Error says why and Re-grade queues it again.
+	DesignFailed DesignStatus = "failed"
 )
 
-// DesignReveal is an answered design step: your text, the rubric, the model answer and your ticks.
+// DesignReveal is an answered design step: your text, the rubric, the model answer and your ticks,
+// and Claude's grade once it lands. Fields that do not apply to Status are null.
 type DesignReveal struct {
-	Status   string               `json:"status"`
-	Text     *string              `json:"text"`
-	Points   []scenarios.KeyPoint `json:"points"`
-	Flags    []scenarios.RedFlag  `json:"flags"`
-	Model    string               `json:"model"`
-	FollowUp string               `json:"followUp"`
-	Ticks    Ticks                `json:"ticks"`
-	// Saved locks the ticks; SelfScore is their saved score.
+	Status DesignStatus         `json:"status"`
+	Text   *string              `json:"text"`
+	Points []scenarios.KeyPoint `json:"points"`
+	Flags  []scenarios.RedFlag  `json:"flags"`
+	// Model and FollowUp are null while pending, so the model answer cannot steer your ticks.
+	Model    *string `json:"model"`
+	FollowUp *string `json:"followUp"`
+	Ticks    Ticks   `json:"ticks"`
+	// Saved locks the ticks of a self-check; SelfScore is their saved score.
 	Saved     bool `json:"saved"`
 	SelfScore *int `json:"selfScore"`
+	// Reason says why a self-check is not graded by Claude.
+	Reason *Fallback `json:"reason"`
+	// Hold says why a pending grade waits, or why a failed one cannot be graded again yet. The
+	// server sets it from the current settings (SetHold).
+	Hold  *Hold    `json:"hold"`
+	Grade *AIGrade `json:"grade"`
+	// Error is the redacted reason grading failed.
+	Error *string `json:"error"`
 }
 
 // StepView is one step of a round view: its question, and its reveal once answered.
@@ -172,6 +191,9 @@ type SummaryRow struct {
 	// SelfCheck marks a design answer left to the self-check. A skipped design step is not one,
 	// including rows stored as source 'self' before skips were stored as 'auto'.
 	SelfCheck bool `json:"selfCheck"`
+	// Pending marks a design answer Claude is still grading; the summary fills in its score once
+	// the grade lands.
+	Pending bool `json:"pending"`
 }
 
 // Question projects step i for showing before it is answered. answered is how many steps of the
@@ -267,25 +289,69 @@ func numberReveal(s Step, a Answer) (*NumberReveal, *Verdict) {
 	return n, &Verdict{Text: verdict.Text, Bad: verdict.Bad}
 }
 
+// designStatus decides what an answered design step shows from its stored source and status. A
+// skipped step is shown whatever its source, including rows stored as 'self' before skips were
+// stored as 'auto'.
+func designStatus(a Answer) DesignStatus {
+	if a.Skipped {
+		return DesignShown
+	}
+	switch a.Source {
+	case SourceAuto:
+		return DesignShown
+	case SourceSelf:
+		return DesignSelf
+	case SourceAI:
+		switch a.Status {
+		case StatusPending:
+			return DesignPending
+		case StatusFailed:
+			return DesignFailed
+		case StatusFinal:
+			if a.Feedback == nil || a.Feedback.Grade == nil {
+				return DesignFailed
+			}
+			return DesignGraded
+		}
+	}
+	return DesignFailed
+}
+
+// missingGrade is the error shown for a final AI grade whose stored grade cannot be read.
+const missingGrade = "the stored grade is missing; use Re-grade"
+
 func designReveal(d *scenarios.DesignQuestion, a Answer) *DesignReveal {
 	out := &DesignReveal{
-		Status: DesignSelf, Text: a.Raw, Points: nonNil(d.Points), Flags: nonNil(d.Flags), Model: d.Model,
-		FollowUp: d.FollowUp, Ticks: Ticks{Points: []string{}, Flags: []string{}},
-	}
-	switch {
-	case a.Source == SourceAI && a.Status == StatusPending:
-		out.Status = DesignPending
-	case a.Source == SourceAI && a.Status == StatusFailed:
-		out.Status = DesignFailed
-	case a.Source == SourceAI:
-		out.Status = DesignGraded
+		Status: designStatus(a), Text: a.Raw, Points: nonNil(d.Points), Flags: nonNil(d.Flags),
+		Model: new(d.Model), FollowUp: new(d.FollowUp), Ticks: Ticks{Points: []string{}, Flags: []string{}},
 	}
 	if a.Feedback != nil {
 		out.Ticks = Ticks{Points: nonNil(a.Feedback.Ticks.Points), Flags: nonNil(a.Feedback.Ticks.Flags)}
-		out.Saved = a.Feedback.Saved
+	}
+	switch out.Status {
+	case DesignShown:
+	case DesignSelf:
+		reason := FallbackOff
+		if a.Feedback != nil {
+			out.Saved = a.Feedback.Saved
+			if a.Feedback.Fallback != FallbackNone {
+				reason = a.Feedback.Fallback
+			}
+		}
 		if out.Saved {
 			out.SelfScore = a.Score
 		}
+		out.Reason = &reason
+	case DesignPending:
+		out.Model, out.FollowUp = nil, nil
+	case DesignGraded:
+		out.Grade = a.Feedback.Grade
+	case DesignFailed:
+		message := a.Error
+		if message == "" {
+			message = missingGrade
+		}
+		out.Error = &message
 	}
 	return out
 }
@@ -323,7 +389,7 @@ func Summarize(answers []Answer, sketch *scenarios.Sketch) RoundSummary {
 	out := RoundSummary{Rows: []SummaryRow{}, Sketch: sketch}
 	var counted []int
 	for i, a := range answers {
-		row := SummaryRow{Index: i, Skill: a.Skill, SkillName: skillName(a.Skill), Score: a.Score, Points: a.Points, OpenBook: a.OpenBook, Skipped: a.Skipped, SelfCheck: a.Source == SourceSelf && !a.Skipped}
+		row := SummaryRow{Index: i, Skill: a.Skill, SkillName: skillName(a.Skill), Score: a.Score, Points: a.Points, OpenBook: a.OpenBook, Skipped: a.Skipped, SelfCheck: a.Source == SourceSelf && !a.Skipped, Pending: a.Source == SourceAI && a.Status == StatusPending && !a.Skipped}
 		out.Rows = append(out.Rows, row)
 		out.XP += a.Points
 		out.OpenBook = out.OpenBook || a.OpenBook
@@ -353,4 +419,26 @@ func nonNil[T any](xs []T) []T {
 		return []T{}
 	}
 	return xs
+}
+
+// SetHold records why a pending grade waits, or a failed one cannot be graded again; it does
+// nothing to other reveals.
+func (r *Reveal) SetHold(h Hold) {
+	if r.Design == nil || h == HoldNone {
+		return
+	}
+	switch r.Design.Status {
+	case DesignPending, DesignFailed:
+		r.Design.Hold = &h
+	case DesignShown, DesignSelf, DesignGraded:
+	}
+}
+
+// SetHold records h on every pending or failed design reveal of the view.
+func (v *View) SetHold(h Hold) {
+	for _, s := range v.Steps {
+		if s.Reveal != nil {
+			s.Reveal.SetHold(h)
+		}
+	}
 }

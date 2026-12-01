@@ -2,8 +2,7 @@
 
 Status: in progress. The engine (`internal/napkin`), storage, API, module registration, the `/napkin` play
 page, `/napkin/numbers`, `/napkin/history` and the Home section are built, with the design step's written
-answer and self-check (Dictate stays disabled until dictation, and AI grading is not built yet, so every design
-answer is self-checked). Module id
+answer, Claude grading and the self-check as its fallback (Dictate stays disabled until dictation). Module id
 `napkin`, label **Napkin math**, short **NAPKIN**, route `/napkin`.
 
 **Reference:** `docs/napkin/reference/poc.html`, a self-contained prototype (open it in a browser). It is
@@ -473,6 +472,21 @@ Skill scores, tier unlocks, XP, accuracy and weakest skills are all computed fro
 Each step is answered at most once (the primary key); answering again returns 409. The grader picks up rows
 with `grade_status = 'pending'`, so a restart resumes grading.
 
+Migration `039_napkin_grading.sql` adds what Claude grading needs beyond 038's columns, kept apart from
+Leetgrinder analysis's tables so each feature has its own switch, limit and pause:
+
+```sql
+ALTER TABLE napkin_answers ADD COLUMN grade_next_at TIMESTAMPTZ;  -- next try; NULL: due at once
+CREATE TABLE napkin_settings (
+  id              SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  grading_enabled BOOLEAN NOT NULL DEFAULT true,
+  paused_until    TIMESTAMPTZ,              -- after an error that would hit every request
+  pause_reason    TEXT NOT NULL DEFAULT '', -- redacted
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE napkin_grading_usage (usage_date DATE PRIMARY KEY, requests INTEGER NOT NULL DEFAULT 0);
+```
+
 ### API
 
 | Method | Path | Does |
@@ -480,9 +494,11 @@ with `grade_status = 'pending'`, so a restart resumes grading.
 | `POST` | `/api/napkin/rounds` | `{ kind, template }` → the round id, title, scenario facts, `stepCount`, and the first step's prompt, kind of answer, icon, unit, options and request path. No answers. |
 | `GET` | `/api/napkin/rounds/current` | the unfinished round, if any, with the reveals already answered |
 | `POST` | `/api/napkin/rounds/{id}/steps/{n}` | `{ raw }`, `{ option }` or `{ skip: true }`, plus `openBook` → `{ reveal, next, finished, summary }`: the reveal (score, points, verdict, truth, accepted range, worked lines, numbers to know, visual objects), the next step's question (null after the last), and once finished the summary with the sketch |
-| `GET` | `/api/napkin/rounds/{id}/steps/{n}` | one step's reveal; a design step reports `status: graded \| pending \| failed \| self`, and the client polls it while `pending` |
+| `GET` | `/api/napkin/rounds/{id}/steps/{n}` | one step's reveal; a design step reports `status: shown \| self \| pending \| graded \| failed`, and the client polls it while `pending` |
 | `POST` | `/api/napkin/rounds/{id}/steps/{n}/ticks` | `{ points: [ids], flags: [ids], save }` → your ticks; with `save` in self-check, the computed self-check score |
 | `POST` | `/api/napkin/rounds/{id}/steps/{n}/regrade` | queue AI grading again after a failure |
+| `GET` | `/api/napkin/settings` | `{ grading: { keyConfigured, enabled, model, dailyLimit, usedToday, pausedUntil, pauseReason, fallback } }` |
+| `POST` | `/api/napkin/settings` | `{ grading: { enabled } }` → the settings |
 | `POST` | `/api/napkin/dictation` | one audio clip → `{ text }` from the whisper server |
 | `GET` | `/api/napkin/rounds/{id}` | a finished round with all reveals (history replay) |
 | `GET` | `/api/napkin/summary` | XP, answered, accuracy, ladder (per tier: last-5 average, open), weakest skills |
@@ -500,17 +516,51 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
 - Steps are answered in order: answering a later step, or reading the reveal of an unanswered one, returns 409.
 - A design step's question carries the capacity sketch only once the steps before it are answered, since the
   sketch holds their answers.
-- Until AI grading lands, a design answer is stored as a self-check (`grade_source = 'self'`,
-  `grade_status = 'final'`; the API reports its status as `self`);
-  `ticks` with `save` stores the self-check score and locks the ticks (409 after). The play page sends ticks
-  only on Save self-check; Next without saving keeps the text and stores no score. A skipped design step
-  (Show answer) is stored as an `auto` grade, not a self-check: the summary neither tags it nor shows a
-  self-check stat for it, and it takes no ticks (409).
+- A design reveal's `status` is `shown` (skipped with Show answer), `self`, `pending`, `graded` or `failed`,
+  and fields that do not apply to it are null (the play page reads it as a zod discriminated union):
+  `model` and `followUp` are null while pending, `reason` (`no_key`, `off`, `limit`) is set on a self-check,
+  `grade` on `graded`, the redacted `error` on `failed`, and `hold` (`no_key`, `off`, `limit`, `paused`) on a
+  pending or failed step when something keeps grading from running now.
+- Done with a key, grading on and today's count under the limit stores the answer as `grade_source = 'ai'`,
+  `grade_status = 'pending'` and wakes the grader (`internal/napkin/grader`); otherwise it is stored as a
+  self-check (`grade_source = 'self'`, `grade_status = 'final'`) with the reason in `feedback.fallback`. A pause
+  does not send answers to the self-check: they wait for it to pass. A self-check's `ticks` with `save` stores
+  its score and locks the ticks (409 after); the play page sends them only on Save self-check, and Next without
+  saving keeps the text and stores no score. While Claude grades (or after it failed) the page sends each tick
+  without `save` (`save` there is 409), and the ticks lock once the grade lands. The store merges the ticks and
+  the grade into `feedback` as separate keys, so neither overwrites the other. A skipped design step is stored
+  as an `auto` grade, not a self-check: the summary neither tags it nor shows a self-check stat for it, and it
+  takes no ticks (409).
+- The grader shares `internal/llm` with Leetgrinder's analysis (no SDK retries, environment defaults off,
+  errors that keep only the status code and error type with the key redacted). The request fences the answer
+  between `BEGIN/END UNTRUSTED ANSWER <random boundary>` lines; the schema limits point, flag and context-label
+  names to the rubric's. The server then keeps only the schema's fields, drops names the rubric lacks (keeping
+  the first of repeats), marks a key point the model left out as a miss, marks a hit or partial whose quote is
+  not in the answer (ignoring case, spacing and typographic quotes) as a miss, drops red flags and number checks
+  whose quotes are not in it, keeps two strengths and two gaps, and computes the score itself. Points are the
+  score at the tier 5 multiplier (×3 ÷ 10); the numbers sheet costs nothing.
+- The worker wakes on Done, Re-grade and switching grading on, and otherwise every 30 s; one request is in
+  flight across replicas (advisory lock). A failed try is retried 1, 4 and 9 minutes later, four tries in all;
+  refusals and truncated answers fail at once. Configuration errors (401, 402, 403, 404) and 400s pause grading
+  for 15 minutes (stored, so it holds across restarts); configuration errors do not use a try. Requests count
+  against `NAPKIN_GRADING_DAILY_LIMIT` per local day in the Leetgrinder settings' time zone (the workspace's one
+  stored zone), retries included.
+- Re-grade is refused (409, with the reason) while there is no key, grading is off or today's limit is used up;
+  during a pause it queues the grade to run once the pause passes.
+- The play page polls `GET …/steps/{n}` every 2 s while the shown step is pending (every 30 s while a hold
+  keeps it waiting), and once the round is finished, `GET /api/napkin/rounds/{id}` until no summary row is
+  `pending`. A 409 from `ticks` reloads the round with the note "Already saved elsewhere. Showing the saved
+  result."
+- Concept scores (the average of each concept's last 8 key-point results from AI grades: hit 100, partial 50,
+  miss 0) are in the summary as `concepts`. They join the weakest-skills list with the design-question drill
+  (see "Later"), which has no page yet.
+- The settings panel is a collapsed section at the end of the rail: the switch (locked without a key), the
+  model, today's count against the limit, and a pause with its reason.
 - In the text area, Ctrl+Enter (⌘+Enter) is Done; Enter types a new line.
 - A drill's skills are drawn with weights from the answers given before the round started, so a round
   regenerates the same way however many answers come later.
 - `GET /api/napkin/rounds/current` answers `{ "round": null }` when nothing is in progress.
-- `regrade` and `dictation` are not routed yet (AI grading and dictation issues).
+- `dictation` is not routed yet (dictation issue).
 
 ## Later
 - **MCP tools:** `get_napkin_summary`, `start_napkin_round`, `answer_napkin_step`. An assistant can then

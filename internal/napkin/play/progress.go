@@ -32,7 +32,10 @@ type Progress struct {
 	// unlock holds each tier's scores that count toward unlocking the next, oldest first.
 	unlock map[int][]int
 	// skills holds each skill's scores, oldest first.
-	skills   map[string][]int
+	skills map[string][]int
+	// concepts holds each concept's key-point results from AI grades (100 hit, 50 partial,
+	// 0 miss), oldest first.
+	concepts map[scenarios.Concept][]int
 	all      []int
 	xp       int
 	answered int
@@ -40,10 +43,15 @@ type Progress struct {
 
 // Compute adds up answers given oldest first. Only counted answers take part (Answer.Counted).
 func Compute(answers []Answer) Progress {
-	p := Progress{unlock: map[int][]int{}, skills: map[string][]int{}}
+	p := Progress{unlock: map[int][]int{}, skills: map[string][]int{}, concepts: map[scenarios.Concept][]int{}}
 	for _, a := range answers {
 		if !a.Counted() {
 			continue
+		}
+		if a.Feedback != nil && a.Feedback.Grade != nil {
+			for _, m := range a.Feedback.Grade.Points {
+				p.concepts[m.Concept] = append(p.concepts[m.Concept], m.Mark.result())
+			}
 		}
 		score := *a.Score
 		p.all = append(p.all, score)
@@ -76,6 +84,28 @@ func (p Progress) SkillScore(id string) (float64, bool) {
 	return mean(s), true
 }
 
+// ConceptScore is the average of the concept's last SkillWindow key-point results from AI
+// grades; false when it has none.
+func (p Progress) ConceptScore(c scenarios.Concept) (float64, bool) {
+	s := lastN(p.concepts[c], SkillWindow)
+	if len(s) == 0 {
+		return 0, false
+	}
+	return mean(s), true
+}
+
+// result is a key point's mark as a score for its concept.
+func (m Mark) result() int {
+	switch m {
+	case MarkHit:
+		return 100
+	case MarkPartial:
+		return 50
+	case MarkMiss:
+	}
+	return 0
+}
+
 // Summary is the progress the header, ladder and weakest-skills list show.
 type Summary struct {
 	XP       int `json:"xp"`
@@ -85,6 +115,15 @@ type Summary struct {
 	HighestTier int         `json:"highestTier"`
 	Ladder      []Rung      `json:"ladder"`
 	Weakest     []WeakSkill `json:"weakest"`
+	// Concepts are the design concepts Claude has graded, in the spec's order.
+	Concepts []ConceptResult `json:"concepts"`
+}
+
+// ConceptResult is one concept's rounded score and how many key-point results it averages.
+type ConceptResult struct {
+	Concept scenarios.Concept `json:"concept"`
+	Score   int               `json:"score"`
+	Answers int               `json:"answers"`
 }
 
 // Rung is one tier on the ladder: its last-UnlockWindow average (null before any answer) and
@@ -110,7 +149,12 @@ type WeakSkill struct {
 
 // Summary computes the header stats, the ladder and the weakest skills.
 func (p Progress) Summary() Summary {
-	out := Summary{XP: p.xp, Answered: p.answered, HighestTier: 1, Ladder: []Rung{}, Weakest: []WeakSkill{}}
+	out := Summary{XP: p.xp, Answered: p.answered, HighestTier: 1, Ladder: []Rung{}, Weakest: []WeakSkill{}, Concepts: []ConceptResult{}}
+	for _, c := range scenarios.Concepts() {
+		if avg, ok := p.ConceptScore(c); ok {
+			out.Concepts = append(out.Concepts, ConceptResult{Concept: c, Score: roundInt(avg), Answers: len(lastN(p.concepts[c], SkillWindow))})
+		}
+	}
 	if recent := lastN(p.all, AccuracyWindow); len(recent) > 0 {
 		out.Accuracy = new(roundInt(mean(recent)))
 	}

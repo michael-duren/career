@@ -1,11 +1,14 @@
 // Pure helpers for the /napkin play page (docs/napkin/spec.md, "Core loop" and "Pages"): where a round
 // stands, the answer field's hints and live preview, the keyboard map, the prompt's **emphasis**, and the
-// design step's timer and live self-check score.
+// design step's timer, live self-check score and Claude grading's texts.
 // src/components/napkin/NapkinGame.tsx holds the state; everything here is plain data in, data out.
 import { parseAnswer } from '../napkin-units';
 import type {
   NapkinAnswer,
   NapkinDesignReveal,
+  NapkinFallback,
+  NapkinGrade,
+  NapkinHold,
   NapkinQuestion,
   NapkinReveal,
   NapkinRound,
@@ -203,3 +206,47 @@ export function applyReveal(
 export function againTemplate(round: NapkinRound): NapkinTemplate {
   return { kind: round.kind, template: round.template };
 }
+
+/** How often the page asks for a design step's grade while Claude grades it (docs/napkin/spec.md, "Flow"). */
+export const GRADING_POLL_MS = 2000;
+
+/** How often it asks while grading waits on something that takes minutes or more (off, limit, pause). */
+export const HELD_POLL_MS = 30_000;
+
+/** The line above a self-check: why Claude did not grade it. */
+export function fallbackText(reason: NapkinFallback): string {
+  switch (reason) {
+    case 'off':
+      return 'AI grading is off · check yourself';
+    case 'no_key':
+      return 'AI grading needs an API key · check yourself';
+    case 'limit':
+      return "Today's AI grading limit is used up · check yourself";
+  }
+}
+
+/** Why a pending grade waits, or a failed one cannot be graded again now. */
+export function holdText(hold: NapkinHold): string {
+  switch (hold) {
+    case 'off':
+      return 'AI grading is off in the Napkin settings. Turn it on to grade this answer.';
+    case 'no_key':
+      return 'AI grading needs ANTHROPIC_API_KEY on the server.';
+    case 'limit':
+      return "Today's AI grading limit is used up. Grading picks up again tomorrow.";
+    case 'paused':
+      return 'AI grading is paused after an error that affects every answer. It retries on its own.';
+  }
+}
+
+/** The line that compares your ticks with Claude's marks: "You ticked 5 · Claude found 3". */
+export function tickComparison(ticked: NapkinTicks, grade: NapkinGrade): string {
+  const found = grade.points.filter(point => point.mark !== 'miss').length;
+  return `You ticked ${String(ticked.points.length)} · Claude found ${String(found)}`;
+}
+
+/** Whether a finished round's summary still waits on a grade. */
+export const summaryPending = (summary: NapkinRoundSummary | null) => summary?.rows.some(row => row.pending) ?? false;
+
+/** Whether a step's reveal waits on Claude's grade. */
+export const gradePending = (reveal: NapkinReveal | null | undefined) => reveal?.design?.status === 'pending';

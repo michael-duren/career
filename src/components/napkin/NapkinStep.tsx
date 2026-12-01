@@ -28,6 +28,8 @@ export function NapkinStep({
   onAnswer,
   onEdit,
   onSaveTicks,
+  onTicks,
+  onRegrade,
   onNext,
 }: {
   round: NapkinRound;
@@ -41,6 +43,10 @@ export function NapkinStep({
   onEdit: () => void;
   /** Saves a design step's ticks as its self-check; resolves true once saved. */
   onSaveTicks: (ticks: NapkinTicks) => Promise<boolean>;
+  /** Keeps the ticks made while Claude grades a design step. */
+  onTicks: (ticks: NapkinTicks) => void;
+  /** Queues Claude grading of a design step again after it failed. */
+  onRegrade: () => void;
   onNext: () => void;
 }) {
   const step = round.steps[index];
@@ -165,11 +171,14 @@ export function NapkinStep({
       {reveal?.design && (
         <KeyPointFeedback
           design={reveal.design}
-          skipped={reveal.skipped}
+          score={reveal.score}
+          points={reveal.points}
           last={last}
           busy={busy}
           takeFocus={focus === 'next'}
           onSave={onSaveTicks}
+          onTicks={onTicks}
+          onRegrade={onRegrade}
           onNext={onNext}
         />
       )}

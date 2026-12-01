@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { NapkinProgress, NapkinQuestion, NapkinReveal } from '../../lib/napkin/api';
+import type { NapkinDesignReveal, NapkinProgress, NapkinQuestion, NapkinReveal } from '../../lib/napkin/api';
 import {
   SAMPLE_ANSWER,
   SAMPLE_DESIGN_QUESTION,
@@ -29,6 +29,10 @@ const saveNoop = () => Promise.resolve(false);
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) throw new Error('sample value missing');
   return value;
+}
+function selfCheck(reveal: NapkinReveal): Extract<NapkinDesignReveal, { status: 'self' }> {
+  if (reveal.design?.status !== 'self') throw new Error('the sample is not a self-check');
+  return reveal.design;
 }
 
 const CHOICE: NapkinQuestion = {
@@ -95,6 +99,8 @@ describe('a question', () => {
         onAnswer={noop}
         onEdit={noop}
         onSaveTicks={saveNoop}
+        onTicks={noop}
+        onRegrade={noop}
         onNext={noop}
       />,
     );
@@ -270,6 +276,7 @@ describe('RoundSummary', () => {
           openBook: false,
           skipped: false,
           selfCheck: true,
+          pending: false,
         },
       ],
     };
@@ -293,7 +300,7 @@ describe('RoundSummary', () => {
 });
 
 describe('the design step', () => {
-  const design = must(SAMPLE_DESIGN_REVEAL.design);
+  const design = selfCheck(SAMPLE_DESIGN_REVEAL);
   const step = (reveal: NapkinReveal | null) =>
     render(
       <NapkinStep
@@ -310,6 +317,8 @@ describe('the design step', () => {
         onAnswer={noop}
         onEdit={noop}
         onSaveTicks={saveNoop}
+        onTicks={noop}
+        onRegrade={noop}
         onNext={noop}
       />,
     );
@@ -378,7 +387,15 @@ describe('the design step', () => {
     const skipped: NapkinReveal = {
       ...SAMPLE_DESIGN_REVEAL,
       skipped: true,
-      design: { ...design, text: null, ticks: { points: [], flags: [] } },
+      design: {
+        ...design,
+        status: 'shown',
+        text: null,
+        ticks: { points: [], flags: [] },
+        saved: false,
+        selfScore: null,
+        reason: null,
+      },
     };
     const html = step(skipped);
     expect(html).not.toContain('<textarea');
@@ -395,16 +412,19 @@ describe('the design step', () => {
 });
 
 describe('KeyPointFeedback', () => {
-  const design = must(SAMPLE_DESIGN_REVEAL.design);
+  const design = selfCheck(SAMPLE_DESIGN_REVEAL);
   const feedback = (props: Partial<Parameters<typeof KeyPointFeedback>[0]> = {}) =>
     render(
       <KeyPointFeedback
         design={design}
-        skipped={false}
+        score={null}
+        points={0}
         last
         busy={false}
         takeFocus={false}
         onSave={saveNoop}
+        onTicks={noop}
+        onRegrade={noop}
         onNext={noop}
         {...props}
       />,
@@ -474,6 +494,7 @@ describe('NapkinRail', () => {
       { n: 5, name: 'Scenarios', description: 'Interview prompts', average: null, answers: 0, open: false },
     ],
     weakest: [{ skill: 'nic', name: 'Bandwidth ↔ throughput', tier: 1, icon: 'wire', score: 40, answers: 3 }],
+    concepts: [],
   };
 
   it('draws the ladder, scenarios, weakest skills and the collapsed sheet', () => {

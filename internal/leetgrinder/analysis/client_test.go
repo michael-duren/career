@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
+	"github.com/michael-duren/career-strategy/internal/llm/llmtest"
 )
 
 var twoSum = leetgrinder.Problem{Slug: "two-sum", Number: 1, Title: "Two Sum", Difficulty: "Easy", OptimalTime: "O(n)", OptimalSpace: "O(n)", OptimalSource: "curated"}
@@ -30,7 +31,7 @@ func TestAnalyzeRequestAndResult(t *testing.T) {
 	if !strings.Contains(got.CorrectnessFeedback, "Claim:") || got.ActualTime != "O(n)" || got.ActualSpace != "O(n)" || got.TimeMatches == nil || !*got.TimeMatches || got.SpaceMatches == nil || *got.SpaceMatches || !got.Optimal || got.Explanation != "One pass with a hash map." {
 		t.Fatalf("result %+v", got)
 	}
-	reqs := api.take()
+	reqs := api.Take()
 	if len(reqs) != 1 {
 		t.Fatalf("%d requests", len(reqs))
 	}
@@ -38,7 +39,7 @@ func TestAnalyzeRequestAndResult(t *testing.T) {
 }
 
 // checkAnalyzeRequest checks the request Analyze sent for twoSumInput.
-func checkAnalyzeRequest(t *testing.T, r fakeRequest) {
+func checkAnalyzeRequest(t *testing.T, r llmtest.Request) {
 	t.Helper()
 	if r.Path != "/v1/messages" || r.Header.Get("X-Api-Key") != testKey || r.Header.Get("Authorization") != "" {
 		t.Fatalf("request %s %v", r.Path, r.Header)
@@ -81,11 +82,6 @@ func TestUserPromptFencesCodeWithBoundary(t *testing.T) {
 	if !strings.Contains(titled, "Problem: LRU Cache (LeetCode 146, slug lru-cache, Medium)") || !strings.Contains(titled, "No reference entry") {
 		t.Errorf("titled problem prompt: %s", titled)
 	}
-	a, _ := newBoundary()
-	b, _ := newBoundary()
-	if len(a) != 24 || a == b {
-		t.Errorf("boundaries %q %q", a, b)
-	}
 }
 
 func TestAnalyzeErrors(t *testing.T) {
@@ -99,17 +95,17 @@ func TestAnalyzeErrors(t *testing.T) {
 		absent []string
 	}{
 		{"rate limit echoes key", func() {
-			api.reply(429, `{"type":"error","error":{"type":"rate_limit_error","message":"slow down `+testKey+`"}}`)
+			api.Reply(429, `{"type":"error","error":{"type":"rate_limit_error","message":"slow down `+testKey+`"}}`)
 		}, true, "Anthropic API returned 429 rate_limit_error", []string{testKey, "slow down"}},
-		{"overloaded", func() { api.reply(529, `{"type":"error","error":{"type":"overloaded_error","message":"busy"}}`) }, true, "529 overloaded_error", nil},
+		{"overloaded", func() { api.Reply(529, `{"type":"error","error":{"type":"overloaded_error","message":"busy"}}`) }, true, "529 overloaded_error", nil},
 		{"bad key", func() {
-			api.reply(401, `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`)
+			api.Reply(401, `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`)
 		}, true, "check ANTHROPIC_API_KEY", []string{"invalid x-api-key"}},
-		{"bad request", func() { api.reply(400, `{"type":"error","error":{"type":"invalid_request_error","message":"bad"}}`) }, true, "400 invalid_request_error", nil},
-		{"refusal", func() { api.answer(`{}`, "refusal") }, false, "declined", nil},
-		{"cut off", func() { api.answer(`{"actualTime":"O(n`, "max_tokens") }, false, "cut off", nil},
+		{"bad request", func() { api.Reply(400, `{"type":"error","error":{"type":"invalid_request_error","message":"bad"}}`) }, true, "400 invalid_request_error", nil},
+		{"refusal", func() { api.Answer(`{}`, "refusal") }, false, "declined", nil},
+		{"cut off", func() { api.Answer(`{"actualTime":"O(n`, "max_tokens") }, false, "cut off", nil},
 		{"invalid output", func() {
-			api.answer(`{"actualTime":"fast","actualSpace":"O(1)","timeMatches":true,"spaceMatches":true,"optimal":true,"correctnessFeedback":"Claim: Check the code.","codeFeedback":"Clear names.","explanation":"x"}`, "end_turn")
+			api.Answer(`{"actualTime":"fast","actualSpace":"O(1)","timeMatches":true,"spaceMatches":true,"optimal":true,"correctnessFeedback":"Claim: Check the code.","codeFeedback":"Clear names.","explanation":"x"}`, "end_turn")
 		}, true, "actualTime is not big-O", []string{"fast"}},
 	} {
 		test.setup()
@@ -125,7 +121,7 @@ func TestAnalyzeErrors(t *testing.T) {
 			}
 		}
 	}
-	if n := len(api.take()); n != 7 {
+	if n := len(api.Take()); n != 7 {
 		t.Errorf("SDK retried: %d requests for 7 calls", n)
 	}
 	unreachable := NewClient(testKey, "claude-sonnet-5", "http://127.0.0.1:1/"+testKey, nil)
@@ -138,7 +134,7 @@ func TestAnalyzeErrors(t *testing.T) {
 
 func TestAnalyzeAsksForAnEstimateWithoutReference(t *testing.T) {
 	api := newFakeAPI(t)
-	api.answer(`{"actualTime":"O(n)","actualSpace":"O(n)","timeMatches":true,"spaceMatches":true,"optimal":true,"correctnessFeedback":"Claim: Check the code.","codeFeedback":"Clear names.","explanation":"x","optimalTime":"O(n)","optimalSpace":"O(1)","optimalNote":"Two pointers\nafter sorting."}`, "end_turn")
+	api.Answer(`{"actualTime":"O(n)","actualSpace":"O(n)","timeMatches":true,"spaceMatches":true,"optimal":true,"correctnessFeedback":"Claim: Check the code.","codeFeedback":"Clear names.","explanation":"x","optimalTime":"O(n)","optimalSpace":"O(1)","optimalNote":"Two pointers\nafter sorting."}`, "end_turn")
 	c := NewClient(testKey, "claude-sonnet-5", api.URL, nil)
 	in := Input{Problem: leetgrinder.Problem{Slug: "lru-cache"}, Language: "python3", Code: "pass", StatedTime: "O(n)", StatedSpace: "O(n)"}
 	got, err := c.Analyze(context.Background(), in)
@@ -148,16 +144,16 @@ func TestAnalyzeAsksForAnEstimateWithoutReference(t *testing.T) {
 	if got.OptimalTime != "O(n)" || got.OptimalSpace != "O(1)" || got.OptimalNote != "Two pointers after sorting." {
 		t.Fatalf("estimate %+v", got)
 	}
-	oc := mustJSON(t, api.take()[0].Body["output_config"])
+	oc := mustJSON(t, api.Take()[0].Body["output_config"])
 	if !strings.Contains(string(oc), `"optimalTime"`) {
 		t.Fatalf("schema lacks the estimate: %s", oc)
 	}
 	// With a reference, the schema has no estimate and none is kept.
-	api.answer(`{"actualTime":"O(n)","actualSpace":"O(n)","timeMatches":true,"spaceMatches":true,"optimal":true,"correctnessFeedback":"Claim: Check the code.","codeFeedback":"Clear names.","explanation":"x"}`, "end_turn")
+	api.Answer(`{"actualTime":"O(n)","actualSpace":"O(n)","timeMatches":true,"spaceMatches":true,"optimal":true,"correctnessFeedback":"Claim: Check the code.","codeFeedback":"Clear names.","explanation":"x"}`, "end_turn")
 	if got, err = c.Analyze(context.Background(), twoSumInput()); err != nil || got.OptimalTime != "" {
 		t.Fatalf("reference analysis %+v %v", got, err)
 	}
-	if oc = mustJSON(t, api.take()[0].Body["output_config"]); strings.Contains(string(oc), `"optimalTime"`) {
+	if oc = mustJSON(t, api.Take()[0].Body["output_config"]); strings.Contains(string(oc), `"optimalTime"`) {
 		t.Fatalf("reference schema asks for an estimate: %s", oc)
 	}
 }

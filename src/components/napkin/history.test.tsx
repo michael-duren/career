@@ -155,7 +155,7 @@ describe('NapkinReplay', () => {
   it('marks an unsaved self-check as not saved in a replay', () => {
     const step = SAMPLE_DESIGN_STEP;
     const reveal = step.reveal;
-    if (!reveal?.design) throw new Error('sample design reveal missing');
+    if (reveal?.design?.status !== 'self') throw new Error('sample design reveal is not a self-check');
     const unsaved = {
       ...step,
       reveal: { ...reveal, score: null, design: { ...reveal.design, saved: false, selfScore: null } },

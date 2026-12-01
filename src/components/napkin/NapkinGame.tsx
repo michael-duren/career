@@ -6,6 +6,8 @@ import {
   loadProgress,
   loadSheet,
   readRound,
+  readStep,
+  regrade,
   resumeOrStart,
   saveTicks,
   startRound,
@@ -17,12 +19,16 @@ import {
 } from '../../lib/napkin/api';
 import {
   FIRST_DRILL,
+  GRADING_POLL_MS,
+  HELD_POLL_MS,
   advance,
   againTemplate,
   applyAnswer,
   applyReveal,
+  gradePending,
   isLastStep,
   openRound,
+  summaryPending,
   type GameRound,
 } from '../../lib/napkin/play';
 import { NapkinHeader } from './NapkinHeader';
@@ -34,13 +40,17 @@ import { RoundSummary } from './RoundSummary';
 // NapkinGame: the /napkin play page (docs/napkin/spec.md, "Core loop" and "Pages"). Left, the current
 // drill or scenario step, or the round's summary; right (below on phones), the rail. It resumes the
 // unfinished round, otherwise opens on a tier 1 drill. The server grades every answer; this page only
-// sends what was typed or picked and draws what comes back.
+// sends what was typed or picked and draws what comes back. While Claude grades a design answer it polls
+// the step (or, once the round is finished, the round for its summary) until the grade lands.
 
 const message = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 const stepKey = (game: GameRound) => `${String(game.round.id)}:${String(game.current)}`;
 
 function announce(reveal: NapkinReveal): string {
   if (reveal.skipped) return 'Answer shown, not scored.';
+  if (reveal.design?.status === 'pending') return 'Answer saved. Claude is grading it.';
+  if (reveal.design?.status === 'failed') return 'Grading failed.';
+  if (reveal.design?.status === 'graded') return `Graded by Claude: ${String(reveal.score ?? 0)} of 100.`;
   if (reveal.score === null) return 'Answer saved.';
   return `Score ${String(reveal.score)} of 100.${reveal.verdict ? ` ${reveal.verdict.text}.` : ''}`;
 }
@@ -74,11 +84,17 @@ export function NapkinGame() {
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A neutral note, such as a step saved in another tab: shown as status text, not as an error.
+  const [notice, setNotice] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   // The step that was unanswered while the numbers sheet was open: its answer is sent as open book.
   const [openBookStep, setOpenBookStep] = useState<string | null>(null);
   const [focus, setFocus] = useState<StepFocus>(null);
   const [announcement, setAnnouncement] = useState('');
+  // Counts finished polls, so the next one is scheduled after each.
+  const [polls, setPolls] = useState(0);
+  // Orders the ticks kept while grading, so a slow response never replaces a newer one.
+  const tickRequest = useRef(0);
   const play = useRef<HTMLElement>(null);
 
   const refreshProgress = useCallback(async () => {
@@ -125,6 +141,7 @@ export function NapkinGame() {
   const start = async (template: NapkinTemplate) => {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const opened = openRound(await startRound(template));
       setGame(opened);
@@ -147,6 +164,7 @@ export function NapkinGame() {
     if (!question) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const openBook = question.kind !== 'design' && openBookStep === stepKey(game);
       const result = await answerStep(round.id, current, { ...submission, openBook });
@@ -156,7 +174,9 @@ export function NapkinGame() {
       void refreshProgress();
     } catch (err) {
       if (err instanceof NapkinApiError && err.status === 409) {
-        await reloadRound(round.id);
+        await reloadRound(round.id, {
+          failure: 'This step was already answered and the round could not be reloaded. Refresh the page.',
+        });
       } else {
         setError(message(err, 'Could not check the answer.'));
       }
@@ -185,7 +205,10 @@ export function NapkinGame() {
       return true;
     } catch (err) {
       if (err instanceof NapkinApiError && err.status === 409) {
-        await reloadRound(round.id);
+        await reloadRound(round.id, {
+          notice: 'Already saved elsewhere. Showing the saved result.',
+          failure: 'Could not load the saved result. Refresh the page.',
+        });
       } else {
         setError(message(err, 'Could not save the self-check.'));
       }
@@ -195,19 +218,111 @@ export function NapkinGame() {
     }
   };
 
-  // Shows a round as the server has it after a 409 (the step was answered elsewhere, e.g. another tab).
-  const reloadRound = async (id: number) => {
+  // Shows a round as the server has it after a 409 (the step was answered or saved elsewhere, e.g. another
+  // tab), with notice when the change is worth a word, and failure when it cannot be reloaded.
+  const reloadRound = async (id: number, { notice: note, failure }: { notice?: string; failure: string }) => {
     try {
       const reloaded = openRound(await readRound(id));
       setGame(reloaded);
       setError(null);
+      setNotice(note ?? null);
       setOpenBookStep(sheetOpen && !reloaded.showSummary ? stepKey(reloaded) : null);
       setFocus(reloaded.showSummary ? 'summary' : 'step');
       void refreshProgress();
-    } catch (err) {
-      setError(message(err, 'This step was already answered and the round could not be reloaded. Refresh the page.'));
+    } catch {
+      setError(failure);
     }
   };
+
+  // Keeps the ticks made while Claude grades the shown design step. Ticking never blocks the page; a tick
+  // that lands after the grade (409) just shows the step as it is now.
+  const keepTicks = async (ticked: NapkinTicks) => {
+    if (!game) return;
+    const { round, current } = game;
+    const request = ++tickRequest.current;
+    try {
+      const { reveal } = await saveTicks(round.id, current, { ...ticked, save: false });
+      if (request === tickRequest.current)
+        setGame(now => (now?.round.id === round.id ? applyReveal(now, current, reveal) : now));
+    } catch (err) {
+      if (err instanceof NapkinApiError && err.status === 409) {
+        setPolls(n => n + 1);
+      } else if (request === tickRequest.current) {
+        setError(message(err, 'Could not keep your ticks.'));
+      }
+    }
+  };
+
+  // Queues Claude grading of the shown design step again after it failed.
+  const regradeStep = async () => {
+    if (!game || busy) return;
+    const { round, current } = game;
+    setBusy(true);
+    setError(null);
+    try {
+      const { reveal } = await regrade(round.id, current);
+      setGame(now => (now?.round.id === round.id ? applyReveal(now, current, reveal) : now));
+      setAnnouncement('Grading again.');
+    } catch (err) {
+      setError(message(err, 'Could not grade the answer again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // While Claude grades the shown design step, poll it; once the round is finished, poll the round until
+  // its summary has every score. Slower while grading waits on something that takes minutes (off, limit,
+  // a pause).
+  const shownReveal = game && !game.showSummary ? game.round.steps[game.current]?.reveal : null;
+  const pollStep = gradePending(shownReveal);
+  const pollSummary = Boolean(game?.showSummary && summaryPending(game.round.summary));
+  const held = shownReveal?.design?.status === 'pending' && shownReveal.design.hold !== null;
+  const pollRound = game?.round.id;
+  const pollIndex = game?.current;
+  useEffect(() => {
+    if (pollRound === undefined || pollIndex === undefined || (!pollStep && !pollSummary)) return;
+    let stopped = false;
+    // Read through a function: a poll awaits, and the cleanup may have run meanwhile.
+    const live = () => !stopped;
+    const landed = (reveal: NapkinReveal) => {
+      if (gradePending(reveal)) return;
+      setAnnouncement(announce(reveal));
+      void refreshProgress();
+    };
+    const poll = async () => {
+      if (pollStep) {
+        const { reveal } = await readStep(pollRound, pollIndex);
+        if (!live()) return;
+        setGame(now => (now?.round.id === pollRound ? applyReveal(now, pollIndex, reveal) : now));
+        landed(reveal);
+        if (!gradePending(reveal)) {
+          const { summary } = await readRound(pollRound);
+          if (live())
+            setGame(now => (now?.round.id === pollRound ? applyReveal(now, pollIndex, reveal, summary) : now));
+        }
+        return;
+      }
+      const fresh = await readRound(pollRound);
+      if (!live()) return;
+      setGame(now => (now?.round.id === pollRound ? { ...now, round: fresh } : now));
+      if (!summaryPending(fresh.summary)) void refreshProgress();
+    };
+    const timer = window.setTimeout(
+      () => {
+        // A failed poll is tried again on the next one; grading itself goes on on the server.
+        poll()
+          .catch(() => undefined)
+          .finally(() => {
+            if (live()) setPolls(n => n + 1);
+          });
+      },
+      held ? HELD_POLL_MS : GRADING_POLL_MS,
+    );
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [pollRound, pollIndex, pollStep, pollSummary, held, polls, refreshProgress]);
 
   const retryLoad = async () => {
     setBusy(true);
@@ -226,6 +341,7 @@ export function NapkinGame() {
     const moved = advance(game);
     setGame(moved);
     setError(null);
+    setNotice(null);
     if (moved.showSummary) {
       const score = moved.round.summary?.score ?? null;
       setFocus('summary');
@@ -315,6 +431,12 @@ export function NapkinGame() {
                   setError(null);
                 }}
                 onSaveTicks={saveSelfCheck}
+                onTicks={ticked => {
+                  void keepTicks(ticked);
+                }}
+                onRegrade={() => {
+                  void regradeStep();
+                }}
                 onNext={next}
               />
             </>
@@ -322,6 +444,11 @@ export function NapkinGame() {
           {error && (!game || summary) && (
             <p role="alert" className="m-0 font-mono text-[12.5px] text-accent">
               {error}
+            </p>
+          )}
+          {notice && (
+            <p role="status" className="m-0 font-mono text-[12.5px] text-ink-60">
+              {notice}
             </p>
           )}
         </section>

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { napkinSchemas } from './api';
-import { selfCheckScore } from './play';
+import { selfCheckScore, tickComparison } from './play';
 
 // Real API responses, written by the Go test TestNapkinResponsesFixture (internal/server). Each must
 // pass the schema the play page reads it with, so the client and the server cannot drift apart.
@@ -28,6 +28,10 @@ const SCHEMAS: Record<string, z.ZodType> = {
   progress: napkinSchemas.progress,
   numbers: napkinSchemas.sheet,
   history: napkinSchemas.history,
+  pending: napkinSchemas.step,
+  graded: napkinSchemas.step,
+  failed: napkinSchemas.step,
+  settings: napkinSchemas.settings,
 };
 
 describe('internal/server/testdata/napkin_responses.json', () => {
@@ -55,7 +59,9 @@ describe('internal/server/testdata/napkin_responses.json', () => {
     const saved = napkinSchemas.step.parse(responses.ticks);
     const design = saved.reveal.design;
     if (!design) throw new Error('the ticks response has no design reveal');
-    expect(design.status).toBe('self');
+    if (design.status !== 'self') throw new Error(`the ticks response is ${design.status}, not a self-check`);
+    // The fixture server has no API key, so the answer was left to the self-check for that reason.
+    expect(design.reason).toBe('no_key');
     expect(design.saved).toBe(true);
     expect(design.selfScore).toBe(selfCheckScore(design, design.ticks));
     const round = napkinSchemas.round.parse(responses.scenarioRound);
@@ -78,5 +84,25 @@ describe('internal/server/testdata/napkin_responses.json', () => {
       expect(round.steps.every(step => step.reveal !== null)).toBe(true);
       expect(round.summary).not.toBeNull();
     }
+  });
+
+  it('hides the model answer while Claude grades, then shows the grade with the score computed on the server', () => {
+    const pending = napkinSchemas.step.parse(responses.pending).reveal;
+    if (pending.design?.status !== 'pending') throw new Error('the pending response is not pending');
+    expect(pending.design.model).toBeNull();
+    expect(pending.score).toBeNull();
+    const graded = napkinSchemas.step.parse(responses.graded).reveal;
+    if (graded.design?.status !== 'graded') throw new Error('the graded response is not graded');
+    expect(graded.score).toBe(25);
+    expect(graded.points).toBe(8);
+    expect(graded.design.model).not.toBe('');
+    expect(graded.design.ticks).toEqual(pending.design.ticks);
+    expect(tickComparison(graded.design.ticks, graded.design.grade)).toBe('You ticked 2 · Claude found 2');
+  });
+
+  it('reports a failed grade with its redacted error', () => {
+    const failed = napkinSchemas.step.parse(responses.failed).reveal;
+    if (failed.design?.status !== 'failed') throw new Error('the failed response is not failed');
+    expect(failed.design.error).toContain('Anthropic API returned 500');
   });
 });

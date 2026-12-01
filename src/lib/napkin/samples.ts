@@ -1,9 +1,11 @@
 // Sample Napkin API responses, captured from the server for a URL-shortener round. The play-page tests use
-// them, and the visual test (tests/visual/pages.spec.ts) serves SAMPLE_VISUAL_ROUND and SAMPLE_DESIGN_ROUND
-// as the current round so its screenshots do not depend on a random seed; it serves SAMPLE_HISTORY and
-// SAMPLE_REPLAY_ROUND to /napkin/history and Home the same way.
+// them, and the visual test (tests/visual/pages.spec.ts) serves SAMPLE_VISUAL_ROUND, SAMPLE_DESIGN_ROUND and
+// SAMPLE_GRADED_ROUND as the current round so its screenshots do not depend on a random seed; it serves
+// SAMPLE_HISTORY and SAMPLE_REPLAY_ROUND to /napkin/history and Home the same way.
 import type {
   NapkinAnswer,
+  NapkinDesignReveal,
+  NapkinGrade,
   NapkinHistory,
   NapkinQuestion,
   NapkinReveal,
@@ -145,6 +147,7 @@ export const SAMPLE_SUMMARY: NapkinRoundSummary = {
       openBook: false,
       skipped: false,
       selfCheck: false,
+      pending: false,
     },
   ],
   sketch: SAMPLE_SKETCH,
@@ -254,10 +257,107 @@ export const SAMPLE_DESIGN_REVEAL: NapkinReveal = {
     ticks: { points: ['read_path', 'regional_caches'], flags: ['write_queue'] },
     saved: false,
     selfScore: null,
+    reason: 'off',
+    hold: null,
+    grade: null,
+    error: null,
   },
   solution: [],
   know: [],
   visuals: [],
+};
+
+/** A design reveal of one status. */
+type DesignOf<S extends NapkinDesignReveal['status']> = Extract<NapkinDesignReveal, { status: S }>;
+
+function selfCheckOf(reveal: NapkinReveal): DesignOf<'self'> {
+  if (reveal.design?.status !== 'self') throw new Error('the sample design reveal is not a self-check');
+  return reveal.design;
+}
+
+const SELF_CHECK = selfCheckOf(SAMPLE_DESIGN_REVEAL);
+const DESIGN_COMMON = {
+  text: SELF_CHECK.text,
+  points: SELF_CHECK.points,
+  flags: SELF_CHECK.flags,
+  saved: false,
+  selfScore: null,
+  reason: null,
+  grade: null,
+  error: null,
+} as const;
+
+/** The same answer while Claude grades it: two key points ticked meanwhile, the model answer hidden. */
+export const SAMPLE_PENDING_DESIGN: DesignOf<'pending'> = {
+  ...DESIGN_COMMON,
+  status: 'pending',
+  ticks: { points: ['read_path', 'regional_caches'], flags: [] },
+  model: null,
+  followUp: null,
+  hold: null,
+};
+
+/** Claude's grade of the same answer: read path hit, one primary partial, the queue a red flag. */
+export const SAMPLE_GRADE: NapkinGrade = {
+  model: 'claude-sonnet-5',
+  points: [
+    {
+      id: 'read_path',
+      concept: 'read_scaling',
+      mark: 'hit',
+      quote: 'I scale the read path: a cache in each region and read replicas',
+    },
+    {
+      id: 'one_primary',
+      concept: 'write_scaling',
+      mark: 'partial',
+      quote: 'Writes peak near 7k/s, which one primary takes',
+    },
+    { id: 'regional_caches', concept: 'latency', mark: 'partial', quote: 'a cache in each region' },
+    { id: 'id_blocks', concept: 'contention', mark: 'miss', quote: '' },
+    { id: 'hot_keys', concept: 'contention', mark: 'miss', quote: '' },
+    { id: 'signals', concept: 'signals', mark: 'miss', quote: '' },
+  ],
+  flags: [{ id: 'write_queue', quote: 'I would still put a queue in front of them' }],
+  numbers: [
+    { quote: '100:1', label: 'Read : write', value: '100:1', mark: 'ok' },
+    { quote: '7k/s', label: 'Peak writes', value: '6.94k/s', mark: 'ok' },
+  ],
+  strengths: [
+    'Leads with the read-to-write ratio and scales the read path because of it.',
+    'Puts a cache in each region, which is the right shape for a worldwide latency target.',
+  ],
+  gaps: [
+    'Say that ~7k writes/s fits one primary, so the writes need no queue.',
+    'Say how short codes avoid contention: lease each server a block of IDs.',
+  ],
+};
+
+/** The graded design step: score 35 (25 + 10 + 10 − 10 for the queue), at the tier 5 multiplier. */
+export const SAMPLE_GRADED_REVEAL: NapkinReveal = {
+  ...SAMPLE_DESIGN_REVEAL,
+  score: 35,
+  points: 11,
+  design: {
+    ...DESIGN_COMMON,
+    status: 'graded',
+    ticks: { points: ['read_path', 'regional_caches', 'id_blocks'], flags: [] },
+    model: SELF_CHECK.model,
+    followUp: SELF_CHECK.followUp,
+    hold: null,
+    grade: SAMPLE_GRADE,
+  },
+};
+
+/** The design step after grading gave up. */
+export const SAMPLE_FAILED_DESIGN: DesignOf<'failed'> = {
+  ...DESIGN_COMMON,
+  status: 'failed',
+  ticks: { points: [], flags: [] },
+  model: SELF_CHECK.model,
+  followUp: SELF_CHECK.followUp,
+  hold: null,
+  error: 'Anthropic API returned 529 overloaded_error',
 };
 
 /** The round the design visual test resumes: the first step answered, then the design step's self-check. */
@@ -351,6 +451,10 @@ export const SAMPLE_DESIGN_STEP: NapkinStep = {
       ticks: { points: ['read_path', 'one_primary'], flags: [] },
       saved: true,
       selfScore: 70,
+      reason: 'off',
+      hold: null,
+      grade: null,
+      error: null,
     },
     solution: [],
     know: [],
@@ -380,6 +484,7 @@ export const SAMPLE_REPLAY_ROUND: NapkinRound = {
         openBook: true,
         skipped: false,
         selfCheck: false,
+        pending: false,
       },
       {
         index: 2,
@@ -390,6 +495,7 @@ export const SAMPLE_REPLAY_ROUND: NapkinRound = {
         openBook: false,
         skipped: false,
         selfCheck: true,
+        pending: false,
       },
     ],
     sketch: SAMPLE_SKETCH,
@@ -453,4 +559,13 @@ export const SAMPLE_HISTORY: NapkinHistory = {
     },
   ],
   nextOffset: null,
+};
+
+/** The same round with the design step graded by Claude, for the AI reveal's visual test. */
+export const SAMPLE_GRADED_ROUND: NapkinRound = {
+  ...SAMPLE_DESIGN_ROUND,
+  steps: [
+    { question: SAMPLE_QUESTION, reveal: SAMPLE_ANSWER.reveal },
+    { question: SAMPLE_DESIGN_QUESTION, reveal: SAMPLE_GRADED_REVEAL },
+  ],
 };
