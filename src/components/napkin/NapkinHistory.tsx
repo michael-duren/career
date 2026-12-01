@@ -68,8 +68,9 @@ export function HistoryTable({ rounds }: { rounds: readonly NapkinHistoryRound[]
                 </td>
                 <td className={cn(cell, 'min-w-0')}>
                   <span className="flex flex-col gap-1">
-                    <a href={replayHref(round.id)} aria-label={`Replay ${round.title}, ${when}`} className={link}>
+                    <a href={replayHref(round.id)} className={link}>
                       {round.title}
+                      <span className="ui-sr-only">, replay the round from {when}</span>
                     </a>
                     <span className="font-mono text-[11.5px] text-ink-60 md:hidden">{when}</span>
                     <Flags round={round} />

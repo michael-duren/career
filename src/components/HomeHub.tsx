@@ -26,9 +26,10 @@ import {
   windowHours,
 } from '../lib/home';
 import type { Goal } from '../lib/timeline';
-import { lastRound, startRound, type NapkinHistoryRound } from '../lib/napkin/api';
+import { currentRound, lastRound, resumeOrStart, type NapkinHistoryRound } from '../lib/napkin/api';
 import { roundFlags, roundWhen } from '../lib/napkin/history';
-import { Box, Button, Checkbox, Label, MeasurementLine, Progress, SkippedIcon, TickScale } from './ui';
+import { cn } from '../lib/utils';
+import { Box, Button, buttonClassName, Checkbox, Label, MeasurementLine, Progress, SkippedIcon, TickScale } from './ui';
 
 type Modules = Record<'schedule' | 'timeline' | 'leetgrinder' | 'napkin', boolean>;
 interface Today {
@@ -57,6 +58,11 @@ const leetSchema = z.object({
   ),
 });
 type Leet = z.infer<typeof leetSchema>;
+/** Home's Napkin data: the last finished round, and whether a round is open to resume. */
+interface NapkinHome {
+  last: NapkinHistoryRound | null;
+  open: boolean;
+}
 
 /** Section data: loaded, failed with a message, or still loading (undefined). */
 type Part<T> = { value: T } | { error: string } | undefined;
@@ -93,6 +99,10 @@ async function loadLeet(): Promise<Leet> {
     throw new Error('Could not load Leetgrinder.');
   }
   return parsed.data;
+}
+async function loadNapkinHome(): Promise<NapkinHome> {
+  const [last, open] = await Promise.all([lastRound(), currentRound()]);
+  return { last, open: open !== null };
 }
 /** Which Home sections are on. If settings cannot load, every section tries and reports its own failure. */
 async function loadModules(): Promise<Modules> {
@@ -135,7 +145,7 @@ export function HomeHub() {
   const [schedule, setSchedule] = useState<Part<Today>>();
   const [goals, setGoals] = useState<Part<Goal[]>>();
   const [leet, setLeet] = useState<Part<Leet>>();
-  const [napkin, setNapkin] = useState<Part<NapkinHistoryRound | null>>();
+  const [napkin, setNapkin] = useState<Part<NapkinHome>>();
   const [error, setError] = useState('');
   const [pending, setPending] = useState<string>();
   const [now, setNow] = useState(() => Date.now());
@@ -175,7 +185,7 @@ export function HomeHub() {
         });
       else setLeet(undefined);
       if (on.napkin)
-        void settle(lastRound(), 'Could not load your last Napkin round.').then(part => {
+        void settle(loadNapkinHome(), 'Could not load your last Napkin round.').then(part => {
           if (current()) setNapkin(part);
         });
       else setNapkin(undefined);
@@ -398,7 +408,7 @@ export function HomeHub() {
           {right && (
             <div className="flex min-w-0 flex-col gap-8 md:gap-10">
               {modules.leetgrinder && <LeetSection leet={leet} />}
-              {modules.napkin && <NapkinSection last={napkin} />}
+              {modules.napkin && <NapkinSection napkin={napkin} />}
             </div>
           )}
         </div>
@@ -693,23 +703,26 @@ function LeetSection({ leet }: { leet: Part<Leet> }) {
   );
 }
 
-// The Napkin math section: the last finished round's score and a Mixed drill button, which starts the
-// round and opens the play page on it.
-function NapkinSection({ last }: { last: Part<NapkinHistoryRound | null> }) {
+// The Napkin math section: the last finished round's score, and Resume round while a round is open,
+// otherwise Mixed drill, which starts the round and opens the play page on it. The play page resumes only
+// the newest open round, so Mixed drill resumes one opened since Home loaded instead of orphaning it.
+function NapkinSection({ napkin }: { napkin: Part<NapkinHome> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function mixed() {
     setBusy(true);
     setError('');
     try {
-      await startRound({ kind: 'drill', template: 'mixed' });
+      await resumeOrStart({ kind: 'drill', template: 'mixed' });
       window.location.assign('/napkin');
     } catch (e) {
       setError(message(e, 'Could not start the drill.'));
       setBusy(false);
     }
   }
-  const round = last && 'value' in last ? last.value : undefined;
+  const last = napkin;
+  const home = napkin && 'value' in napkin ? napkin.value : undefined;
+  const round = home?.last;
   return (
     <aside aria-labelledby="napkin-heading" className="flex min-w-0 flex-col gap-2.5">
       <div className="flex items-center gap-2.5">
@@ -750,9 +763,15 @@ function NapkinSection({ last }: { last: Part<NapkinHistoryRound | null> }) {
       ) : (
         <p className="text-sm text-ink-60">No rounds yet. A mixed drill is a good first one.</p>
       )}
-      <Button variant="primary" className="mt-1.5 self-start" disabled={busy} onClick={() => void mixed()}>
-        Mixed drill
-      </Button>
+      {home?.open ? (
+        <a href="/napkin" className={cn(buttonClassName({ variant: 'primary' }), 'mt-1.5 self-start no-underline')}>
+          Resume round
+        </a>
+      ) : (
+        <Button variant="primary" className="mt-1.5 self-start" disabled={busy} onClick={() => void mixed()}>
+          Mixed drill
+        </Button>
+      )}
       {error && (
         <p role="alert" className="text-sm text-accent">
           {error}

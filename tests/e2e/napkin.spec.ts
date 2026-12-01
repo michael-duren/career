@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { defined } from './helpers.ts';
+import { SAMPLE_HISTORY } from '../../src/lib/napkin/samples.ts';
 
 // The /napkin play page (docs/napkin/spec.md, "Core loop" and "Pages") against the real API: every round
 // is generated from a random seed, so the tests answer whatever comes up rather than fixed values.
@@ -288,27 +289,44 @@ test('resume the unfinished round after a reload', async ({ page }) => {
   await expect(area.getByText(/^Scenario · Chat app · 2\/\d+$/)).toBeVisible();
 });
 
+/** Answers the open typed step and returns the openBook flag the page sent with it. */
+async function answerAndReadOpenBook(page: Page, area: Locator): Promise<unknown> {
+  const field = area.getByRole('textbox', { name: 'Your answer' });
+  await field.fill(answerFor(await field.getAttribute('placeholder')));
+  const sent = page.waitForRequest(
+    request => request.method() === 'POST' && /\/api\/napkin\/rounds\/\d+\/steps\/\d+$/.test(request.url()),
+  );
+  await area.getByRole('button', { name: 'Check' }).click();
+  const body = z.object({ openBook: z.unknown() }).parse((await sent).postDataJSON());
+  await expect(area.getByText('/100')).toBeVisible();
+  return body.openBook;
+}
+
 test('the numbers page shows the whole sheet and marks nothing open book', async ({ page }) => {
   await page.goto('/napkin');
   await page.getByRole('button', { name: 'Drill tier 1 Units' }).click();
   const area = play(page);
-  await stepCount(area, 'Drill · Tier 1 Units');
+  const title = 'Drill · Tier 1 Units';
+  await stepCount(area, title);
 
-  await page.getByRole('navigation', { name: 'Napkin math pages' }).getByRole('link', { name: 'Numbers' }).click();
+  // Peeking at the rail's sheet marks the open question open book: the answer says so.
+  await page.locator('summary', { hasText: 'Numbers to know' }).click();
+  expect(await answerAndReadOpenBook(page, area)).toBe(true);
+  await area.getByRole('button', { name: 'Next' }).click();
+  await expect(area.getByText(new RegExp(`^${title} · 2/\\d+$`))).toBeVisible();
+
+  // The full page, opened from the rail while step 2 is open, carries no penalty back to the play page.
+  await page.getByRole('link', { name: 'Full page, no penalty →' }).click();
   await expect(page).toHaveURL(/\/napkin\/numbers$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Numbers' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Numbers' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByText('Seconds per day')).toBeVisible();
   await expect(page.getByRole('heading', { level: 2 })).not.toHaveCount(0);
 
-  // Back on the play page the open question is not open book.
-  await page.getByRole('link', { name: 'Play' }).click();
-  await expect(area.getByText(/^Drill · Tier 1 Units · 1\/\d+$/)).toBeVisible();
+  await page.getByRole('navigation', { name: 'Napkin math pages' }).getByRole('link', { name: 'Play' }).click();
+  await expect(area.getByText(new RegExp(`^${title} · 2/\\d+$`))).toBeVisible();
   await expect(area.getByText('Open book ×0.75')).toHaveCount(0);
-  const field = area.getByRole('textbox', { name: 'Your answer' });
-  await field.fill(answerFor(await field.getAttribute('placeholder')));
-  await area.getByRole('button', { name: 'Check' }).click();
-  await expect(area.getByText('/100')).toBeVisible();
+  expect(await answerAndReadOpenBook(page, area)).toBe(false);
   await expect(area.getByRole('region', { name: 'Answer' }).getByText('open book ×0.75')).toHaveCount(0);
 });
 
@@ -343,7 +361,7 @@ test('history lists a finished round and replays its reveals', async ({ page }) 
   await expect(newest).toContainText(earned);
   await expect(newest).toContainText('open book');
 
-  await newest.getByRole('link', { name: new RegExp(`^Replay ${title}, `) }).click();
+  await newest.getByRole('link', { name: new RegExp(`^${title}\\s*, replay the round from `) }).click();
   await expect(page).toHaveURL(/\/napkin\/history\?round=\d+$/);
   const replay = page.getByRole('region', { name: 'Replay' });
   await expect(replay.getByText(`${title} · done`)).toBeVisible();
@@ -408,4 +426,42 @@ test('Napkin math off: its pages 404 and Home hides its section', async ({ page,
   } finally {
     await patch(settings.modules);
   }
+});
+
+test('history Load more appends the next page once, and says when it fails', async ({ page }) => {
+  const [newest, middle, oldest] = SAMPLE_HISTORY.rounds;
+  const offsets: string[] = [];
+  let failNext = true;
+  await page.route('**/api/napkin/history?*', async route => {
+    const offset = new URL(route.request().url()).searchParams.get('offset') ?? '0';
+    offsets.push(offset);
+    if (offset === '0') return route.fulfill({ json: { rounds: [newest, middle], nextOffset: 2 } });
+    if (failNext) {
+      failNext = false;
+      return route.fulfill({ status: 503, json: { error: 'History is unavailable; please retry.' } });
+    }
+    // A round finished meanwhile shifts the pages: the second page repeats the last row of the first.
+    return route.fulfill({ json: { rounds: [middle, oldest], nextOffset: null } });
+  });
+  await page.goto('/napkin/history');
+  const table = page.getByRole('table', { name: 'Finished rounds, newest first' });
+  await expect(table.getByRole('row')).toHaveCount(3);
+  const more = page.getByRole('button', { name: 'Load more' });
+
+  await more.click();
+  await expect(page.getByRole('alert')).toHaveText('History is unavailable; please retry.');
+  await expect(table.getByRole('row')).toHaveCount(3);
+  await expect(more).toBeEnabled();
+
+  await more.click();
+  await expect(table.getByRole('row')).toHaveCount(4);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(more).toHaveCount(0);
+  for (const round of [newest, middle, oldest])
+    await expect(
+      table.getByRole('link', {
+        name: new RegExp(`^${defined(round, 'a sample round').title}\\s*, replay the round from `),
+      }),
+    ).toHaveCount(1);
+  expect(offsets).toEqual(['0', '2', '2']);
 });

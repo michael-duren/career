@@ -581,6 +581,44 @@ func TestNapkinSelfCheckLeftOutOfProgress(t *testing.T) {
 	}
 }
 
+func TestNapkinHistoryPages(t *testing.T) {
+	c, db := newNapkinClient(t)
+	ctx := context.Background()
+	played := make([]int64, 0, 3)
+	for range 3 {
+		id := seedNapkinRound(ctx, t, db, play.KindDrill, "tier:1")
+		var v napkinView
+		c.want(c.get(fmt.Sprintf("/api/napkin/rounds/%d", id)), 200, &v)
+		playNapkinRound(t, c, v)
+		played = append(played, id)
+	}
+	// An unfinished round is never listed.
+	seedNapkinRound(ctx, t, db, play.KindDrill, "tier:1")
+
+	type page struct {
+		Rounds []struct {
+			ID int64 `json:"id"`
+		} `json:"rounds"`
+		NextOffset *int `json:"nextOffset"`
+	}
+	var first, second page
+	c.want(c.get("/api/napkin/history?limit=2"), 200, &first)
+	if len(first.Rounds) != 2 || first.NextOffset == nil || *first.NextOffset != 2 {
+		t.Fatalf("first page: %+v", first)
+	}
+	c.want(c.get(fmt.Sprintf("/api/napkin/history?limit=2&offset=%d", *first.NextOffset)), 200, &second)
+	if len(second.Rounds) != 1 || second.NextOffset != nil {
+		t.Fatalf("second page: %+v", second)
+	}
+	// Newest first across both pages: the reverse of the order they were played.
+	got := []int64{first.Rounds[0].ID, first.Rounds[1].ID, second.Rounds[0].ID}
+	want := []int64{played[2], played[1], played[0]}
+	if !slices.Equal(got, want) {
+		t.Fatalf("history order %v, want %v", got, want)
+	}
+	c.want(c.get("/api/napkin/history?offset=-1"), 400, nil)
+}
+
 func TestNapkinNumbers(t *testing.T) {
 	c, _ := newNapkinClient(t)
 	w := c.get("/api/napkin/numbers")
