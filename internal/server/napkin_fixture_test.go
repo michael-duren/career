@@ -63,6 +63,19 @@ func TestNapkinResponsesFixture(t *testing.T) {
 	answers := playNapkinRound(t, c, current.Round)
 	record("answer", answers[0])
 	record("finished", answers[len(answers)-1])
+	var finished struct {
+		Reveal napkinReveal `json:"reveal"`
+	}
+	mustUnmarshal(t, answers[len(answers)-1], &finished)
+	design := finished.Reveal.Design
+	if design == nil || len(design.Points) < 2 || len(design.Flags) == 0 {
+		t.Fatalf("finished scenario has no design rubric: %+v", design)
+	}
+	w = c.post(stepURL(scenario, current.Round.StepCount-1)+"/ticks", map[string]any{
+		"points": []string{design.Points[0].ID, design.Points[1].ID}, "flags": []string{design.Flags[0].ID}, "save": true,
+	})
+	c.want(w, 200, nil)
+	record("ticks", w.Body.Bytes())
 	w = c.get(fmt.Sprintf("/api/napkin/rounds/%d", scenario))
 	c.want(w, 200, nil)
 	record("scenarioRound", w.Body.Bytes())

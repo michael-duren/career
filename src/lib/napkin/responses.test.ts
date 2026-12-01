@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { napkinSchemas } from './api';
+import { selfCheckScore } from './play';
 
 // Real API responses, written by the Go test TestNapkinResponsesFixture (internal/server). Each must
 // pass the schema the play page reads it with, so the client and the server cannot drift apart.
@@ -21,6 +22,7 @@ const SCHEMAS: Record<string, z.ZodType> = {
   current,
   answer: napkinSchemas.answer,
   finished: napkinSchemas.answer,
+  ticks: napkinSchemas.step,
   scenarioRound: napkinSchemas.round,
   drillRound: napkinSchemas.round,
   progress: napkinSchemas.progress,
@@ -46,6 +48,19 @@ describe('internal/server/testdata/napkin_responses.json', () => {
     const last = napkinSchemas.answer.parse(responses.finished);
     expect(last.finished).toBe(true);
     expect(last.summary?.sketch?.components.length).toBeGreaterThan(0);
+  });
+
+  it('saves a self-check with the score the live score shows, kept apart from the average', () => {
+    const saved = napkinSchemas.step.parse(responses.ticks);
+    const design = saved.reveal.design;
+    if (!design) throw new Error('the ticks response has no design reveal');
+    expect(design.status).toBe('self');
+    expect(design.saved).toBe(true);
+    expect(design.selfScore).toBe(selfCheckScore(design, design.ticks));
+    const round = napkinSchemas.round.parse(responses.scenarioRound);
+    expect(round.summary?.selfCheck).toBe(design.selfScore);
+    expect(round.summary?.rows.at(-1)?.selfCheck).toBe(true);
+    expect(round.summary?.rows.filter(row => row.selfCheck)).toHaveLength(1);
   });
 
   it('replays a finished round with every reveal', () => {

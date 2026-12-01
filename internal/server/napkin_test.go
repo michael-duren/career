@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -481,6 +482,102 @@ func TestNapkinScenarioDesignStep(t *testing.T) {
 	c.want(c.get("/api/napkin/summary"), 200, &summary)
 	if summary.Answered != 0 || summary.XP != 0 || summary.Accuracy != nil {
 		t.Fatalf("summary: %+v", summary)
+	}
+}
+
+// skipToDesign skips every step of scenario round v before its design step and returns the design
+// step's index.
+func skipToDesign(c *napkinClient, v napkinView) int {
+	c.t.Helper()
+	n := 0
+	for ; n < v.StepCount-1; n++ {
+		c.want(c.post(stepURL(v.ID, n), map[string]any{"skip": true}), 200, nil)
+	}
+	return n
+}
+
+func TestNapkinSkippedDesignStepIsNoSelfCheck(t *testing.T) {
+	c, _ := newNapkinClient(t)
+	v := c.start("scenario", "rides")
+	n := skipToDesign(c, v)
+	var out struct {
+		Reveal  napkinReveal       `json:"reveal"`
+		Summary *play.RoundSummary `json:"summary"`
+	}
+	c.want(c.post(stepURL(v.ID, n), map[string]any{"skip": true}), 200, &out)
+	// Show answer sends the rubric, read-only.
+	if d := out.Reveal.Design; d == nil || len(d.Points) == 0 || len(d.Flags) == 0 || d.Model == "" || d.FollowUp == "" || d.Saved {
+		t.Fatalf("skipped design reveal: %+v", out.Reveal.Design)
+	}
+	if out.Summary == nil || out.Summary.SelfCheck != nil || out.Summary.Rows[n].SelfCheck || !out.Summary.Rows[n].Skipped {
+		t.Fatalf("summary of a skipped design step: %+v", out.Summary)
+	}
+	c.want(c.post(stepURL(v.ID, n)+"/ticks", map[string]any{"points": []string{}, "save": true}), 409, nil)
+}
+
+func TestNapkinSelfCheckLeftOutOfProgress(t *testing.T) {
+	c, db := newNapkinClient(t)
+	ctx := context.Background()
+
+	// Five tier 1 answers at 60: tier 2 stays locked, and nic is the weakest skill at 60.
+	r, err := db.CreateNapkinRound(ctx, "drill", "tier:1", 1, napkin.SheetVersion, 5)
+	noErr(t, err)
+	for i := range 5 {
+		score := 60
+		noErr(t, db.SaveNapkinAnswer(ctx, r.ID, i, play.Answer{Skill: "nic", Tier: 1, Score: &score, Points: 6, Source: play.SourceAuto, Status: play.StatusFinal}))
+	}
+	var before play.Summary
+	c.want(c.get("/api/napkin/summary"), 200, &before)
+
+	// A full-marks self-check on a scenario's design step.
+	v := c.start("scenario", "leaderboard")
+	n := skipToDesign(c, v)
+	var out struct {
+		Reveal napkinReveal `json:"reveal"`
+	}
+	c.want(c.post(stepURL(v.ID, n), map[string]any{"raw": "One sorted set takes the writes; shard by contest."}), 200, &out)
+	all := make([]string, 0, len(out.Reveal.Design.Points))
+	for _, p := range out.Reveal.Design.Points {
+		all = append(all, p.ID)
+	}
+	var step napkinStep
+	c.want(c.post(stepURL(v.ID, n)+"/ticks", map[string]any{"points": all, "flags": []string{}, "save": true}), 200, &step)
+	if d := step.Reveal.Design; d == nil || !d.Saved || d.SelfScore == nil || *d.SelfScore != 100 {
+		t.Fatalf("saved self-check: %+v", step.Reveal.Design)
+	}
+	// Self-check rows on a real tier 1 skill, as if graded at 100: they would open tier 2 and lift
+	// nic out of the weakest skills if they counted.
+	selfRound, err := db.CreateNapkinRound(ctx, "drill", "tier:1", 2, napkin.SheetVersion, 5)
+	noErr(t, err)
+	for i := range 5 {
+		score := 100
+		noErr(t, db.SaveNapkinAnswer(ctx, selfRound.ID, i, play.Answer{Skill: "nic", Tier: 1, Score: &score, Points: 10, Source: play.SourceSelf, Status: play.StatusFinal}))
+	}
+
+	var after play.Summary
+	c.want(c.get("/api/napkin/summary"), 200, &after)
+	if !reflect.DeepEqual(after, before) {
+		t.Fatalf("self-checks changed progress:\n got %+v\nwant %+v", after, before)
+	}
+	if after.XP != 30 || after.Answered != 5 || *after.Accuracy != 60 || after.Ladder[1].Open || after.Ladder[4].Average != nil || len(after.Weakest) != 1 || after.Weakest[0].Score != 60 {
+		t.Fatalf("progress: %+v", after)
+	}
+	c.want(c.post("/api/napkin/rounds", map[string]string{"kind": "drill", "template": "tier:2"}), 403, nil)
+
+	// The round keeps the self-check apart from its average and earns no XP for it.
+	type historyRound struct {
+		ID        int64 `json:"id"`
+		Score     *int  `json:"score"`
+		XP        int   `json:"xp"`
+		SelfCheck *int  `json:"selfCheck"`
+	}
+	var history struct {
+		Rounds []historyRound `json:"rounds"`
+	}
+	c.want(c.get("/api/napkin/history"), 200, &history)
+	i := slices.IndexFunc(history.Rounds, func(h historyRound) bool { return h.ID == v.ID })
+	if i < 0 || history.Rounds[i].Score != nil || history.Rounds[i].XP != 0 || history.Rounds[i].SelfCheck == nil || *history.Rounds[i].SelfCheck != 100 {
+		t.Fatalf("history: %+v", history.Rounds)
 	}
 }
 

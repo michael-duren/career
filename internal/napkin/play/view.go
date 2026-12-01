@@ -169,7 +169,9 @@ type SummaryRow struct {
 	Points    int    `json:"points"`
 	OpenBook  bool   `json:"openBook"`
 	Skipped   bool   `json:"skipped"`
-	SelfCheck bool   `json:"selfCheck"`
+	// SelfCheck marks a design answer left to the self-check. A skipped design step is not one,
+	// including rows stored as source 'self' before skips were stored as 'auto'.
+	SelfCheck bool `json:"selfCheck"`
 }
 
 // Question projects step i for showing before it is answered. answered is how many steps of the
@@ -321,7 +323,7 @@ func Summarize(answers []Answer, sketch *scenarios.Sketch) RoundSummary {
 	out := RoundSummary{Rows: []SummaryRow{}, Sketch: sketch}
 	var counted []int
 	for i, a := range answers {
-		row := SummaryRow{Index: i, Skill: a.Skill, SkillName: skillName(a.Skill), Score: a.Score, Points: a.Points, OpenBook: a.OpenBook, Skipped: a.Skipped, SelfCheck: a.Source == SourceSelf}
+		row := SummaryRow{Index: i, Skill: a.Skill, SkillName: skillName(a.Skill), Score: a.Score, Points: a.Points, OpenBook: a.OpenBook, Skipped: a.Skipped, SelfCheck: a.Source == SourceSelf && !a.Skipped}
 		out.Rows = append(out.Rows, row)
 		out.XP += a.Points
 		out.OpenBook = out.OpenBook || a.OpenBook

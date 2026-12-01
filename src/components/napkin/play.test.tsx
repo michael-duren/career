@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import type { NapkinProgress, NapkinQuestion, NapkinReveal } from '../../lib/napkin/api';
 import {
   SAMPLE_ANSWER,
+  SAMPLE_DESIGN_QUESTION,
+  SAMPLE_DESIGN_REVEAL,
+  SAMPLE_DESIGN_ROUND,
   SAMPLE_PATH_QUESTION,
   SAMPLE_QUESTION,
   SAMPLE_ROUND,
@@ -11,15 +14,18 @@ import {
   SAMPLE_VISUAL_ROUND,
 } from '../../lib/napkin/samples';
 import { Emphasis } from './Emphasis';
+import { KeyPointFeedback } from './KeyPointFeedback';
 import { NapkinRail } from './NapkinRail';
 import { NapkinStep } from './NapkinStep';
 import { ChoiceAnswer, QuestionHead, ScenarioFacts } from './QuestionParts';
 import { RevealPanel } from './RevealPanel';
 import { RoundSummary } from './RoundSummary';
+import { WrittenAnswer } from './WrittenAnswer';
 
 const render = (node: ReactNode) => renderToStaticMarkup(node);
 const text = (html: string) => html.replace(/<[^>]+>/g, '');
 const noop = () => undefined;
+const saveNoop = () => Promise.resolve(false);
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) throw new Error('sample value missing');
   return value;
@@ -88,6 +94,7 @@ describe('a question', () => {
         focus={null}
         onAnswer={noop}
         onEdit={noop}
+        onSaveTicks={saveNoop}
         onNext={noop}
       />,
     );
@@ -217,7 +224,18 @@ describe('RoundSummary', () => {
     const summary = {
       ...SAMPLE_SUMMARY,
       score: null,
-      rows: [{ ...must(SAMPLE_SUMMARY.rows[0]), skipped: true, selfCheck: true, score: null, points: 0 }],
+      rows: [
+        { ...must(SAMPLE_SUMMARY.rows[0]), skipped: true, score: null, points: 0 },
+        {
+          ...must(SAMPLE_SUMMARY.rows[0]),
+          index: 1,
+          skill: 'design',
+          skillName: 'Design question',
+          skipped: true,
+          score: null,
+          points: 0,
+        },
+      ],
     };
     const out = text(
       render(
@@ -235,6 +253,210 @@ describe('RoundSummary', () => {
     expect(out).toContain('Previewed. Play it for real when ready.');
     expect(out).toContain('skip');
     expect(out).not.toContain('self-check');
+  });
+
+  it('shows a saved self-check in its own stat, apart from the average, and tags its row', () => {
+    const summary = {
+      ...SAMPLE_SUMMARY,
+      selfCheck: 35,
+      rows: [
+        ...SAMPLE_SUMMARY.rows,
+        {
+          index: 1,
+          skill: 'design',
+          skillName: 'Design question',
+          score: 35,
+          points: 0,
+          openBook: false,
+          skipped: false,
+          selfCheck: true,
+        },
+      ],
+    };
+    const html = render(
+      <RoundSummary
+        round={SAMPLE_ROUND}
+        summary={summary}
+        busy={false}
+        takeFocus={false}
+        onAgain={noop}
+        onMixed={noop}
+      />,
+    );
+    const out = text(html);
+    expect(out).toContain('86 avg');
+    expect(out).toContain('Design · self-check35');
+    expect(out).toContain('Design questionself-check');
+    // A self-check score under 70 is not drawn as a miss.
+    expect(html).not.toContain('text-accent');
+  });
+});
+
+describe('the design step', () => {
+  const design = must(SAMPLE_DESIGN_REVEAL.design);
+  const step = (reveal: NapkinReveal | null) =>
+    render(
+      <NapkinStep
+        round={{
+          ...SAMPLE_DESIGN_ROUND,
+          steps: [must(SAMPLE_DESIGN_ROUND.steps[0]), { question: SAMPLE_DESIGN_QUESTION, reveal }],
+        }}
+        index={1}
+        last
+        openBook={false}
+        busy={false}
+        error={null}
+        focus={null}
+        onAnswer={noop}
+        onEdit={noop}
+        onSaveTicks={saveNoop}
+        onNext={noop}
+      />,
+    );
+
+  it('draws the capacity sketch above the prompt, then the text area and its tools', () => {
+    const html = step(null);
+    expect(html.indexOf('aria-label="Your capacity sketch"')).toBeGreaterThan(-1);
+    expect(html.indexOf('aria-label="Your capacity sketch"')).toBeLessThan(
+      html.indexOf('Non-functional requirements: redirects'),
+    );
+    expect(html).toMatch(/<textarea[^>]*rows="8"[^>]*maxLength="3000"[^>]*aria-label="Your answer"/);
+    expect(html).toContain(
+      'placeholder="Talk it through like the interview: which way you scale, the numbers that say so, what you&#x27;d watch."',
+    );
+    expect(text(html)).toContain('0 / 3000');
+    expect(text(html)).toContain('Start 3:00 timer');
+    expect(text(html)).toContain('Done');
+    expect(text(html)).toContain('Show answer');
+    expect(html).not.toContain('aria-label="Answer"');
+  });
+
+  it('keeps Dictate disabled with a dashed border until dictation is set up', () => {
+    const html = render(
+      <WrittenAnswer
+        text=""
+        answered={false}
+        busy={false}
+        takeFocus={false}
+        onText={noop}
+        onDone={noop}
+        onSkip={noop}
+      />,
+    );
+    expect(html).toContain(
+      '<button type="button" disabled="" title="Dictation needs transcription set up" class="ui-btn border-dashed">',
+    );
+    expect(text(html)).toContain('Dictate');
+  });
+
+  it('counts characters as you type', () => {
+    const html = render(
+      <WrittenAnswer
+        text="Scale reads."
+        answered={false}
+        busy={false}
+        takeFocus={false}
+        onText={noop}
+        onDone={noop}
+        onSkip={noop}
+      />,
+    );
+    expect(text(html)).toContain('12 / 3000');
+  });
+
+  it('keeps the answer read-only after Done, with the self-check under it', () => {
+    const html = step(SAMPLE_DESIGN_REVEAL);
+    expect(html).toMatch(/<textarea[^>]*readOnly=""/);
+    expect(text(html)).toContain(must(design.text));
+    expect(text(html)).not.toContain('Start 3:00 timer');
+    expect(text(html)).not.toContain('Show answer');
+    expect(html).toContain('aria-label="Answer"');
+    expect(text(html)).toContain('Tick what you covered');
+  });
+
+  it('hides the empty text area after Show answer and shows the rubric read-only', () => {
+    const skipped: NapkinReveal = {
+      ...SAMPLE_DESIGN_REVEAL,
+      skipped: true,
+      design: { ...design, text: null, ticks: { points: [], flags: [] } },
+    };
+    const html = step(skipped);
+    expect(html).not.toContain('<textarea');
+    const out = text(html);
+    expect(out).toContain('Key points and a model answer');
+    expect(out).toContain('skipped · not scored');
+    expect(out).not.toContain('/100');
+    expect(out).not.toContain('Save self-check');
+    expect(out).toContain(design.model.slice(0, 60));
+    expect(html.match(/type="checkbox"/g)).toHaveLength(10);
+    expect(html.match(/type="checkbox" class="ui-check__input" disabled=""/g)).toHaveLength(10);
+    expect(out).toContain('Finish');
+  });
+});
+
+describe('KeyPointFeedback', () => {
+  const design = must(SAMPLE_DESIGN_REVEAL.design);
+  const feedback = (props: Partial<Parameters<typeof KeyPointFeedback>[0]> = {}) =>
+    render(
+      <KeyPointFeedback
+        design={design}
+        skipped={false}
+        last
+        busy={false}
+        takeFocus={false}
+        onSave={saveNoop}
+        onNext={noop}
+        {...props}
+      />,
+    );
+
+  it('scores the ticks live: ticked weights minus 10 per red flag', () => {
+    const html = feedback();
+    const out = text(html);
+    expect(out).toContain('AI grading is off · check yourself');
+    expect(out).toContain('35/100');
+    expect(out).toContain('Tick what you covered');
+    expect(out).toContain('self-graded · not counted toward XP or unlocks');
+    expect(html.match(/type="checkbox"/g)).toHaveLength(10);
+    expect(html.match(/checked=""/g)).toHaveLength(3);
+    expect(html).not.toContain('disabled=""');
+  });
+
+  it('lists each key point with its concept and weight, and each red flag at −10', () => {
+    const out = text(feedback());
+    expect(out).toContain('Key points · did you say this?');
+    expect(out).toContain('Read-heavy (100:1): scale the read path with cache and read replicas');
+    expect(out).toContain('read scaling25');
+    expect(out).toContain('Red flags · did you say this?');
+    expect(out).toContain('Puts a queue in front of the writes−10');
+    expect(out.match(/−10/g)).toHaveLength(4);
+  });
+
+  it('shows the model answer and the follow-up as a handwritten note', () => {
+    const html = feedback();
+    expect(text(html)).toContain('Model answer');
+    expect(text(html)).toContain(design.model.slice(0, 60));
+    expect(text(html)).toContain('Interviewer follows up');
+    expect(html).toContain(`<p class="ui-note m-0 !text-[18px] leading-[1.35]">${design.followUp}</p>`);
+    expect(text(html)).toContain('Save self-check');
+    expect(text(html)).toContain('Finish');
+  });
+
+  it('locks the ticks once saved and shows the saved score', () => {
+    const html = feedback({ design: { ...design, saved: true, selfScore: 35 }, last: false });
+    const out = text(html);
+    expect(out).toContain('35/100');
+    expect(out).toContain('Self-check saved');
+    expect(out).not.toContain('Save self-check');
+    expect(out).toContain('Next');
+    expect(html.match(/type="checkbox" class="ui-check__input" disabled=""/g)).toHaveLength(10);
+  });
+
+  it('floors the score at 0', () => {
+    const out = text(
+      feedback({ design: { ...design, ticks: { points: [], flags: ['shards_writes', 'write_queue'] } } }),
+    );
+    expect(out).toContain('0/100');
   });
 });
 

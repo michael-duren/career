@@ -1,8 +1,18 @@
 // Pure helpers for the /napkin play page (docs/napkin/spec.md, "Core loop" and "Pages"): where a round
-// stands, the answer field's hints and live preview, the keyboard map and the prompt's **emphasis**.
+// stands, the answer field's hints and live preview, the keyboard map, the prompt's **emphasis**, and the
+// design step's timer and live self-check score.
 // src/components/napkin/NapkinGame.tsx holds the state; everything here is plain data in, data out.
 import { parseAnswer } from '../napkin-units';
-import type { NapkinAnswer, NapkinQuestion, NapkinRound, NapkinTemplate } from './api';
+import type {
+  NapkinAnswer,
+  NapkinDesignReveal,
+  NapkinQuestion,
+  NapkinReveal,
+  NapkinRound,
+  NapkinRoundSummary,
+  NapkinTemplate,
+  NapkinTicks,
+} from './api';
 import { formatUnit } from './format';
 import type { NapkinIconName } from './visuals';
 
@@ -143,6 +153,50 @@ export function summaryNote(score: number | null): string {
   if (score >= 85) return 'Interview-ready on this set. Climb a tier.';
   if (score >= 65) return 'Close. Redo the red rows from memory.';
   return 'Read the worked lines, then run the practice drills on the right.';
+}
+
+/** The most characters a design answer takes (play.MaxDesignAnswer). */
+export const DESIGN_MAX_CHARS = 3000;
+
+/** Points off per red flag ticked (scenarios.RedFlagPenalty). */
+export const RED_FLAG_PENALTY = 10;
+
+/** The optional pacing timer on a design step, and when it turns to the accent. */
+export const DESIGN_TIMER_MS = 180_000;
+export const DESIGN_TIMER_WARN_MS = 30_000;
+
+/**
+ * The live self-check score: the ticked key points' weights minus RED_FLAG_PENALTY per ticked red flag,
+ * floor 0, as the server computes it on save. Unknown or repeated ids add nothing.
+ */
+export function selfCheckScore(rubric: Pick<NapkinDesignReveal, 'points' | 'flags'>, ticked: NapkinTicks): number {
+  const points = new Set(ticked.points);
+  const flags = new Set(ticked.flags);
+  const earned = rubric.points.reduce((sum, point) => sum + (points.has(point.id) ? point.weight : 0), 0);
+  const flagged = rubric.flags.filter(flag => flags.has(flag.id)).length;
+  return Math.max(0, earned - RED_FLAG_PENALTY * flagged);
+}
+
+/** Toggles id in a list of ticked ids, keeping the order ids were ticked in. */
+export const toggleTick = (ids: readonly string[], id: string, on: boolean): string[] =>
+  on ? (ids.includes(id) ? [...ids] : [...ids, id]) : ids.filter(each => each !== id);
+
+/** The timer's reading: "2:59", or "time · wrap up" at zero. */
+export function timerText(left: number): string {
+  if (left <= 0) return 'time · wrap up';
+  const seconds = Math.ceil(left / 1000);
+  return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+/** Replaces step index's reveal, as when a self-check is saved; a new summary replaces the old one. */
+export function applyReveal(
+  game: GameRound,
+  index: number,
+  reveal: NapkinReveal,
+  summary?: NapkinRoundSummary | null,
+): GameRound {
+  const steps = game.round.steps.map((step, i) => (i === index ? { ...step, reveal } : step));
+  return { ...game, round: { ...game.round, steps, summary: summary ?? game.round.summary } };
 }
 
 /** The template that plays the same round again with new numbers. */

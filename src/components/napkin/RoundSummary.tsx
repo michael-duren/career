@@ -90,7 +90,7 @@ export function RoundSummary({
                     <span className="flex flex-wrap items-center gap-1.5">
                       {row.skillName}
                       {row.openBook && <Chip warn>open</Chip>}
-                      {row.selfCheck && !row.skipped && <Chip>self-check</Chip>}
+                      {row.selfCheck && <Chip>self-check</Chip>}
                     </span>
                   </td>
                   <td
