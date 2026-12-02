@@ -62,7 +62,7 @@ func generateGolden(t *testing.T) []goldenStep {
 	out := make([]goldenStep, 0, len(registry)*len(goldenSeeds))
 	for _, s := range Skills() {
 		for _, seed := range goldenSeeds {
-			st, err := Generate(s.ID, seed, napkin.SheetVersion)
+			st, err := Generate(s.ID, seed, napkin.SheetV1)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -70,7 +70,7 @@ func generateGolden(t *testing.T) []goldenStep {
 			for i, o := range st.Options {
 				opts[i] = goldenOption(o)
 			}
-			g := goldenStep{Skill: s.ID, Seed: seed, Version: napkin.SheetVersion, Step: goldenBody{
+			g := goldenStep{Skill: s.ID, Seed: seed, Version: napkin.SheetV1, Step: goldenBody{
 				Kind: st.Kind, Prompt: st.Prompt, Hint: st.Hint, Unit: st.Unit,
 				Answer: st.Answer, Full: st.Full, Zero: st.Zero, Int: goldenInt(st.Int), Options: opts,
 				Path: st.Path, Visuals: st.Visuals, Solution: st.Solution, Know: st.Know,
@@ -86,8 +86,9 @@ func generateGolden(t *testing.T) []goldenStep {
 
 // TestGoldenSteps pins whole generated steps across processes and Go releases: a change in draw
 // order, a formula or the standard library's PCG or Shuffle would change every stored seed's
-// question. Run `go test ./internal/napkin/skills -run TestGoldenSteps -update` after an intended
-// change (which also needs a new sheet version) and review the diff.
+// question. The file pins napkin.SheetV1, the version every skill generator still serves. A change
+// to a generator needs a new sheet version that keeps the old generator for the old versions, as
+// the leaderboard scenario does, and its own golden file.
 func TestGoldenSteps(t *testing.T) {
 	got := generateGolden(t)
 	if *update {

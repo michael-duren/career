@@ -4,8 +4,8 @@ import "testing"
 
 func TestNumbersSheet(t *testing.T) {
 	s := NumbersSheet()
-	if s.Version != SheetVersion || SheetVersion != "2026" {
-		t.Fatalf("version = %q; want 2026", s.Version)
+	if s.Version != SheetVersion || SheetVersion != "2026.2" {
+		t.Fatalf("version = %q; want 2026.2", s.Version)
 	}
 	want := []string{"Conventions", "Latency", "Cache (Redis)", "Database (Postgres / MySQL)", "App server", "Kafka broker"}
 	if len(s.Groups) != len(want) {
@@ -22,6 +22,24 @@ func TestNumbersSheet(t *testing.T) {
 			if r.Label == "" || r.Value == "" {
 				t.Errorf("group %q has an empty row %+v", g.Name, r)
 			}
+		}
+	}
+}
+
+func TestKnownSheetVersion(t *testing.T) {
+	tests := []struct {
+		version string
+		want    bool
+	}{
+		{SheetV1, true},
+		{SheetV2, true},
+		{SheetVersion, true},
+		{"1999", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		if got := KnownSheetVersion(tt.version); got != tt.want {
+			t.Errorf("KnownSheetVersion(%q) = %v; want %v", tt.version, got, tt.want)
 		}
 	}
 }

@@ -695,6 +695,49 @@ func TestNapkinRoundThatCannotBeRebuilt(t *testing.T) {
 	}
 }
 
+// TestNapkinRoundRebuildsWithItsSheetVersion checks that a stored round is rebuilt with the
+// generator of the sheet version it was created with: a SheetV1 leaderboard round keeps its
+// facts after SheetV2 changed what the leaderboard draws, and an unknown version cannot be rebuilt.
+func TestNapkinRoundRebuildsWithItsSheetVersion(t *testing.T) {
+	c, db := newNapkinClient(t)
+	ctx := context.Background()
+	tmpl := play.Template{Kind: play.KindScenario, Scenario: "leaderboard"}
+	var seed uint64
+	var v1, v2 play.Round
+	for ; ; seed++ {
+		var err error
+		v1, err = play.Build(tmpl, seed, napkin.SheetV1, play.Progress{})
+		noErr(t, err)
+		v2, err = play.Build(tmpl, seed, napkin.SheetV2, play.Progress{})
+		noErr(t, err)
+		if !reflect.DeepEqual(v1.Facts, v2.Facts) {
+			break
+		}
+	}
+	for _, tc := range []struct {
+		version string
+		want    play.Round
+	}{{napkin.SheetV1, v1}, {napkin.SheetV2, v2}} {
+		saved, err := db.CreateNapkinRound(ctx, "scenario", "leaderboard", int64(seed), tc.version, len(tc.want.Steps), time.Now())
+		noErr(t, err)
+		var view napkinView
+		c.want(c.get(fmt.Sprintf("/api/napkin/rounds/%d", saved.ID)), 200, &view)
+		want, err := json.Marshal(tc.want.Facts)
+		noErr(t, err)
+		got, err := json.Marshal(view.Facts)
+		noErr(t, err)
+		if string(got) != string(want) {
+			t.Errorf("sheet %s seed %d facts = %s; want %s", tc.version, seed, got, want)
+		}
+	}
+
+	unknown, err := db.CreateNapkinRound(ctx, "scenario", "leaderboard", 1, "1999", len(v1.Steps), time.Now())
+	noErr(t, err)
+	if w := c.get(fmt.Sprintf("/api/napkin/rounds/%d", unknown.ID)); w.Code != 500 || !strings.Contains(w.Body.String(), "can no longer be rebuilt") {
+		t.Fatalf("unknown version: %d %s", w.Code, w.Body.String())
+	}
+}
+
 // TestNapkinDrillUsesItsProgressCutoff checks that a drill regenerates from the answers before
 // its stored cutoff, not from those before it started.
 func TestNapkinDrillUsesItsProgressCutoff(t *testing.T) {

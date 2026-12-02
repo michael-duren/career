@@ -56,7 +56,8 @@ Entries come from the "Numbers to Know" course (2026), plus conventions:
 | Kafka broker | ~1M msgs/s, scale near 800k · 50 TB · ~200k partitions per cluster |
 
 Values in parentheses are the midpoints the latency questions add up. The sheet carries a version
-(`2026`); each round stores the version it used.
+(`2026.2`); each round stores the version it used. A version names the numbers and the generators together:
+`2026.2` has the same numbers as `2026` and changes only the leaderboard scenario's draws.
 
 ### Skills
 
@@ -84,7 +85,7 @@ reason, icon). Ship the four from the POC:
 | URL shortener | light writes need no queue or shard; base62 length; cache sized by ops; DB reads behind a hit rate; app servers from CPU; a ~1.5 ms cache-hit path |
 | Chat app | connections set the server count; message writes past one primary; one Kafka broker is plenty for throughput; ~5 ms in region vs ~100 ms cross region |
 | Ride-share locations | a write rate 50× past Postgres moves to an in-memory geo index; memory is tiny, ops bind; bandwidth is not a factor |
-| Contest leaderboard | 400 GB fits one cache node; viewers' reads set the node count |
+| Contest leaderboard | 400 GB fits one cache node; viewers' reads set the node count, unless 8 TB of contests needs more nodes by memory |
 
 Later candidates: ticket on-sale spike (10×+ peaks), news feed fan-out, rate limiter, metrics ingestion
 (Kafka partitions), video streaming (bandwidth-bound).
@@ -431,7 +432,11 @@ off returns 404 for the pages and API and keeps the data.
 A round is `(kind, template or tier or skill, seed, sheet version)`. The server regenerates the
 questions from these on every request, so generated content is never stored, answers never reach the client before
 it answers, and grading happens on the server. Use a seeded PRNG (`math/rand/v2` with a PCG source).
-The same seed and version must always produce the same round, and a test checks it.
+The same seed and version must always produce the same round, and a test checks it. A stored round is always
+rebuilt with the generators of its own sheet version: a change to what a generator draws or writes gets a new
+version (`napkin.SheetVersion`, the one new rounds use), and the old generator stays for the old versions, so
+stored rounds keep their questions. Golden files pin one round per scenario and version
+(`internal/napkin/scenarios/testdata/<version>/`).
 
 **Client parser for the live preview.** The "= 1.2k/s" preview needs the parser in TypeScript too
 (`src/lib/napkin-units.ts`). The server parses the raw text again and its result is the one that counts. One shared fixture,
@@ -615,11 +620,15 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
   (`scenarios.DesignSkill`) is in no drill's pool, so a late grade cannot change a drill.
 - A stored round that can no longer be regenerated (a template that does not parse, a generator that fails)
   answers 500 "This round can no longer be rebuilt…"; storage failures keep the 503 that asks for a retry.
-- The leaderboard scenario's "What set that count?" step always answers "Operations per second": with its
-  draws (50k–500k contests, 1M or 5M viewers) memory needs at most 2 nodes and ops at least 2, and a tie goes to
-  ops. Drawing inputs where memory wins changes what every stored leaderboard seed generates, so it needs a new
-  sheet version, and the engine regenerates only the current one (`skills.Generate` and `scenarios.Generate`
-  refuse any other). It waits for versioned generators.
+- Generators are versioned by sheet version. `napkin.KnownSheetVersion` lists the versions the engine can
+  rebuild (`2026`, `2026.2`); `skills.Generate` and `scenarios.Generate` refuse any other, which answers the 500
+  above. A scenario keeps its current build and, in `old`, the builds of older versions whose rounds differ; no
+  skill generator has changed, so every version gives the same skill steps.
+- Sheet `2026.2` lets the leaderboard's "What set that count?" step answer "Memory". Under `2026` its draws
+  (50k–500k contests, 1M or 5M viewers) give memory at most 2 nodes and ops at least 2, so the answer was always
+  "Operations per second"; stored `2026` rounds still rebuild that way. `2026.2` adds 2M contests (8 TB, 8 nodes
+  by memory) and 250K viewers (50k reads/s, 1 node by ops). A tie still goes to ops. When memory wins, the
+  capacity sketch and the model answer say so.
 - `GET /api/napkin/rounds/current` answers `{ "round": null }` when nothing is in progress.
 - Dictation (`internal/server/napkin_dictation.go`): `POST /api/napkin/dictation` takes `multipart/form-data` with
   one `audio` part (an `audio/*` type) and answers `{ text }`. The body limit is the 3-minute limit: the clip may be

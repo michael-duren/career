@@ -9,15 +9,39 @@ import (
 	"github.com/michael-duren/career-strategy/internal/napkin/skills"
 )
 
-func leaderboard(r *rand.Rand) Round {
-	contests := pick(r, 50e3, 100e3, 500e3)
+// leaderboardDraws is what one sheet version's leaderboard draws its inputs from.
+type leaderboardDraws struct {
+	contests, viewers []float64
+	// memoryModel words the model answer for memory when memory sets the node count. SheetV1's
+	// draws never let it, so its model answer always credits reads.
+	memoryModel bool
+}
+
+// leaderboardV1 is the prototype's leaderboard: with its draws memory needs at most 2 nodes and
+// ops at least 2, so the bottleneck step always answers ops.
+func leaderboardV1(r *rand.Rand) Round {
+	return leaderboard(r, leaderboardDraws{contests: []float64{50e3, 100e3, 500e3}, viewers: []float64{1e6, 5e6}})
+}
+
+// leaderboardV2 adds 2M contests (8 TB, 8 nodes by memory) and 250K viewers (1 node by ops), so
+// either constraint can set the node count.
+func leaderboardV2(r *rand.Rand) Round {
+	return leaderboard(r, leaderboardDraws{
+		contests:    []float64{50e3, 100e3, 500e3, 2e6},
+		viewers:     []float64{250e3, 1e6, 5e6},
+		memoryModel: true,
+	})
+}
+
+func leaderboard(r *rand.Rand, d leaderboardDraws) Round {
+	contests := pick(r, d.contests...)
 	const (
 		users    = 100e3
 		rowBytes = 40
 		every    = 5
 	)
 	data := contests * users * rowBytes
-	viewers := pick(r, 1e6, 5e6)
+	viewers := pick(r, d.viewers...)
 	reads := viewers / every
 	byMemory := ceilInt(data / napkin.CacheMemoryBytes)
 	byOps := ceilInt(reads / napkin.CacheOpsPerNode)
@@ -46,6 +70,11 @@ func leaderboard(r *rand.Rand) Round {
 	}
 	if fits {
 		dataReason = "fits one node"
+	}
+	memoryBinds := d.memoryModel && byMemory > byOps
+	readsPoint := "Reads dominate"
+	if memoryBinds {
+		readsPoint = "Reads still outnumber writes"
 	}
 
 	steps := []skills.Step{
@@ -118,7 +147,7 @@ func leaderboard(r *rand.Rand) Round {
 		},
 		Points: []KeyPoint{
 			{"hot_sorted_set", "One contest is one sorted set: a hot key, all its writes land on one node", ConceptContention, 25},
-			{"top_n_snapshot", fmt.Sprintf("Reads dominate (~%s): serve a top-N snapshot refreshed about every second, cached or behind a CDN", readRate), ConceptReadScaling, 20},
+			{"top_n_snapshot", fmt.Sprintf("%s (~%s): serve a top-N snapshot refreshed about every second, cached or behind a CDN", readsPoint, readRate), ConceptReadScaling, 20},
 			{"contest_per_node", "Spread contests across nodes; keep each contest whole on one node so ranks stay exact", ConceptPartitioning, 15},
 			{"zrank", "A personal rank is ZRANK, O(log n): cheap per request", ConceptCaching, 10},
 			{"async_scores", "2 s freshness allows async score updates through a queue", ConceptAsync, 15},
@@ -129,13 +158,22 @@ func leaderboard(r *rand.Rand) Round {
 			{"order_by", "Runs ORDER BY on the database for every view"},
 			{"strong_consistency", "Requires strong consistency for every viewer"},
 		},
-		Model: fmt.Sprintf("Reads dominate: %s viewers refreshing every 5 s is about %s, so the read path decides the node count (%d), not the %s of data. "+
-			"The contention is that one contest is one sorted set, so its writes all land on one node; at a 100k-user contest that's still modest, so I keep each contest whole on one node and spread contests across nodes. "+
-			"Most viewers want the top of the board, so I'd publish a top-N snapshot every second and cache it, and answer personal ranks with ZRANK. "+
-			"Two seconds of freshness lets submissions update scores asynchronously through a queue. "+
+		Model: leaderboardLead(memoryBinds, viewerCount, readRate, dataSize, nodes, byOps) +
+			"The contention is that one contest is one sorted set, so its writes all land on one node; at a 100k-user contest that's still modest, so I keep each contest whole on one node and spread contests across nodes. " +
+			"Most viewers want the top of the board, so I'd publish a top-N snapshot every second and cache it, and answer personal ranks with ZRANK. " +
+			"Two seconds of freshness lets submissions update scores asynchronously through a queue. " +
 			"I'd watch the hottest node's ops/s, p99 and replica lag.",
-			viewerCount, readRate, nodes, dataSize),
 		FollowUp: "The biggest contest grows to 1M users. Does one sorted set still work?",
 	}
 	return Round{Facts: facts, Steps: steps, Sketch: sketch, Design: design}
+}
+
+// leaderboardLead is the model answer's first sentence: which constraint set the node count.
+func leaderboardLead(memory bool, viewerCount, readRate, dataSize string, nodes, byOps int) string {
+	if memory {
+		return fmt.Sprintf("Memory decides the node count: %s of data at about 1 TB a node needs %d, more than the %d that %s of reads need, so I shard by contest. ",
+			dataSize, nodes, byOps, readRate)
+	}
+	return fmt.Sprintf("Reads dominate: %s viewers refreshing every 5 s is about %s, so the read path decides the node count (%d), not the %s of data. ",
+		viewerCount, readRate, nodes, dataSize)
 }
