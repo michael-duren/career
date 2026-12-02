@@ -249,7 +249,8 @@ func Fixed(n float64, d int) string {
 func Superscript(n int) string { return superscript.Replace(strconv.Itoa(n)) }
 
 // scaled picks the largest step n reaches (steps run largest first, then base with no scaling) and
-// moves up one step when the value rounds to 1000, so 999,999 reads "1M", not "1000k".
+// moves up one step when the value rounds to 1000, so 999,999 reads "1M", not "1000k". The largest
+// step has none above it: 999.6e12 stays "1000T".
 func scaled(n float64, steps []scaleStep, base string) string {
 	all := slices.Concat(steps, []scaleStep{{1, base}})
 	i := len(all) - 1

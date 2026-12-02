@@ -231,8 +231,37 @@ func TestNapkinProgressCutoff(t *testing.T) {
 	if err = s.SaveNapkinAnswer(ctx, r.ID, 1, play.Answer{Skill: "nic", Tier: 1, Score: new(10), Source: play.SourceAuto, Status: play.StatusFinal}); err != nil {
 		t.Fatal(err)
 	}
+	other, err := s.CreateNapkinRound(ctx, "drill", "tier:1", 3, "2026", 1, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if before, err = s.NapkinAnswers(ctx, &got.cutoff); err != nil || len(before) != 1 {
 		t.Fatal("an answer stored after the cutoff must be after it:", before, err)
+	}
+
+	// An answer whose transaction began before the cutoff but inserts after it is timed after it:
+	// answers take clock_timestamp(), not the transaction start.
+	early, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rollback(early)
+	var began time.Time
+	if err = early.QueryRowContext(ctx, "SELECT now()").Scan(&began); err != nil {
+		t.Fatal(err)
+	}
+	late, err := s.NapkinProgressCutoff(ctx)
+	if err != nil || !began.Before(late) {
+		t.Fatal("cutoff", late, "transaction began", began, err)
+	}
+	if _, err = early.ExecContext(ctx, "INSERT INTO napkin_answers(round_id, step_index, skill, tier, score) VALUES($1, 0, 'nic', 1, 50)", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = early.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if before, err = s.NapkinAnswers(ctx, &late); err != nil || len(before) != 2 {
+		t.Fatal("an answer inserted after the cutoff must be after it, whenever its transaction began:", before, err)
 	}
 
 	round, err := s.CreateNapkinRound(ctx, "drill", "tier:1", 2, "2026", 8, got.cutoff)

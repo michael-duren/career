@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -34,12 +35,17 @@ func (s *Store) NapkinProgressCutoff(ctx context.Context) (time.Time, error) {
 		return time.Time{}, err
 	}
 	defer rollback(tx)
+	// A stuck writer must not hold every round start, and the lock must not queue answer saves
+	// behind it for long.
+	if _, err = tx.ExecContext(ctx, "SET LOCAL lock_timeout = '5s'"); err != nil {
+		return time.Time{}, fmt.Errorf("napkin progress cutoff: %w", err)
+	}
 	if _, err = tx.ExecContext(ctx, "LOCK TABLE napkin_answers IN SHARE MODE"); err != nil {
-		return time.Time{}, err
+		return time.Time{}, fmt.Errorf("napkin progress cutoff: lock answers: %w", err)
 	}
 	var cutoff time.Time
 	if err = tx.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&cutoff); err != nil {
-		return time.Time{}, err
+		return time.Time{}, fmt.Errorf("napkin progress cutoff: %w", err)
 	}
 	return cutoff, tx.Commit()
 }

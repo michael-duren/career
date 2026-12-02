@@ -3,9 +3,9 @@
 // submitted answer, computes progress from stored answers, and projects rounds into the API's
 // response types. Like the rest of internal/napkin it has no database or HTTP.
 //
-// A round's questions are never stored. A drill's skills are drawn with weights from the progress
-// made before the round started, so the same seed, sheet version and earlier answers always give
-// the same round.
+// A round's questions are never stored. A drill's skills are drawn with weights from the answers
+// stored before the round's progress cutoff, so the same seed, sheet version and earlier answers
+// always give the same round.
 package play
 
 import (

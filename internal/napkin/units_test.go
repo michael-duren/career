@@ -114,6 +114,10 @@ func TestFormatUnit(t *testing.T) {
 		{999.6e9, UnitBitrate, "1 Tbps"},
 		{999.6, UnitMs, "1 s"},
 		{999.4, UnitMs, "999 ms"},
+		{999.5, UnitMs, "1 s"},
+		{999.5, UnitCount, "1k"},
+		{999_500, UnitCount, "1M"},
+		{-999.5, UnitCount, "-999"},
 		{7, UnitInt, "7"},
 		{7.5, UnitInt, "7.5"},
 	}

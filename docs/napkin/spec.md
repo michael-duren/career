@@ -324,7 +324,8 @@ thoughts:
   (`weight = 1 + (100 − avg) / 25`, unanswered counts as 55), never the same skill twice in a row.
   **Mixed drill** draws from every unlocked tier.
 - **Header stats:** XP, answered, accuracy (last 40), highest tier open.
-- **Scenario answers** count like drill answers, at tier 5: a scenario's number and decision steps feed the
+- **Scenario answers** count like drill answers, at tier 5 (the design step too, once Claude grades it): a
+  scenario's number and decision steps feed the
   skill scores of the skills they use (so they move drill weights and the weakest-skills list), accuracy, and XP
   at the tier 5 multiplier. A scenario chains the same skills under interview conditions, so an answer there is
   as good a sign of the skill as one in a drill, and the higher multiplier pays for the harder setting. They sit
@@ -603,7 +604,8 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
   (migration `041`), so a round regenerates the same way however many answers come later. The cutoff is read
   under a brief `SHARE` lock on `napkin_answers`, which waits for answers being written, and answers take
   `clock_timestamp()` when inserted, so an answer that commits during a round start lands wholly before or
-  after its cutoff. Grades that land later change only tier 5 answers, which no drill draws from.
+  after its cutoff. Only design steps are graded after they are stored, and their skill
+  (`scenarios.DesignSkill`) is in no drill's pool, so a late grade cannot change a drill.
 - A stored round that can no longer be regenerated (a template that does not parse, a generator that fails)
   answers 500 "This round can no longer be rebuilt…"; storage failures keep the 503 that asks for a retry.
 - The leaderboard scenario's "What set that count?" step always answers "Operations per second": with its

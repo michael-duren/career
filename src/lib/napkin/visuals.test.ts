@@ -43,6 +43,10 @@ describe('formatters', () => {
     [formatBits(999.6e9), '1 Tbps'],
     [formatMs(999.6), '1 s'],
     [formatMs(999.4), '999 ms'],
+    [formatMs(999.5), '1 s'],
+    [formatCount(999.5), '1k'],
+    [formatCount(999_500), '1M'],
+    [formatCount(-999.5), '-999'],
     [formatUnit(7, 'int'), '7'],
     [formatUnit(2e6, 'count'), '2M'],
   ])('%s is %s', (got, want) => {

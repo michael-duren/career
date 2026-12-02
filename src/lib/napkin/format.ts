@@ -20,7 +20,8 @@ export function sig(n: number): string {
 }
 
 // scaled picks the largest step n reaches (steps run largest first, then base with no scaling) and
-// moves up one step when the value rounds to 1000, so 999,999 reads "1M", not "1000k".
+// moves up one step when the value rounds to 1000, so 999,999 reads "1M", not "1000k". The largest
+// step has none above it: 999.6e12 stays "1000T".
 function scaled(n: number, steps: readonly (readonly [number, string])[], base = ''): string {
   const all: readonly (readonly [number, string])[] = [...steps, [1, base]];
   let i = all.findIndex(([value]) => Math.abs(n) >= value);

@@ -139,7 +139,9 @@ func (s *Server) startNapkinRound(w http.ResponseWriter, r *http.Request) {
 	seed := binary.LittleEndian.Uint64(seedBytes[:])
 	built, err := play.Build(t, seed, napkin.SheetVersion, progress)
 	if err != nil {
-		failure(w, err)
+		// A generator failure is not a storage hiccup: a retry would not help.
+		log.Printf("napkin: build %s round: %v", t.String(), err)
+		respondError(w, 500, "This round can't be built. Start another round.")
 		return
 	}
 	saved, err := s.db.CreateNapkinRound(r.Context(), string(t.Kind), t.String(), int64(seed), napkin.SheetVersion, len(built.Steps), cutoff)

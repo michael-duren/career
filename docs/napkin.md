@@ -142,7 +142,8 @@ While the module is off, its pages and `/api/napkin` answer 404, Home hides its 
 ## API
 
 All routes need the session; writes need the configured `Origin`. Questions never carry their answers: the server
-regenerates a round from `(kind, template, seed, sheet version)` on every request and grades on the server.
+regenerates a round from `(kind, template, seed, sheet version)`, and a drill also from the answers before its
+progress cutoff, on every request and grades on the server.
 
 | Method | Path | Does |
 |---|---|---|
