@@ -14,6 +14,7 @@ import { NotesList } from './NotesList';
 import { Button, Label, buttonClassName } from './ui';
 import type { BookType } from '../lib/books';
 import { pauseSync, queuedClips, removeClip, syncClips, takesForThought, type QueuedClip } from '../lib/running-queue';
+import { readJSON } from '../lib/http';
 
 // The editor's controls use the Architect tokens and button primitive (docs/redesign/design-system.md).
 const field =
@@ -66,7 +67,7 @@ async function listEntries(kind: EntryKind): Promise<EntryResult[]> {
   do {
     const response = await fetch(`/api/entries/${kind}?limit=100&offset=${String(offset)}`, { cache: 'no-store' });
     if (response.status === 401) signInAgain();
-    const page: unknown = await response.json();
+    const page = await readJSON(response, FAILED);
     if (!response.ok) throw new Error(errorText(page) ?? FAILED);
     if (typeof page !== 'object' || page === null || !('entries' in page) || !Array.isArray(page.entries)) {
       throw new Error(FAILED);
@@ -90,7 +91,7 @@ async function request(kind: EntryKind, method = 'GET', input?: unknown, id?: st
         },
   );
   if (response.status === 401) signInAgain();
-  const result: unknown = await response.json();
+  const result = await readJSON(response, FAILED);
   if (!response.ok) throw Object.assign(new Error(errorText(result) ?? FAILED), { status: response.status });
   return result;
 }
@@ -614,7 +615,7 @@ export function WorkspaceEditor({ kind, initialId }: { kind: EntryKind; initialI
     if (response.status === 401) signInAgain();
     // Without stored clips, only takes addressed to the thought would join it.
     if (response.status === 404) return takesForThought(queued, noteId, [], 0);
-    const result: unknown = await response.json().catch(() => ({}));
+    const result = await readJSON(response, 'Could not check this thought for unsent takes. Please retry.');
     const groupWindowMs =
       typeof result === 'object' && result !== null && 'groupWindowMs' in result ? result.groupWindowMs : undefined;
     if (!response.ok || typeof groupWindowMs !== 'number')

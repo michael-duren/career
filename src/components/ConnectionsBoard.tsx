@@ -47,6 +47,7 @@ import { CatchUpBoard } from './CatchUpBoard';
 import { formatDate } from '../lib/format';
 import { localDate } from '../lib/workspace';
 import { cn } from '../lib/utils';
+import { readJSON } from '../lib/http';
 
 // The People page (docs/redesign/pages/people.md; docs/redesign/reference/desktop/ARC-Connections.html,
 // ARC-CatchUp.html and docs/redesign/reference/mobile/M-Connections.html): every person, the catch-up queue and where the
@@ -115,12 +116,9 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
     location.assign(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`);
     throw new Error('Session expired.');
   }
-  if (!response.ok) {
-    // A proxy error page is not JSON; fall back to the generic message rather than a SyntaxError.
-    const body: unknown = await response.json().catch(() => ({}));
-    throw new Error(errorText(body) ?? 'Request failed. Please retry.');
-  }
-  return (await response.json()) as T;
+  const body = await readJSON(response, 'Request failed. Please retry.');
+  if (!response.ok) throw new Error(errorText(body) ?? 'Request failed. Please retry.');
+  return body as T;
 }
 
 const companyHref = (slug: string) => `/companies/${slug.split('/').map(encodeURIComponent).join('/')}`;

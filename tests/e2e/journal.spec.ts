@@ -355,6 +355,24 @@ test('when goal hours fail the line says so instead of claiming no hours', async
   await expect(article.getByText('No hours logged this week')).toHaveCount(0);
 });
 
+test('a list load that fails with a non-JSON error page shows the fallback message', async ({ page }) => {
+  await mockJournal(page);
+  await page.route('**/api/entries/week?view=detail**', route =>
+    route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }),
+  );
+  await page.goto('/journal');
+  await expect(page.locator('main').getByRole('alert')).toContainText('Request failed. Please retry.');
+});
+
+test('goal hours that fail with a non-JSON error page say the hours could not load', async ({ page }) => {
+  await mockJournal(page);
+  await page.route('**/api/scheduler/goal-hours', route =>
+    route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }),
+  );
+  await page.goto('/journal');
+  await expect(page.locator('main article').getByText('Goal hours could not load.')).toBeVisible();
+});
+
 test('a save that conflicts keeps the editor and the text, and can save over the newer revision', async ({ page }) => {
   const { saves, calls } = await mockJournal(page, { conflicts: 1 });
   await page.goto('/journal');

@@ -23,6 +23,7 @@ import {
   buttonClassName,
   type SegmentedTab,
 } from './ui';
+import { readJSON } from '../lib/http';
 
 // The Companies page (docs/redesign/pages/companies.md): target companies as cards on desktop
 // and rows on phones, with a priority filter, search, and edit/delete on every company. Steps,
@@ -127,7 +128,7 @@ export function CompanyGrid() {
             location.assign(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`);
             return;
           }
-          const value: unknown = await response.json().catch(() => ({}));
+          const value = await readJSON(response, LOAD_FAILED);
           if (!response.ok) throw new Error(errorText(value) ?? LOAD_FAILED);
           const page = entryPage(value);
           entries.push(...page.entries);
@@ -188,7 +189,7 @@ export function CompanyGrid() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: company.slug, revision }),
       });
-      const result: unknown = await response.json().catch(() => ({}));
+      const result = await readJSON(response, 'Could not delete. Please retry.');
       if (!response.ok) throw new Error(errorText(result) ?? 'Could not delete. Please retry.');
       setCompanies(current => current?.filter(item => item.slug !== company.slug));
       setStatus(`${company.title} deleted.`);

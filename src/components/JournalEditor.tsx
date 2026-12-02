@@ -3,6 +3,7 @@ import MarkdownPreview from './MarkdownPreview';
 import { Button, Label } from './ui';
 import { weekRange } from '../lib/journal';
 import type { JournalWeek, PersonalJournalEntry } from '../lib/workspace';
+import { readJSON } from '../lib/http';
 
 export type JournalKind = 'week' | 'personal';
 export interface JournalItem<T> {
@@ -79,7 +80,7 @@ export async function journalRequest<T>(kind: JournalKind, method: 'POST' | 'DEL
     body: JSON.stringify(input),
   });
   if (response.status === 401) signInAgain();
-  const result: unknown = await response.json().catch(() => ({}));
+  const result = await readJSON(response, 'Request failed. Please retry.');
   if (!response.ok) throw new RequestError(errorText(result) ?? 'Request failed. Please retry.', response.status);
   // The response is the server's own type, trusted as before.
   return result as T;
@@ -92,7 +93,7 @@ export async function fetchEntry<T extends JournalEntry>(
   const response = await fetch(`/api/entries/${kind}?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
   if (response.status === 401) signInAgain();
   if (response.status === 404) return null;
-  const result: unknown = await response.json().catch(() => ({}));
+  const result = await readJSON(response, 'This entry could not load.');
   if (!response.ok) throw new RequestError(errorText(result) ?? 'This entry could not load.', response.status);
   // Only the { entry, revision } envelope is checked; the entry is the server's own type.
   if (typeof result !== 'object' || result === null || !('entry' in result) || !('revision' in result)) {

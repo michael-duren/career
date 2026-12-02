@@ -265,3 +265,22 @@ test('a delete that fails with a non-JSON error page keeps the company and says 
     });
   }
 });
+
+test('a company page whose load fails with a non-JSON error page shows the fallback message', async ({
+  page,
+  baseURL,
+}) => {
+  const { slug, revision } = await createCompany(page, defined(baseURL, 'baseURL'), 'Proxy Co');
+  try {
+    await page.route('**/api/entries/company?id=*', route =>
+      route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }),
+    );
+    await page.goto(`/companies/${slug}`);
+    await expect(page.locator('main').getByRole('alert')).toHaveText('Could not load this page.');
+  } finally {
+    await page.request.delete('/api/entries/company', {
+      headers: { Origin: defined(baseURL, 'baseURL') },
+      data: { id: slug, revision },
+    });
+  }
+});

@@ -339,3 +339,16 @@ test('play: takes play in order, pressing again stops, one row at a time, no-aud
     main.getByRole('button', { name: "Couldn't play thought from NOV 20 at 9:00 AM. Try again" }),
   ).toBeVisible();
 });
+
+test('play: a status request that fails with a non-JSON error page shows the error label', async ({ page }) => {
+  await mockThoughts(page);
+  await page.route('**/api/running/t-old-1/status', route =>
+    route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }),
+  );
+  await page.goto('/audio-thoughts');
+  const main = page.locator('main');
+  await main.getByRole('button', { name: 'Play thought from NOV 19 at 9:00 AM' }).click();
+  await expect(
+    main.getByRole('button', { name: "Couldn't play thought from NOV 19 at 9:00 AM. Try again" }),
+  ).toBeVisible();
+});
