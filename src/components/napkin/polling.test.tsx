@@ -42,6 +42,7 @@ function stubFetch(round: NapkinRound, step: (method: string) => Reply) {
     calls.push({ path, method });
     let reply: Reply = { status: 404, body: { error: 'not in this test' } };
     if (path === '/api/napkin/rounds/current') reply = { status: 200, body: { round } };
+    else if (path === `/api/napkin/rounds/${String(round.id)}`) reply = { status: 200, body: round };
     else if (path === STEP || path === `${STEP}/ticks`) reply = step(method);
     return Promise.resolve(new Response(JSON.stringify(reply.body), { status: reply.status }));
   });
@@ -228,5 +229,29 @@ describe('a tick sent while Claude grades', () => {
     await advance(10);
     expect(stepCalls()).toBe(1);
     expect(alerts().join(' ')).not.toContain('ticks');
+  });
+
+  it('resumes polling stopped by a 4xx when the tick answers 409', async () => {
+    let lost = true;
+    const { stepCalls } = stubFetch(pendingRound(SAMPLE_PENDING_DESIGN), method => {
+      if (method === 'POST') return { status: 409, body: { error: 'These ticks are locked' } };
+      return lost
+        ? { status: 404, body: { error: 'Round not found' } }
+        : { status: 200, body: { question, reveal: withDesign(SAMPLE_FAILED_DESIGN) } };
+    });
+    await mount();
+    await advance(GRADING_POLL_MS);
+    expect(alerts().join(' ')).toContain('Reload the page');
+    lost = false;
+    const box = container.querySelector<HTMLInputElement>('section[aria-label="Key points"] input[type="checkbox"]');
+    if (!box) throw new Error('no key point to tick');
+    await act(async () => {
+      box.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await advance(10);
+    expect(stepCalls()).toBe(2);
+    expect(alerts().join(' ')).not.toContain('Reload the page');
+    expect(container.textContent).toContain('Grading failed');
   });
 });
