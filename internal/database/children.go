@@ -106,7 +106,8 @@ func readChildren(ctx context.Context, q queryer, kind string, e Entity) error {
 func readWeekMetrics(ctx context.Context, q queryer, id any, e Entity) error {
 	hours := map[string]any{}
 	e["hours"] = hours
-	// targets is nil unless the week has targets.
+	// targets is nil unless the week has targets; stray target values on a
+	// week without targets are dropped so its export stays unchanged.
 	var targets map[string]any
 	if e["_targetsPresent"] == true {
 		targets = map[string]any{}
@@ -127,7 +128,7 @@ func readWeekMetrics(ctx context.Context, q queryer, id any, e Entity) error {
 		if h.Valid {
 			hours[k] = h.Float64
 		}
-		if t.Valid {
+		if t.Valid && targets != nil {
 			targets[k] = t.Float64
 		}
 	}
