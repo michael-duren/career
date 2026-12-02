@@ -127,7 +127,7 @@ export function CompanyGrid() {
             location.assign(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`);
             return;
           }
-          const value: unknown = await response.json();
+          const value: unknown = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(errorText(value) ?? LOAD_FAILED);
           const page = entryPage(value);
           entries.push(...page.entries);

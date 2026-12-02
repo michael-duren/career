@@ -115,9 +115,12 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
     location.assign(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`);
     throw new Error('Session expired.');
   }
-  const result: unknown = await response.json();
-  if (!response.ok) throw new Error(errorText(result) ?? 'Request failed. Please retry.');
-  return result as T;
+  if (!response.ok) {
+    // A proxy error page is not JSON; fall back to the generic message rather than a SyntaxError.
+    const body: unknown = await response.json().catch(() => ({}));
+    throw new Error(errorText(body) ?? 'Request failed. Please retry.');
+  }
+  return (await response.json()) as T;
 }
 
 const companyHref = (slug: string) => `/companies/${slug.split('/').map(encodeURIComponent).join('/')}`;

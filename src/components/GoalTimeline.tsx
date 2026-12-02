@@ -172,11 +172,11 @@ export function GoalTimeline() {
       fetch('/api/scheduler/goal-hours', { cache: 'no-store' }),
     ])
       .then(async ([response, hoursResponse]) => {
-        const body: unknown = await response.json();
+        const body: unknown = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(errorText(body) ?? `Request failed (${String(response.status)})`);
         const result = goalList(body);
         // Logged hours are supplementary; the timeline stays editable without them.
-        if (hoursResponse.ok) setLogged(loggedHours(await hoursResponse.json()));
+        if (hoursResponse.ok) setLogged(loggedHours(await hoursResponse.json().catch(() => ({}))));
         setGoals(result.goals);
         setRevisions(result.revisions);
         setLoaded(true);
@@ -271,7 +271,7 @@ export function GoalTimeline() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ goal, revision: revisions[goal.id] ?? null }),
       });
-      const body: unknown = await response.json();
+      const body: unknown = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(errorText(body) ?? `Request failed (${String(response.status)})`);
       const result = savedGoal(body);
       setGoals(current => [...current.filter(item => item.id !== result.goal.id), result.goal]);
@@ -319,7 +319,7 @@ export function GoalTimeline() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: goal.id, revision: revisions[goal.id] }),
       });
-      const body: unknown = await response.json();
+      const body: unknown = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(errorText(body) ?? `Request failed (${String(response.status)})`);
       setGoals(current => current.filter(item => item.id !== goal.id));
       setRevisions(current => Object.fromEntries(Object.entries(current).filter(([id]) => id !== goal.id)));

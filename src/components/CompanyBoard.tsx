@@ -127,7 +127,7 @@ export function CompanyBoard({ initialCompany, initialRevision, detailSlug }: Pr
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ revision: revisions[slug], entry: change(company) }),
       });
-      const result: unknown = await response.json();
+      const result: unknown = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(errorText(result) ?? 'Could not save. Please retry.');
       const saved = envelope(result, 'Could not save. Please retry.');
       setCompanies(current => current.map(item => (item.slug === slug ? saved.entry : item)));
@@ -156,7 +156,7 @@ export function CompanyBoard({ initialCompany, initialRevision, detailSlug }: Pr
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: slug, revision: revisions[slug] }),
       });
-      const result: unknown = await response.json();
+      const result: unknown = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(errorText(result) ?? 'Could not delete. Please retry.');
       window.dispatchEvent(new Event('workspace-saved'));
       // Release the lock first so the beforeunload guard doesn't prompt on the way out.
@@ -177,7 +177,7 @@ export function CompanyBoard({ initialCompany, initialRevision, detailSlug }: Pr
     setError('');
     try {
       const response = await fetch(`/api/entries/company?id=${encodeURIComponent(detailSlug)}`, { cache: 'no-store' });
-      const result: unknown = await response.json();
+      const result: unknown = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(errorText(result) ?? 'Could not load companies.');
       const loaded = envelope(result, 'Could not load companies.');
       setCompanies([loaded.entry]);

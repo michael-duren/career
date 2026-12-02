@@ -509,6 +509,15 @@ test('the weekly target only accepts 1 to 50', async ({ page }) => {
   expect(calls.filter(c => c.path === '/settings')).toEqual([]);
 });
 
+test('a non-JSON error page on load shows the fallback message', async ({ page }) => {
+  await mockPeople(page);
+  await page.route('**/api/connections', route =>
+    route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }),
+  );
+  await page.goto('/connections');
+  await expect(page.locator('main').getByRole('alert')).toHaveText('Request failed. Please retry.');
+});
+
 test('a failed queue load shows an alert and keeps the rest of the page', async ({ page }) => {
   await mockPeople(page);
   await page.route('**/api/connections/queue', route => route.fulfill({ status: 500, json: { error: 'boom' } }));

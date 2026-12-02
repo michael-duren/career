@@ -122,6 +122,25 @@ test.describe('desktop', () => {
     expect(saved.length).toBe(1);
   });
 
+  test('a save that fails with a non-JSON error page shows the status', async ({ page }) => {
+    await mockGoals(page);
+    await page.route('**/api/goals', route =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' })
+        : route.fallback(),
+    );
+    await page.goto('/timeline');
+    const main = page.locator('main');
+    const span = main.getByRole('button', { name: /^Apply to companies: / });
+    const box = await boxOf(span);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+    // The page banner and the reopened draft dialog both show the error.
+    await expect(main.getByRole('alert').first()).toContainText('Request failed (502)');
+  });
+
   test('a goal spanning the whole axis keeps its tag inside the timeline', async ({ page }) => {
     await mockGoals(page, [
       goal('all', 'Whole year', 'active', day(-150), day(150), [{ id: 'x', title: 'X', done: false }]),
