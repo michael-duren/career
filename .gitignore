@@ -24,6 +24,7 @@ pnpm-debug.log*
 /test-results/
 /playwright-report/
 /test-results-visual/
+/test-results-screenshots/
 /playwright-report-visual/
 /playwright/.auth/
 

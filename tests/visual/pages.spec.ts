@@ -3,7 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { napkinSchemas } from '../../src/lib/napkin/api.ts';
 import { THEMES } from '../../src/lib/theme.ts';
-import { defined } from '../e2e/helpers.ts';
+import { preparePage, settle } from './page-helpers.ts';
 import {
   SAMPLE_DESIGN_ROUND,
   SAMPLE_GRADED_ROUND,
@@ -15,7 +15,7 @@ import {
 // Every page at desktop and phone size in every theme, against tests/visual/workspace.json.
 // Run with scripts/visual-tests.sh (see playwright.visual.config.ts and docs/developer.md).
 //
-// Determinism: the browser clock is frozen at NOW (the fixture's dates are relative to
+// Determinism: the browser clock is frozen at NOW (page-helpers.ts; the fixture's dates are relative to
 // it), the time zone is the scheduler's, outside requests are blocked, company logos
 // answer 404 (initials), and each page waits for its data, fonts and images before the
 // shot. The server keeps its real clock (Leetgrinder's day, the scheduler's capacity and
@@ -26,9 +26,6 @@ import {
 // them against NOW.
 //
 // "phone" is a 390px Desktop Chrome viewport (no touch emulation), like ui-check.
-
-// Wednesday of the fixture's week (tests/visual/workspace.json).
-const NOW = new Date('2026-11-18T10:30:00-06:00');
 
 const VIEWPORTS = [
   { name: 'desktop', size: { width: 1280, height: 800 } },
@@ -130,26 +127,6 @@ async function growToContent(page: Page, size: { width: number; height: number }
   ).toBeLessThanOrEqual(height);
 }
 
-async function settle(page: Page) {
-  await page.waitForLoadState('networkidle');
-  await expect(page.locator('body')).not.toContainText(/Loading[\w ]*…/);
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    // Lazy images below the first screen would never start loading.
-    for (const img of document.images) img.loading = 'eager';
-    await Promise.all(
-      [...document.images]
-        .filter(img => !img.complete)
-        .map(
-          img =>
-            new Promise(done => {
-              img.onload = img.onerror = done;
-            }),
-        ),
-    );
-  });
-}
-
 for (const theme of THEMES) {
   for (const viewport of VIEWPORTS) {
     test.describe(`${theme} ${viewport.name}`, () => {
@@ -158,18 +135,7 @@ for (const theme of THEMES) {
       for (const shot of PAGES) {
         test(shot.name, async ({ page, baseURL, context }) => {
           if (shot.signedOut) await context.clearCookies();
-          await context.route(
-            url => url.origin !== new URL(defined(baseURL, 'baseURL')).origin,
-            route => route.abort(),
-          );
-          // No logos: they come from an outside favicon service; every company shows its initials.
-          await context.route('**/api/companies/logo?**', route => route.fulfill({ status: 404, body: '' }));
-          for (const [url, json] of Object.entries(shot.routes ?? {}))
-            await context.route(url, route => route.fulfill({ json }));
-          await page.clock.setFixedTime(NOW);
-          await page.addInitScript(name => {
-            localStorage.setItem('career-theme', name);
-          }, theme);
+          await preparePage(page, context, baseURL, theme, shot.routes);
 
           await page.goto(shot.path);
           await settle(page);

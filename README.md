@@ -17,6 +17,8 @@ Then open http://localhost:8080 and log in with `admin` / `password123`. See the
 
 ## Features
 
+The [feature guide](docs/features.md) shows each feature with screenshots and how to use it.
+
 ### Home
 
 The home page (`/`) shows today at a glance. Its core is today's todo list: the goal sessions planned for today in the weekly

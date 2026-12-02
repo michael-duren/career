@@ -13,12 +13,14 @@
 #   scripts/visual-tests.sh -g timeline          # any other Playwright arguments
 #
 # Needs Docker (with --network host, so Linux), Go and Node. Set
-# VISUAL_SKIP_BUILD=1 to reuse an existing dist/.
+# VISUAL_SKIP_BUILD=1 to reuse an existing dist/. VISUAL_CONFIG picks another
+# Playwright config for the same harness (scripts/feature-screenshots.sh uses it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 
 pw_version=$(node -p "require('@playwright/test/package.json').version")
+config=${VISUAL_CONFIG:-playwright.visual.config.ts}
 image=${VISUAL_PLAYWRIGHT_IMAGE:-mcr.microsoft.com/playwright:v$pw_version-noble}
 pg_port=${VISUAL_PG_PORT:-55433}
 port=${VISUAL_PORT:-18999}
@@ -89,4 +91,4 @@ done
 docker run --rm --network host --ipc host --user "$(id -u):$(id -g)" \
   -e HOME=/tmp -e CI -e TEST_BASE_URL -e AUTH_USERNAME -e TEST_AUTH_PASSWORD \
   -v "$root:/work" -w /work "$image" \
-  npx playwright test -c playwright.visual.config.ts "$@"
+  npx playwright test -c "$config" "$@"
