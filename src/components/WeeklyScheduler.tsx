@@ -382,7 +382,7 @@ export function WeeklyScheduler() {
   }
   // The draft with a pending start edit's end-after-start rule applied, shown in the editor too.
   function commitStart(value: SessionDraft, owner: SchedulerWeek) {
-    if (!startEdited.current) return value;
+    if (!startEdited.current || mutationPending.current) return value;
     startEdited.current = false;
     const next = withEndAfterStart(value, owner);
     if (next !== value) setDraft(next);

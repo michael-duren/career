@@ -532,7 +532,7 @@ test('typing a start time key by key moves the end from the finished time', asyn
   await start.blur();
   await expect(dialog.getByLabel('End time')).toHaveValue('12:30');
 
-  // Saving with Enter commits the start without a blur. 10:30 is a complete value on the way to 10:00.
+  // Saving with Enter commits the start without a blur. The hour digits complete a value before the minutes do.
   await dialog.getByLabel('End time').fill('10:00');
   await start.focus();
   await start.pressSequentially('1000', { delay: 50 });
