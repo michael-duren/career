@@ -159,6 +159,34 @@ describe('failed polls', () => {
     expect(stepCalls()).toBe(POLL_ALERT_AFTER + 1);
   });
 
+  it('clears the alert once a poll gets through again', async () => {
+    let failing = true;
+    const { stepCalls } = stubFetch(pendingRound(SAMPLE_PENDING_DESIGN), () =>
+      failing
+        ? { status: 503, body: { error: 'down' } }
+        : { status: 200, body: { question, reveal: withDesign(SAMPLE_PENDING_DESIGN) } },
+    );
+    await mount();
+    for (let i = 0; i < POLL_ALERT_AFTER; i++) await advance(GRADING_POLL_MS);
+    expect(alerts().join(' ')).toContain('Could not check on the grade');
+    failing = false;
+    await advance(GRADING_POLL_MS);
+    expect(stepCalls()).toBe(POLL_ALERT_AFTER + 1);
+    expect(alerts().join(' ')).not.toContain('Could not check on the grade');
+  });
+
+  it('keeps asking through a rate limit', async () => {
+    const { stepCalls } = stubFetch(pendingRound(SAMPLE_PENDING_DESIGN), () => ({
+      status: 429,
+      body: { error: 'Too many requests' },
+    }));
+    await mount();
+    await advance(GRADING_POLL_MS);
+    await advance(GRADING_POLL_MS);
+    expect(stepCalls()).toBe(2);
+    expect(alerts().join(' ')).not.toContain('Reload the page');
+  });
+
   it('logs the schema issues of a response it cannot read', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     stubFetch(pendingRound(SAMPLE_PENDING_DESIGN), () => ({ status: 200, body: { question, reveal: { odd: true } } }));

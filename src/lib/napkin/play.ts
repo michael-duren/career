@@ -239,7 +239,7 @@ export function holdText(hold: NapkinHold, reason: string | null = null): string
       return "Today's AI grading limit is used up. Grading picks up again tomorrow.";
     case 'paused':
       return reason
-        ? `AI grading is paused after an error that affects every answer: ${reason}. It tries again once the pause ends; if the error persists, this answer fails with it.`
+        ? `AI grading is paused after an error that affects every answer: ${reason.replace(/\.+$/, '')}. It tries again once the pause ends; if the error persists, this answer fails with it.`
         : 'AI grading is paused after an error that affects every answer. It tries again once the pause ends.';
   }
 }

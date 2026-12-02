@@ -102,8 +102,8 @@ such as "You ticked 5 · Claude found 3".
   the error. Configuration errors (bad key or model, permissions, billing) do not use a try, a 400 does; after 4
   configuration errors (about 45 minutes) the answer fails with the error and offers **Re-grade**. A retry never
   runs sooner than a minute later. One request is in flight at a time across replicas.
-- If a poll for the grade fails, the page keeps polling and says so after 3 failures in a row; a 4xx stops polling
-  with the reason (reload to check again). Grading itself goes on on the server.
+- If a poll for the grade fails, the page keeps polling and says so after 3 failures in a row; a 4xx (other than 408
+  or 429) stops polling with the reason until you reload, tick or Re-grade. Grading itself goes on on the server.
 - The round can finish while grading runs; the summary fills in the score when it lands.
 
 **Self-check.** Without a key, with grading switched off, or past the daily limit, the step says which ("AI grading

@@ -568,10 +568,11 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
   as one, so a single bad answer cannot block grading for good. Configuration errors are counted apart
   (`grade_config_errors`, migration `040`): the 4th (`grader.MaxConfigErrors`, about 45 minutes of pauses) fails
   the answer with the redacted error. A retry waits at least a minute, even when the pause could not be stored
-  (that error is returned, not only logged). If storing a request's outcome fails, the worker logs it, keeps the
-  outcome and retries only the write on its next step, sending nothing until it is stored, so a paid response is
-  not paid for again (an outcome is lost only if the process restarts first). Re-grade and a landed grade reset
-  both counts. Requests count
+  (that error is returned, not only logged, and the answer then waits the 15 minutes itself). If storing a request's
+  outcome fails, the worker logs it, keeps the outcome in memory and retries only the write on its next step,
+  sending nothing until it is stored, so a paid response is not paid for again by that worker (a restart, or
+  another replica picking up the still-pending answer, may resend). Re-grade and a landed grade reset both
+  counts. Requests count
   against `NAPKIN_GRADING_DAILY_LIMIT` per local day in the Leetgrinder settings' time zone (the workspace's one
   stored zone), retries included.
 - Re-grade is refused (409, with the reason) while there is no key, grading is off or today's limit is used up;
@@ -579,7 +580,8 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
 - The play page polls `GET …/steps/{n}` every 2 s while the shown step is pending (every 30 s while a hold
   keeps it waiting), and once the round is finished, `GET /api/napkin/rounds/{id}` until no summary row is
   `pending`. A failed poll is retried on the next one; after 3 failures in a row an alert says the page cannot
-  check on the grade and is still trying, and a 4xx stops polling with its reason. A response that fails the zod
+  check on the grade and is still trying, and a 4xx other than 408 or 429 stops polling with its reason until
+  the page is reloaded, a tick answers 409, or Re-grade runs. A response that fails the zod
   schema logs its issues with `console.error`. A 409 from Save self-check (`ticks` with `save`) reloads the round
   with the note "Already saved elsewhere. Showing the saved result." A 409 from a tick sent while Claude grades
   means the grade landed: the page polls the step at once, with no notice.

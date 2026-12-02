@@ -392,17 +392,18 @@ func TestWorkerUnstoredPauseStillWaits(t *testing.T) {
 	restore := failWrites(t, db, "napkin_settings")
 	mustStepFail(t, w, "record the grading pause")
 	restore()
-	if g := readGrade(t, db, id, n); g.status != "pending" || g.next == nil || !g.next.Equal(now.Add(time.Minute)) {
+	// Without the stored pause, the answer waits the pause out itself rather than resending on
+	// the next tick.
+	if g := readGrade(t, db, id, n); g.status != "pending" || g.configErrors != 1 || g.next == nil || !g.next.Equal(now.Add(llm.ConfigPause)) {
 		t.Fatalf("%+v", g)
 	}
-	// Without the pause, the retry still waits a minute rather than resending on the next tick.
 	api.Take()
-	now = now.Add(30 * time.Second)
+	now = now.Add(llm.ConfigPause - time.Second)
 	step(t, w)
 	if got := len(api.Take()); got != 0 {
-		t.Fatalf("resent after 30s: %d", got)
+		t.Fatalf("resent before the pause passed: %d", got)
 	}
-	now = now.Add(30 * time.Second)
+	now = now.Add(time.Second)
 	step(t, w)
 	if got := len(api.Take()); got != 1 {
 		t.Fatalf("sent %d once due", got)

@@ -25,8 +25,8 @@ const (
 	// answer meets before grading gives up on it with that error. They do not count as tries, and
 	// with the 15-minute pause between them the answer fails about 45 minutes after the first.
 	MaxConfigErrors = 4
-	// minRetry floors the wait before a failed answer is tried again, so an error that sets no
-	// pause, or a pause that could not be stored, never resends at once.
+	// minRetry floors the wait before a failed answer is tried again: a configuration error does
+	// not count as a try, so Backoff alone would make it due at once.
 	minRetry = time.Minute
 	// saveTimeout bounds one write of a request's outcome.
 	saveTimeout = 5 * time.Second
@@ -41,8 +41,7 @@ const (
 var errNotDesign = errors.New("this step is not a design question")
 
 // Backoff is how long after its tries-th failed try an answer is tried again: 1, 4, then 9
-// minutes. The worker waits at least a minute, since a configuration error does not count as a
-// try (the pause it sets holds instead).
+// minutes. A configuration error does not count as a try, and the pause it sets holds instead.
 func Backoff(tries int) time.Duration {
 	return time.Duration(tries*tries) * time.Minute
 }
@@ -64,8 +63,9 @@ type Worker struct {
 	kick   chan struct{}
 
 	mu sync.Mutex
-	// unsaved writes the outcome of a request that could not be stored. The next step stores it
-	// before sending anything, so a response already paid for is not paid for again.
+	// unsaved writes the outcome of a request that could not be stored. This worker's next step
+	// stores it before sending anything, so the response is not paid for again. It lives in
+	// memory: a restart, or another replica picking up the still-pending answer, may resend.
 	unsaved func(context.Context) error
 }
 
@@ -141,8 +141,8 @@ func (w *Worker) Step(ctx context.Context) error {
 }
 
 // grade sends one request and records its outcome, reporting whether it succeeded. A request cut
-// short by shutdown is not recorded, so it runs again after the restart; it stays counted against
-// the daily limit, since it may already have been billed.
+// short by shutdown is not recorded, so it runs again after the restart, and grade returns
+// ctx.Err(); it stays counted against the daily limit, since it may already have been billed.
 func (w *Worker) grade(ctx context.Context, job database.NapkinGradingJob) (bool, error) {
 	design, err := designOf(job)
 	var grade play.AIGrade
@@ -164,6 +164,7 @@ func (w *Worker) grade(ctx context.Context, job database.NapkinGradingJob) (bool
 		failure.ConfigErrors++
 	}
 	log.Printf("napkin grading: round %d step %d, try %d: %s", job.Round.ID, job.Index, f.Tries, f.Message)
+	wait := max(Backoff(f.Tries), minRetry)
 	var pauseErr error
 	if f.Pause {
 		pauseErr = w.write(ctx, func(ctx context.Context) error {
@@ -171,11 +172,14 @@ func (w *Worker) grade(ctx context.Context, job database.NapkinGradingJob) (bool
 		})
 		if pauseErr != nil {
 			pauseErr = fmt.Errorf("record the grading pause: %w", pauseErr)
+			// Without the stored pause, this answer waits it out itself, so configuration errors
+			// cannot use up MaxConfigErrors in minutes.
+			wait = max(wait, llm.ConfigPause)
 		}
 	}
 	record := func(ctx context.Context) error { return w.Store.FailNapkinGrade(ctx, job, failure) }
 	if f.Retry && f.Tries < MaxTries && failure.ConfigErrors < MaxConfigErrors {
-		next := w.now().Add(max(Backoff(f.Tries), minRetry))
+		next := w.now().Add(wait)
 		record = func(ctx context.Context) error { return w.Store.RetryNapkinGrade(ctx, job, failure, next) }
 	}
 	return false, errors.Join(pauseErr, w.save(ctx, job, record))

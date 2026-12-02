@@ -1645,6 +1645,7 @@
             "selfScore": 60,
             "reason": "no_key",
             "hold": null,
+            "holdReason": null,
             "grade": null,
             "error": null
           },

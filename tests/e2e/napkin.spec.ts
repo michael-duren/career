@@ -550,8 +550,9 @@ test('a pending grade polls until the grade lands', async ({ page }) => {
     return route.fulfill({ json: { question: round.steps[1]?.question, reveal } });
   });
   await page.route(`**/api/napkin/rounds/${String(round.id)}`, route => route.fulfill({ json: graded }));
-  // The page's timers run on a controlled clock, so each 2 s poll is one runFor.
-  await page.clock.install();
+  // The page's timers run on a paused clock, so each 2 s poll is one runFor.
+  await page.clock.install({ time: new Date('2026-11-18T10:30:00') });
+  await page.clock.pauseAt(new Date('2026-11-18T10:30:01'));
   await page.goto('/napkin');
   const area = play(page);
   const feedback = area.getByRole('region', { name: 'Answer' });

@@ -44,6 +44,9 @@ import { RoundSummary } from './RoundSummary';
 // sends what was typed or picked and draws what comes back. While Claude grades a design answer it polls
 // the step (or, once the round is finished, the round for its summary) until the grade lands.
 
+// Client errors a poll may get past by asking again: a request timeout and a rate limit.
+const TRANSIENT = new Set([408, 429]);
+
 const message = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 const stepKey = (game: GameRound) => `${String(game.round.id)}:${String(game.current)}`;
 
@@ -254,6 +257,7 @@ export function NapkinGame() {
     } catch (err) {
       if (err instanceof NapkinApiError && err.status === 409) {
         pollNow.current = true;
+        setPollError(null);
         setPolls(n => n + 1);
       } else if (request === tickRequest.current) {
         setError(message(err, 'Could not keep your ticks.'));
@@ -270,6 +274,7 @@ export function NapkinGame() {
     try {
       const { reveal } = await regrade(round.id, current);
       setGame(now => (now?.round.id === round.id ? applyReveal(now, current, reveal) : now));
+      setPollError(null);
       setAnnouncement('Grading again.');
     } catch (err) {
       setError(message(err, 'Could not grade the answer again.'));
@@ -320,11 +325,12 @@ export function NapkinGame() {
       if (!summaryPending(fresh.summary)) void refreshProgress();
     };
     // A failed poll is tried again on the next one, since grading itself goes on on the server, and the
-    // page says so after a few in a row. A 4xx will not go away by asking again, so it stops polling.
+    // page says so after a few in a row. A 4xx other than a timeout or rate limit will not go away by asking
+    // again, so it stops polling until the step is ticked or graded again.
     const failed = (err: unknown) => {
       const failures = pollFailures.current;
       pollFailures.current = { key: pollKey, count: (failures.key === pollKey ? failures.count : 0) + 1 };
-      if (err instanceof NapkinApiError && err.status >= 400 && err.status < 500) {
+      if (err instanceof NapkinApiError && err.status >= 400 && err.status < 500 && !TRANSIENT.has(err.status)) {
         setPollError({
           key: pollKey,
           text: `Could not check on the grade (${err.message}). Reload the page to check again.`,
