@@ -13,6 +13,8 @@ import {
   earlierUnchecked,
   todaysTodos,
   weekSchema,
+  withEndAfterStart,
+  withSchedulingDate,
 } from '../src/lib/scheduler.ts';
 import { proposePlacement } from '../src/lib/scheduler-placement.ts';
 import { defined } from './defined.ts';
@@ -1010,4 +1012,93 @@ void test("today's todos are the day's planned goal sessions in start order, don
     earlierUnchecked(week, '2026-11-25', new Set(['early'])).map(s => s.id),
     ['early', 'late'],
   );
+});
+
+void test('a start edit past the end moves the end to the start plus an hour or the next item start', () => {
+  const day = '2026-10-05';
+  const sessionAt = (id: string, start: string, end: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    date: day,
+    assignment: { goalId: 'goal', title: 'Learn' },
+    plan: { start, end },
+    actual: null,
+    state: 'accepted',
+    exception: false,
+    conflictIds: [],
+    ...extra,
+  });
+  const week = weekSchema.parse({
+    ...placementWeek(day),
+    sessions: [
+      // Starts before the new start, so it never limits the end.
+      sessionAt('earlier', '2026-10-05T14:00:00Z', '2026-10-05T16:00:00Z'),
+      // The draft's own session and canceled sessions do not count.
+      sessionAt('self', '2026-10-05T15:10:00Z', '2026-10-05T15:40:00Z'),
+      sessionAt('canceled', '2026-10-05T15:15:00Z', '2026-10-05T15:45:00Z', { state: 'canceled' }),
+      // Recorded work counts at its actual start, not its plan.
+      sessionAt('recorded', '2026-10-05T15:05:00Z', '2026-10-05T16:00:00Z', {
+        actual: { status: 'explicit', date: day, start: '2026-10-05T15:50:00Z', end: '2026-10-05T16:30:00Z' },
+      }),
+      // A skipped actual counts at its plan start, and an item starting exactly at the new start does not count.
+      sessionAt('skipped', '2026-10-05T22:20:00Z', '2026-10-05T23:00:00Z', {
+        actual: { status: 'skipped', date: day, start: '2026-10-05T21:10:00Z', end: '2026-10-05T21:20:00Z' },
+      }),
+      sessionAt('at-start', '2026-10-05T21:00:00Z', '2026-10-05T21:10:00Z'),
+    ],
+    busy: [{ id: 'b', title: 'Dentist', start: '2026-10-05T19:30:00Z', end: '2026-10-05T20:00:00Z' }],
+  });
+  const draft = {
+    id: 'self',
+    assignment: { goalId: 'goal', title: 'Learn' },
+    date: day,
+    startDate: day,
+    start: '09:00',
+    endDate: day,
+    end: '10:00',
+    mode: 'plan' as const,
+    repeat: false,
+    scope: 'date' as const,
+  };
+  const ends = (start: string, end = draft.end) => {
+    const next = withEndAfterStart({ ...draft, start, end }, week);
+    return [next.endDate, next.end];
+  };
+  assert.deepEqual(ends('12:00'), [day, '13:00'], 'nothing starts within the hour');
+  assert.deepEqual(ends('10:30'), [day, '10:50'], 'the recorded session starts 20 minutes in');
+  assert.deepEqual(ends('14:00'), [day, '14:30'], 'the busy block starts 30 minutes in');
+  assert.deepEqual(ends('10:00'), [day, '10:50'], 'an end equal to the start is not after it');
+  assert.deepEqual(ends('23:30'), ['2026-10-06', '00:30'], 'the end crosses midnight');
+  assert.deepEqual(ends('16:00'), [day, '17:00'], 'the skipped actual and the item at the start do not limit');
+  assert.deepEqual(ends('16:30'), [day, '17:20'], 'the skipped session counts at its plan start');
+  assert.deepEqual(ends('12:00', ''), [day, '13:00'], 'a missing end is filled');
+  const unchanged = { ...draft, start: '09:30' };
+  assert.equal(withEndAfterStart(unchanged, week), unchanged, 'an end after the start stays');
+  const blank = { ...draft, start: '' };
+  assert.equal(withEndAfterStart(blank, week), blank, 'an invalid start leaves the end alone');
+  const moved = withEndAfterStart({ ...draft, start: '12:00' }, week);
+  assert.equal(moved.originalEnd, '2026-10-05T18:00:00.000Z');
+  const mutation = draftMutation(moved, week);
+  assert.equal(mutation.action, 'session');
+  assert.deepEqual(mutation.session.plan, { start: '2026-10-05T17:00:00.000Z', end: '2026-10-05T18:00:00.000Z' });
+});
+
+void test('a new scheduling date keeps the end on the same day offset from the start', () => {
+  const week = placementWeek('2026-10-05');
+  const overnight = {
+    assignment: { goalId: 'goal', title: 'Learn' },
+    date: '2026-10-05',
+    startDate: '2026-10-05',
+    start: '22:00',
+    endDate: '2026-10-06',
+    end: '01:00',
+    mode: 'plan' as const,
+    repeat: false,
+    scope: 'date' as const,
+  };
+  const moved = withEndAfterStart(withSchedulingDate(overnight, '2026-10-07'), week);
+  assert.deepEqual(
+    [moved.date, moved.startDate, moved.start, moved.endDate, moved.end],
+    ['2026-10-07', '2026-10-07', '22:00', '2026-10-08', '01:00'],
+  );
+  assert.equal(withSchedulingDate(overnight, '').endDate, '');
 });

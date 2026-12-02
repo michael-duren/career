@@ -472,6 +472,45 @@ test('editing an existing planned session updates its time', async ({ page, requ
   expect(localTimeOf(planOf(session).start)).toBe('07:00');
 });
 
+test('a start past the end moves the end an hour later or up to the next session', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'));
+  const date = await goToNextWeek(page);
+  const dialog = page.locator('.scheduler-editor-dialog');
+
+  await page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`).click();
+  await dialog.getByLabel('Scheduling date').fill(date);
+  await dialog.getByLabel('Start time').fill('19:37');
+  await dialog.getByLabel('End time').fill('19:52');
+  await dialog.getByRole('button', { name: 'Save session' }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`).click();
+  await dialog.getByLabel('Scheduling date').fill(date);
+  await dialog.getByLabel('Start time').fill('18:00');
+  await dialog.getByLabel('End time').fill('18:20');
+  await dialog.getByLabel('Start time').fill('18:25');
+  await expect(dialog.getByLabel('End time')).toHaveValue('19:25');
+  await dialog.getByLabel('Start time').fill('19:30');
+  await expect(dialog.getByLabel('End time')).toHaveValue('19:37');
+  await dialog.getByRole('button', { name: 'Save session' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('[role="alert"]')).toHaveCount(0);
+
+  const state = await readWeek(request, date);
+  const saved = state.sessions
+    .filter(s => s.assignment.goalId === goal.id)
+    .map(s => [localTimeOf(planOf(s).start), localTimeOf(planOf(s).end)])
+    .sort();
+  expect(saved).toEqual([
+    ['19:30', '19:37'],
+    ['19:37', '19:52'],
+  ]);
+});
+
 test('deleting a single planned session removes it', async ({ page, request, baseURL }) => {
   const goal = await createGoal(request, defined(baseURL, 'baseURL'));
   const date = await goToNextWeek(page);

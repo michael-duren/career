@@ -14,6 +14,8 @@ import {
   SchedulerError,
   schedulerRequest,
   weekSchema,
+  withEndAfterStart,
+  withSchedulingDate,
   zonedDate,
   type Assignment,
   type Mutation,
@@ -943,7 +945,7 @@ export function WeeklyScheduler() {
                   type="date"
                   value={draft.date}
                   onChange={e => {
-                    setDraft({ ...draft, date: e.target.value, startDate: e.target.value, endDate: e.target.value });
+                    setDraft(withEndAfterStart(withSchedulingDate(draft, e.target.value), editorWeek));
                   }}
                 />
               </label>
@@ -955,7 +957,7 @@ export function WeeklyScheduler() {
                   type="date"
                   value={draft.startDate ?? draft.date}
                   onChange={e => {
-                    setDraft({ ...draft, startDate: e.target.value });
+                    setDraft(withEndAfterStart({ ...draft, startDate: e.target.value }, editorWeek));
                   }}
                 />
               </label>
@@ -968,7 +970,7 @@ export function WeeklyScheduler() {
                   step="60"
                   value={draft.start}
                   onChange={e => {
-                    setDraft({ ...draft, start: e.target.value });
+                    setDraft(withEndAfterStart({ ...draft, start: e.target.value }, editorWeek));
                   }}
                 />
               </label>
