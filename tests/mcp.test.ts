@@ -219,10 +219,12 @@ void test('default audit writes one career_mcp JSON line to stdout without crede
     },
   );
   const body = { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'get_career_overview', arguments: {} } };
-  const response = await handleCareerMcp(request(body), () => Promise.resolve(fixture()), {
-    config: options.config,
-  });
-  t.mock.restoreAll();
+  let response: Response;
+  try {
+    response = await handleCareerMcp(request(body), () => Promise.resolve(fixture()), { config: options.config });
+  } finally {
+    t.mock.restoreAll();
+  }
   assert.equal(response.status, 200);
   assert.equal(lines.length, 1);
   const line = defined(lines[0]);
