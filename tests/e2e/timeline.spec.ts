@@ -137,7 +137,8 @@ test.describe('desktop', () => {
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2, { steps: 5 });
     await page.mouse.up();
-    await expect(main.getByRole('alert')).toContainText('Request failed (502)');
+    // The page banner and the reopened draft dialog both show the error.
+    await expect(main.getByRole('alert').first()).toContainText('Request failed (502)');
   });
 
   test('a goal spanning the whole axis keeps its tag inside the timeline', async ({ page }) => {
