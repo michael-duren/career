@@ -110,7 +110,7 @@
         "name": "URL shortener",
         "sub": "Create short links, redirect fast."
       },
-      "sheetVersion": "2026",
+      "sheetVersion": "2026.2",
       "startedAt": "2026-11-18T10:30:00Z",
       "stepCount": 9,
       "steps": [
@@ -150,7 +150,7 @@
     "id": 1,
     "kind": "drill",
     "scenario": null,
-    "sheetVersion": "2026",
+    "sheetVersion": "2026.2",
     "startedAt": "2026-11-18T10:30:00Z",
     "stepCount": 8,
     "steps": [
@@ -1530,7 +1530,7 @@
         ]
       }
     ],
-    "version": "2026"
+    "version": "2026.2"
   },
   "pending": {
     "question": {
@@ -1777,7 +1777,7 @@
       "name": "URL shortener",
       "sub": "Create short links, redirect fast."
     },
-    "sheetVersion": "2026",
+    "sheetVersion": "2026.2",
     "startedAt": "2026-11-18T10:30:00Z",
     "stepCount": 9,
     "steps": [
@@ -2606,25 +2606,25 @@
     "id": 1,
     "kind": "drill",
     "scenario": null,
-    "sheetVersion": "2026",
+    "sheetVersion": "2026.2",
     "startedAt": "2026-11-18T10:30:00Z",
     "stepCount": 8,
     "steps": [
       {
         "question": {
-          "answerKind": "Size · bytes",
+          "answerKind": "Rate · per second",
           "design": null,
-          "hint": "with a unit: GB, TB…",
-          "icon": "size",
+          "hint": "responses per second",
+          "icon": "wire",
           "index": 0,
           "kind": "number",
           "options": [],
           "path": null,
-          "prompt": "**10B** short links at **500 B** each. Total size?",
-          "skill": "size_total",
-          "skillName": "Dataset size",
+          "prompt": "One server has a **25 Gbps** NIC. Responses average **5 MB**. Max responses/s on bandwidth alone?",
+          "skill": "nic",
+          "skillName": "Bandwidth ↔ throughput",
           "tier": 1,
-          "unit": "bytes"
+          "unit": "rate"
         },
         "reveal": null
       }
@@ -2638,7 +2638,7 @@
       {
         "icon": "rate",
         "label": "New links/day",
-        "value": "50M"
+        "value": "100M"
       },
       {
         "icon": "rate",
@@ -2674,7 +2674,7 @@
       "name": "URL shortener",
       "sub": "Create short links, redirect fast."
     },
-    "sheetVersion": "2026",
+    "sheetVersion": "2026.2",
     "startedAt": "2026-11-18T10:30:00Z",
     "stepCount": 9,
     "steps": [

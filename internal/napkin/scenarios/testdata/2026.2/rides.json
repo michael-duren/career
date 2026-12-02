@@ -1,0 +1,403 @@
+{
+  "scenario": "rides",
+  "seed": 1,
+  "version": "2026.2",
+  "facts": [
+    {
+      "label": "Drivers online",
+      "value": "5M",
+      "icon": "users"
+    },
+    {
+      "label": "Ping every",
+      "value": "4 s",
+      "icon": "clock"
+    },
+    {
+      "label": "Ping size",
+      "value": "~100 B",
+      "icon": "size"
+    },
+    {
+      "label": "Nearby searches",
+      "value": "20k/s",
+      "icon": "rate"
+    },
+    {
+      "label": "Ops per search",
+      "value": "~5 cache reads",
+      "icon": "cache"
+    }
+  ],
+  "steps": [
+    {
+      "skill": "per_sec",
+      "kind": "number",
+      "prompt": "Location writes per second?",
+      "hint": "per second",
+      "unit": "rate",
+      "answer": 1250000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "accepted": [
+        961538.4615384615,
+        1625000
+      ],
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one DB primary",
+          "max": 20000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 1250000,
+          "warn": 10000
+        }
+      ],
+      "solution": [
+        "5M ÷ 4 s = 1.25M/s"
+      ],
+      "know": null
+    },
+    {
+      "skill": "db_writes",
+      "kind": "choice",
+      "prompt": "Write every ping (1.25M/s) as a row in Postgres?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "accepted": null,
+      "options": [
+        {
+          "label": "No: keep latest positions in an in-memory geo index; persist samples.",
+          "correct": true,
+          "note": "Right: you need the latest point, not every row."
+        },
+        {
+          "label": "Yes, one primary handles it.",
+          "correct": false,
+          "note": "Missed bottleneck: 1.25M/s is far past 10–20k writes/s."
+        },
+        {
+          "label": "Yes, behind a queue.",
+          "correct": false,
+          "note": "A queue cannot fix a sustained rate 10×+ past capacity."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "label": "writes vs one primary",
+          "max": 20000,
+          "type": "meter",
+          "unit": "rate",
+          "value": 1250000,
+          "warn": 10000
+        }
+      ],
+      "solution": [
+        "1.25M/s vs 10–20k/s per primary",
+        "store latest location in memory, sample to disk"
+      ],
+      "know": [
+        "DB primary: 10–20k simple writes/s"
+      ]
+    },
+    {
+      "skill": "size_total",
+      "kind": "number",
+      "prompt": "Memory to hold every driver's latest location?",
+      "hint": "GB, MB…",
+      "unit": "bytes",
+      "answer": 500000000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "accepted": [
+        384615384.6153846,
+        650000000
+      ],
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one cache node (~1 TB)",
+          "max": 1000000000000,
+          "type": "meter",
+          "unit": "bytes",
+          "value": 500000000,
+          "warn": 800000000000
+        }
+      ],
+      "solution": [
+        "5M × 100 B = 500 MB",
+        "tiny: memory is not the issue"
+      ],
+      "know": [
+        "Cache: up to ~1 TB per node"
+      ]
+    },
+    {
+      "skill": "cache_nodes",
+      "kind": "int",
+      "prompt": "Cache ops/s = writes + searches × 5 = 1.35M/s. How many nodes?",
+      "hint": "nodes",
+      "unit": "int",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 14,
+        "exact": false,
+        "lo": 7,
+        "hi": 20
+      },
+      "accepted": [
+        7,
+        20
+      ],
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "count": 14,
+          "icon": "cache",
+          "label": "cache nodes at 100k ops/s",
+          "type": "nodes"
+        }
+      ],
+      "solution": [
+        "1.25M/s + 20k/s × 5 = 1.35M/s",
+        "÷ 100k → 14"
+      ],
+      "know": [
+        "Cache: 100k–200k ops/s per node"
+      ]
+    },
+    {
+      "skill": "bottleneck",
+      "kind": "choice",
+      "prompt": "What sets that node count?",
+      "hint": "",
+      "unit": "",
+      "answer": 0,
+      "full": 0,
+      "zero": 0,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "accepted": null,
+      "options": [
+        {
+          "label": "Memory",
+          "correct": false,
+          "note": "500 MB fits one node many times over."
+        },
+        {
+          "label": "Network bandwidth",
+          "correct": false,
+          "note": "Check: next question."
+        },
+        {
+          "label": "Operations per second",
+          "correct": true,
+          "note": "Right."
+        }
+      ],
+      "path": null,
+      "visuals": [
+        {
+          "constraints": [
+            {
+              "label": "memory",
+              "nodes": 1,
+              "icon": "cache"
+            },
+            {
+              "label": "ops/s",
+              "nodes": 14,
+              "icon": "rate"
+            }
+          ],
+          "type": "duel"
+        }
+      ],
+      "solution": [
+        "memory 500 MB → 1 node",
+        "ops 1.35M/s → 14 nodes"
+      ],
+      "know": [
+        "Cache: 100k–200k ops/s per node"
+      ]
+    },
+    {
+      "skill": "bandwidth",
+      "kind": "number",
+      "prompt": "Ingress bandwidth for the pings?",
+      "hint": "Gbps, Mbps…",
+      "unit": "bitrate",
+      "answer": 1000000000,
+      "full": 1.3,
+      "zero": 10,
+      "int": {
+        "answer": 0,
+        "exact": false,
+        "lo": 0,
+        "hi": 0
+      },
+      "accepted": [
+        769230769.2307692,
+        1300000000
+      ],
+      "options": [],
+      "path": null,
+      "visuals": [
+        {
+          "label": "vs one 25 Gbps NIC",
+          "max": 25000000000,
+          "type": "meter",
+          "unit": "bitrate",
+          "value": 1000000000,
+          "warn": 20000000000
+        }
+      ],
+      "solution": [
+        "1.25M/s × 100 B = 125 MB/s",
+        "× 8 = 1 Gbps",
+        "well under one 25 Gbps NIC"
+      ],
+      "know": [
+        "Networks are quoted in bits: ÷ 8 for bytes"
+      ]
+    }
+  ],
+  "sketch": {
+    "type": "sketch",
+    "components": [
+      {
+        "name": "Geo cache",
+        "count": "14 nodes",
+        "reason": "ops/s",
+        "icon": "cache"
+      },
+      {
+        "name": "Database",
+        "count": "sampled history",
+        "reason": "raw pings would need ~84 primaries",
+        "icon": "database"
+      },
+      {
+        "name": "Network",
+        "count": "1 Gbps",
+        "reason": "not a factor",
+        "icon": "wire"
+      }
+    ]
+  },
+  "design": {
+    "prompt": "Non-functional requirements: nearby-driver search p99 under **100 ms**, positions at most **5 s** old, survive the loss of a node. Which direction do you scale, and why? What tells you whether to scale reads or writes, and where is the contention?",
+    "context": [
+      {
+        "label": "Location writes",
+        "value": "1.25M/s"
+      },
+      {
+        "label": "Nearby searches",
+        "value": "20k/s"
+      },
+      {
+        "label": "Cache ops",
+        "value": "1.35M/s"
+      },
+      {
+        "label": "Cache nodes",
+        "value": "14"
+      },
+      {
+        "label": "Memory for latest positions",
+        "value": "500 MB"
+      },
+      {
+        "label": "Ingress bandwidth",
+        "value": "1 Gbps"
+      }
+    ],
+    "points": [
+      {
+        "id": "latest_in_memory",
+        "text": "Write-heavy (~1.25M/s): keep only the latest position in memory, not a row per ping",
+        "concept": "write_scaling",
+        "weight": 25
+      },
+      {
+        "id": "geo_cells",
+        "text": "Partition by geo cell (geohash or H3) so a search touches a few shards",
+        "concept": "partitioning",
+        "weight": 20
+      },
+      {
+        "id": "hot_cells",
+        "text": "Hot cells (airports, stadiums) contend: split them finer or add read replicas for them",
+        "concept": "contention",
+        "weight": 15
+      },
+      {
+        "id": "last_write_wins",
+        "text": "5 s staleness allows last-write-wins and async persistence, no transactions",
+        "concept": "consistency",
+        "weight": 15
+      },
+      {
+        "id": "parallel_cells",
+        "text": "Search queries neighbouring cells in parallel; latency is the slowest shard",
+        "concept": "latency",
+        "weight": 10
+      },
+      {
+        "id": "signals",
+        "text": "Signals: ops/s per shard vs 100k, skew between shards, p99",
+        "concept": "signals",
+        "weight": 15
+      }
+    ],
+    "flags": [
+      {
+        "id": "row_per_ping",
+        "text": "Writes every ping as a database row"
+      },
+      {
+        "id": "strong_consistency",
+        "text": "Uses transactions or strong consistency for positions"
+      },
+      {
+        "id": "queue_for_rate",
+        "text": "Uses a queue to fix a sustained write rate"
+      }
+    ],
+    "model": "This is write-heavy: about 1.25M/s location updates against a handful of searches, far past any single database. Only the latest point matters, so positions live in an in-memory geo index (14 nodes, bound by ops/s; the data is only 500 MB), and history is sampled to disk asynchronously. I'd partition by geo cell so a search reads the rider's cell and its neighbours in parallel, which keeps p99 near the slowest shard. Five-second staleness means last-write-wins is fine and no transactions are needed; a lost node repopulates within one ping interval. The contention is hot cells, airports and stadiums, so those get split finer or replicated. I'd watch ops/s per shard, skew, and p99.",
+    "followUp": "A concert lets out and 20,000 riders search the same cell. What breaks first?"
+  }
+}

@@ -1,8 +1,21 @@
 package napkin
 
-// SheetVersion is the version of the numbers below. Each round stores the version it used, so a
-// change to any number or latency midpoint needs a new version.
-const SheetVersion = "2026"
+// Sheet versions. A version names the numbers below and the generators that draw from them. Each
+// round stores the version it was created with and is always rebuilt with that version's
+// generators, so a change to a number, a latency midpoint or what a generator draws needs a new
+// version, and the generators keep every older one.
+const (
+	// SheetV1 is the first sheet, ported from the prototype.
+	SheetV1 = "2026"
+	// SheetV2 keeps SheetV1's numbers; its leaderboard scenario draws inputs where memory can set
+	// the cache node count.
+	SheetV2 = "2026.2"
+	// SheetVersion is the version new rounds are created with.
+	SheetVersion = SheetV2
+)
+
+// KnownSheetVersion reports whether v is a sheet version the generators can rebuild.
+func KnownSheetVersion(v string) bool { return v == SheetV1 || v == SheetV2 }
 
 // Conventions.
 const (
@@ -80,7 +93,7 @@ type SheetRow struct {
 	Scale string
 }
 
-// NumbersSheet returns the numbers sheet for SheetVersion. Each call builds a new value, so
+// NumbersSheet returns the numbers sheet for SheetVersion; every version so far has the same numbers. Each call builds a new value, so
 // callers may change what they get back.
 func NumbersSheet() Sheet {
 	return Sheet{

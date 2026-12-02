@@ -206,6 +206,23 @@ func TestSeedDeterminism(t *testing.T) {
 	}
 }
 
+func TestVersionsShareSteps(t *testing.T) {
+	// No skill generator changed after SheetV1, so a drill stored under either version rebuilds
+	// the steps the golden file pins.
+	for _, s := range Skills() {
+		for _, seed := range []uint64{0, 1, 42, 1 << 40} {
+			v1, errV1 := Generate(s.ID, seed, napkin.SheetV1)
+			v2, errV2 := Generate(s.ID, seed, napkin.SheetV2)
+			if errV1 != nil || errV2 != nil {
+				t.Fatal(errV1, errV2)
+			}
+			if !reflect.DeepEqual(v1, v2) {
+				t.Errorf("%s seed %d: sheet %s and %s differ", s.ID, seed, napkin.SheetV1, napkin.SheetV2)
+			}
+		}
+	}
+}
+
 func TestSeedsVary(t *testing.T) {
 	// Not a property of any one step, but a generator that ignored its source would pass the rest.
 	for _, s := range Skills() {

@@ -138,7 +138,7 @@ The three pages link to each other under the title (Play · History · Numbers).
   preview), score and XP, with **Load more**. Open one (`/napkin/history?round=<id>`) to replay it: its summary, then
   every step read-only with its reveal, and for a design step its status (self-check, graded, pending, failed or
   shown), your answer and its feedback.
-- `/napkin/numbers` is the numbers sheet as a page (version 2026): conventions, latency, cache, database, app
+- `/napkin/numbers` is the numbers sheet as a page (version 2026.2): conventions, latency, cache, database, app
   server and Kafka figures.
 - Home shows the last round's score and MIXED DRILL, or RESUME ROUND while a round is open.
 
@@ -188,8 +188,10 @@ key, grading is off or the limit is used up.
 - Migrations: 038 adds `napkin_rounds` and `napkin_answers`; 039 adds `grade_next_at`, `napkin_settings` and
   `napkin_grading_usage` for Claude grading; 040 adds `grade_config_errors`; 041 adds `napkin_rounds.progress_cutoff`
   and times answers with `clock_timestamp()`.
-- Known gap: the leaderboard scenario's bottleneck step is always "Operations per second"; fixing it needs a new
-  sheet version, which the engine cannot regenerate alongside the current one yet (see the spec's "As built" notes).
+- Generators are versioned: a stored round rebuilds with the generators of the sheet version it was created with.
+  A change to what a generator draws needs a new sheet version that keeps the old generator (see the spec's
+  "As built" notes); golden rounds per version are in `internal/napkin/scenarios/testdata/<version>/`. Sheet
+  2026.2 lets the leaderboard's bottleneck step answer "Memory"; stored 2026 rounds keep "Operations per second".
 - Tests: Go property tests over 1,000 seeds per generator and scenario, golden rounds, grading and the grader
   against a fake API, dictation against a fake whisper server; Vitest for the parser fixture, the visual components
   and the recorder; Playwright in `tests/e2e/napkin.spec.ts` and `napkin-dictation.spec.ts`; screenshots of the question, a reveal for each visual, the design step, Claude's

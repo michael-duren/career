@@ -260,19 +260,106 @@ func TestRegistryMatchesSpec(t *testing.T) {
 }
 
 func TestScenariosOverSeeds(t *testing.T) {
-	for _, s := range Scenarios() {
-		t.Run(s.ID, func(t *testing.T) {
-			for seed := range uint64(seedsPerScenario) {
-				rd, err := Generate(s.ID, seed, napkin.SheetVersion)
-				if err != nil {
-					t.Fatal(err)
+	for _, v := range goldenVersions {
+		for _, s := range Scenarios() {
+			t.Run(v+"/"+s.ID, func(t *testing.T) {
+				for seed := range uint64(seedsPerScenario) {
+					rd, err := Generate(s.ID, seed, v)
+					if err != nil {
+						t.Fatal(err)
+					}
+					checkRound(t, s.ID, fmt.Sprintf("%s %s seed %d", v, s.ID, seed), rd)
+					if t.Failed() {
+						return
+					}
 				}
-				checkRound(t, s.ID, fmt.Sprintf("%s seed %d", s.ID, seed), rd)
-				if t.Failed() {
-					return
-				}
+			})
+		}
+	}
+}
+
+// opsAnswer is the bottleneck option for operations per second.
+const opsAnswer = "Operations per second"
+
+// bottleneckAnswer is the correct option of a round's bottleneck step, or "" without one.
+func bottleneckAnswer(t *testing.T, rd Round) string {
+	t.Helper()
+	for _, st := range rd.Steps {
+		if st.Skill != "bottleneck" {
+			continue
+		}
+		for _, o := range st.Options {
+			if o.Correct {
+				return o.Label
 			}
-		})
+		}
+	}
+	return ""
+}
+
+func TestLeaderboardBottleneck(t *testing.T) {
+	answers := func(version string) map[string]int {
+		got := map[string]int{}
+		for seed := range uint64(seedsPerScenario) {
+			rd, err := Generate("leaderboard", seed, version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got[bottleneckAnswer(t, rd)]++
+		}
+		return got
+	}
+	// SheetV1 is kept as the prototype drew it: stored rounds must rebuild with ops as the answer.
+	if v1 := answers(napkin.SheetV1); v1["Memory"] != 0 || v1[opsAnswer] != seedsPerScenario {
+		t.Errorf("sheet %s answers = %v; want ops for every seed", napkin.SheetV1, v1)
+	}
+	v2 := answers(napkin.SheetV2)
+	if v2["Memory"] == 0 || v2[opsAnswer] == 0 {
+		t.Errorf("sheet %s answers = %v; want both memory and ops", napkin.SheetV2, v2)
+	}
+}
+
+func TestLeaderboardMemoryRound(t *testing.T) {
+	// The whole round, not only the bottleneck step, must say memory set the count.
+	var rd Round
+	found := false
+	for seed := range uint64(seedsPerScenario) {
+		var err error
+		if rd, err = Generate("leaderboard", seed, napkin.SheetV2); err != nil {
+			t.Fatal(err)
+		}
+		if bottleneckAnswer(t, rd) == "Memory" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("no seed of sheet %s makes memory the bottleneck", napkin.SheetV2)
+	}
+	if c := rd.Sketch.Components[0]; c.Name != "Cache" || c.Reason != "memory" {
+		t.Errorf("sketch cache = %+v; want set by memory", c)
+	}
+	if !strings.HasPrefix(rd.Design.Model, "Memory decides the node count") {
+		t.Errorf("model answer credits the wrong constraint: %q", rd.Design.Model)
+	}
+}
+
+func TestVersionsShareUnchangedScenarios(t *testing.T) {
+	// Only the leaderboard changed in SheetV2; the others serve both versions from one build.
+	for _, s := range Scenarios() {
+		if s.ID == "leaderboard" {
+			continue
+		}
+		for _, seed := range []uint64{0, 1, 42, 1 << 40} {
+			v1, errV1 := Generate(s.ID, seed, napkin.SheetV1)
+			v2, errV2 := Generate(s.ID, seed, napkin.SheetV2)
+			if errV1 != nil || errV2 != nil {
+				t.Fatal(errV1, errV2)
+			}
+			if !reflect.DeepEqual(v1, v2) {
+				t.Errorf("%s seed %d: sheet %s and %s differ", s.ID, seed, napkin.SheetV1, napkin.SheetV2)
+			}
+		}
 	}
 }
 

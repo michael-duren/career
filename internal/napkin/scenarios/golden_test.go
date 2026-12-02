@@ -12,10 +12,14 @@ import (
 	"github.com/michael-duren/career-strategy/internal/napkin/skills"
 )
 
-var update = flag.Bool("update", false, "rewrite testdata/<scenario>.json from the templates")
+var update = flag.Bool("update", false, "rewrite testdata/<version>/<scenario>.json from the templates")
 
-// goldenPath is the file that pins one scenario's round.
-func goldenPath(id string) string { return filepath.Join("testdata", id+".json") }
+// goldenVersions are the sheet versions whose rounds are pinned: every version stored rounds may
+// carry.
+var goldenVersions = []string{napkin.SheetV1, napkin.SheetV2}
+
+// goldenPath is the file that pins one scenario's round under one sheet version.
+func goldenPath(version, id string) string { return filepath.Join("testdata", version, id+".json") }
 
 const goldenSeed = 1
 
@@ -61,9 +65,9 @@ type goldenOption struct {
 	Note    string `json:"note"`
 }
 
-func generateGolden(t *testing.T, id string) goldenRound {
+func generateGolden(t *testing.T, version, id string) goldenRound {
 	t.Helper()
-	rd, err := Generate(id, goldenSeed, napkin.SheetVersion)
+	rd, err := Generate(id, goldenSeed, version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,28 +87,35 @@ func generateGolden(t *testing.T, id string) goldenRound {
 		}
 	}
 	return goldenRound{
-		Scenario: id, Seed: goldenSeed, Version: napkin.SheetVersion,
+		Scenario: id, Seed: goldenSeed, Version: version,
 		Facts: rd.Facts, Steps: steps, Sketch: rd.Sketch, Design: rd.Design,
 	}
 }
 
-// TestGoldenRound pins one whole round per scenario across processes and Go releases: a change in
-// draw order, a formula, the wording or the standard library's PCG or Shuffle would change every
-// stored seed's round. Run `go test ./internal/napkin/scenarios -run TestGoldenRound -update` after an
-// intended change (which also needs a new sheet version) and review the diff.
+// TestGoldenRound pins one whole round per scenario and sheet version across processes and Go
+// releases: a change in draw order, a formula, the wording or the standard library's PCG or Shuffle
+// would change every stored seed's round. An intended change needs a new sheet version that keeps
+// the old generator; add the version to goldenVersions, run
+// `go test ./internal/napkin/scenarios -run TestGoldenRound -update`, and check that the diff only
+// adds the new version's files.
 func TestGoldenRound(t *testing.T) {
-	for _, s := range Scenarios() {
-		t.Run(s.ID, func(t *testing.T) { checkGolden(t, s.ID) })
+	for _, v := range goldenVersions {
+		for _, s := range Scenarios() {
+			t.Run(v+"/"+s.ID, func(t *testing.T) { checkGolden(t, v, s.ID) })
+		}
 	}
 }
 
-func checkGolden(t *testing.T, id string) {
+func checkGolden(t *testing.T, version, id string) {
 	t.Helper()
-	got := generateGolden(t, id)
-	path := goldenPath(id)
+	got := generateGolden(t, version, id)
+	path := goldenPath(version, id)
 	if *update {
 		data, err := json.MarshalIndent(got, "", "  ")
 		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 			t.Fatal(err)
 		}
 		if err = os.WriteFile(path, append(data, '\n'), 0o600); err != nil {

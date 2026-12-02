@@ -97,9 +97,10 @@ func NewRand(seed uint64) *rand.Rand {
 const pcgStream = 0x6e61706b696e // "napkin"
 
 // Generate makes the step for a skill from a seed and sheet version. The same three always give
-// the same step.
+// the same step. No skill generator has changed since napkin.SheetV1, so every known version
+// gives the same step for a seed.
 func Generate(id string, seed uint64, version string) (Step, error) {
-	if version != napkin.SheetVersion {
+	if !napkin.KnownSheetVersion(version) {
 		return Step{}, ErrUnknownVersion
 	}
 	s, ok := Lookup(id)
