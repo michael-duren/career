@@ -93,8 +93,8 @@ type SheetRow struct {
 	Scale string
 }
 
-// NumbersSheet returns the numbers sheet for SheetVersion; every version so far has the same numbers. Each call builds a new value, so
-// callers may change what they get back.
+// NumbersSheet returns the numbers sheet for SheetVersion; every version so far has the same
+// numbers. Each call builds a new value, so callers may change what they get back.
 func NumbersSheet() Sheet {
 	return Sheet{
 		Version: SheetVersion,

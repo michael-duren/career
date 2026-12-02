@@ -342,6 +342,11 @@ func TestLeaderboardMemoryRound(t *testing.T) {
 	if !strings.HasPrefix(rd.Design.Model, "Memory decides the node count") {
 		t.Errorf("model answer credits the wrong constraint: %q", rd.Design.Model)
 	}
+	for _, p := range rd.Design.Points {
+		if strings.Contains(p.Text, "Reads dominate") {
+			t.Errorf("key point %q says reads dominate", p.ID)
+		}
+	}
 }
 
 func TestVersionsShareUnchangedScenarios(t *testing.T) {

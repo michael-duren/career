@@ -314,7 +314,7 @@
       },
       {
         "id": "top_n_snapshot",
-        "text": "Reads dominate (~200k/s): serve a top-N snapshot refreshed about every second, cached or behind a CDN",
+        "text": "Reads still outnumber writes (~200k/s): serve a top-N snapshot refreshed about every second, cached or behind a CDN",
         "concept": "read_scaling",
         "weight": 20
       },

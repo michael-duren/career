@@ -71,6 +71,11 @@ func leaderboard(r *rand.Rand, d leaderboardDraws) Round {
 	if fits {
 		dataReason = "fits one node"
 	}
+	memoryBinds := d.memoryModel && byMemory > byOps
+	readsPoint := "Reads dominate"
+	if memoryBinds {
+		readsPoint = "Reads still outnumber writes"
+	}
 
 	steps := []skills.Step{
 		step("size_total", skills.Number(skills.Step{
@@ -142,7 +147,7 @@ func leaderboard(r *rand.Rand, d leaderboardDraws) Round {
 		},
 		Points: []KeyPoint{
 			{"hot_sorted_set", "One contest is one sorted set: a hot key, all its writes land on one node", ConceptContention, 25},
-			{"top_n_snapshot", fmt.Sprintf("Reads dominate (~%s): serve a top-N snapshot refreshed about every second, cached or behind a CDN", readRate), ConceptReadScaling, 20},
+			{"top_n_snapshot", fmt.Sprintf("%s (~%s): serve a top-N snapshot refreshed about every second, cached or behind a CDN", readsPoint, readRate), ConceptReadScaling, 20},
 			{"contest_per_node", "Spread contests across nodes; keep each contest whole on one node so ranks stay exact", ConceptPartitioning, 15},
 			{"zrank", "A personal rank is ZRANK, O(log n): cheap per request", ConceptCaching, 10},
 			{"async_scores", "2 s freshness allows async score updates through a queue", ConceptAsync, 15},
@@ -153,7 +158,7 @@ func leaderboard(r *rand.Rand, d leaderboardDraws) Round {
 			{"order_by", "Runs ORDER BY on the database for every view"},
 			{"strong_consistency", "Requires strong consistency for every viewer"},
 		},
-		Model: leaderboardLead(d.memoryModel && byMemory > byOps, viewerCount, readRate, dataSize, nodes, byOps) +
+		Model: leaderboardLead(memoryBinds, viewerCount, readRate, dataSize, nodes, byOps) +
 			"The contention is that one contest is one sorted set, so its writes all land on one node; at a 100k-user contest that's still modest, so I keep each contest whole on one node and spread contests across nodes. " +
 			"Most viewers want the top of the board, so I'd publish a top-N snapshot every second and cache it, and answer personal ranks with ZRANK. " +
 			"Two seconds of freshness lets submissions update scores asynchronously through a queue. " +
