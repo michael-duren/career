@@ -23,11 +23,14 @@
   };
   showTheme(theme.DEFAULT_THEME);
 
-  ext.storage.local.get(['origin', 'token', 'theme']).then(({ origin, token, theme: stored }) => {
-    if (origin) originInput.value = origin;
-    if (token) tokenInput.value = token;
-    showTheme(stored);
-  });
+  ext.storage.local.get(['origin', 'token', 'theme']).then(
+    ({ origin, token, theme: stored }) => {
+      if (origin) originInput.value = origin;
+      if (token) tokenInput.value = token;
+      showTheme(stored);
+    },
+    () => show('Could not read the saved settings.', true),
+  );
 
   // Saved on change: problem pages and the popup follow it at once.
   themeSelect.addEventListener('change', () => {

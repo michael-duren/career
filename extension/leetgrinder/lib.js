@@ -530,7 +530,7 @@
   function restartTimer(previous, now, manual = false) {
     if (!manual) return newTimer(now, true);
     const live = !timerExpired(previous, now);
-    return { ...newTimer(now), assisted: live && previous.assisted === true };
+    return { ...newTimer(now), assisted: live && Boolean(previous) && previous.assisted === true };
   }
 
   // openTime is when the problem was opened, for open minutes and max age.

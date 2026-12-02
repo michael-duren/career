@@ -777,6 +777,10 @@ test('restartTimer starts a paused, worked timer over at 0:00, running', () => {
   // An expired or missing timer carries nothing over.
   assert.equal(lib.restartTimer(timer, T0 + 31 * MIN, true).assisted, false);
   assert.equal(lib.restartTimer(undefined, now, true).assisted, false);
+  assert.equal(lib.restartTimer({ ...timer, assisted: false }, now, true).assisted, false);
+  // Past the 12-hour max age, even a timer seen just now carries nothing over.
+  const old = { ...timer, openedAt: T0, lastSeenAt: T0 + 12 * 60 * MIN };
+  assert.equal(lib.restartTimer(old, T0 + 12 * 60 * MIN + MIN, true).assisted, false);
   // After logging, the new timer is already nudged and unassisted.
   const logged = lib.restartTimer(timer, now);
   assert.deepEqual(logged, lib.newTimer(now, true));

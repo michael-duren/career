@@ -66,7 +66,7 @@ test('validTheme falls back to Dark', () => {
 test('every variable the extension styles use is defined', () => {
   const defined = new Set([...theme.tokenCSS(':root').matchAll(/(--[\w-]+):/g)].map(m => m[1]));
   for (const file of ['../content.js', '../popup.css', '../options.css']) {
-    for (const [, name] of read(file).matchAll(/var\((--[\w-]+)\)/g)) assert.ok(defined.has(name), `${file}: ${name}`);
+    for (const [, name] of read(file).matchAll(/var\(\s*(--[\w-]+)/g)) assert.ok(defined.has(name), `${file}: ${name}`);
   }
 });
 
