@@ -257,6 +257,7 @@ test('a delete that fails with a non-JSON error page keeps the company and says 
 
     await expect(page.getByRole('alert')).toContainText('Could not delete. Please retry.');
     await expect(page).toHaveURL(`/companies/${slug}`);
+    expect((await page.request.get(`/api/entries/company?id=${slug}`)).status()).toBe(200);
   } finally {
     await page.request.delete('/api/entries/company', {
       headers: { Origin: defined(baseURL, 'baseURL') },

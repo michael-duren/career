@@ -176,7 +176,7 @@ export function GoalTimeline() {
         if (!response.ok) throw new Error(errorText(body) ?? `Request failed (${String(response.status)})`);
         const result = goalList(body);
         // Logged hours are supplementary; the timeline stays editable without them.
-        if (hoursResponse.ok) setLogged(loggedHours(await hoursResponse.json()));
+        if (hoursResponse.ok) setLogged(loggedHours(await hoursResponse.json().catch(() => ({}))));
         setGoals(result.goals);
         setRevisions(result.revisions);
         setLoaded(true);
