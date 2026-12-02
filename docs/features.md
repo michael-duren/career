@@ -222,9 +222,11 @@ People (`/connections`) tracks your network. It has three tabs: **People**, **Ca
 The **Catch-up queue** (needs the Companies module) moves people at your board companies through four stages: to
 contact, messaged, follow up and referral ask. **Mark sent** logs a message and moves the person on; **Snooze 1 wk**
 hides them for a week. The strip at the top counts this week's messages against a weekly target and can link a
-timeline goal. People due by their catch-up cadence, or flagged, are listed under the board.
+timeline goal. People due by their catch-up cadence, or flagged, are listed under the board, with **Caught up
+today**, **Queue**, **Clear flag** and **Edit**. In the demo workspace below nobody is queued yet, so the board is
+empty and only the people due for a catch-up are listed.
 
-![Catch-up queue](images/features/people-queue.png)
+![Catch-up queue, empty, with people due for a catch-up](images/features/people-queue.png)
 
 **Employers** shows how many people you know at each employer; a diamond marks those already on your companies
 board, and the others can be added to it.
