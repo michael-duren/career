@@ -64,7 +64,7 @@ func pendingDesign(t *testing.T, db *database.Store, text string) (int64, int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved, err := db.CreateNapkinRound(ctx, "scenario", "shortener", 3, napkin.SheetVersion, len(round.Steps))
+	saved, err := db.CreateNapkinRound(ctx, "scenario", "shortener", 3, napkin.SheetVersion, len(round.Steps), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

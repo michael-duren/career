@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -46,6 +48,21 @@ func (s *Server) registerNapkin(r chi.Router) {
 	})
 }
 
+// errNapkinRebuild means a stored round cannot be regenerated from its template, seed and sheet
+// version, which a retry will not fix.
+var errNapkinRebuild = errors.New("this round can no longer be rebuilt from its seed; start a new round")
+
+// napkinFailure answers a failure to load or regenerate a round: 500 when the round cannot be
+// rebuilt, otherwise as failure does.
+func napkinFailure(w http.ResponseWriter, err error) {
+	if errors.Is(err, errNapkinRebuild) {
+		log.Printf("napkin: %v", err)
+		respondError(w, 500, "This round can no longer be rebuilt, so it can't be shown. Start a new round.")
+		return
+	}
+	failure(w, err)
+}
+
 // napkinRound is a stored round and its regenerated steps.
 type napkinRound struct {
 	saved play.Saved
@@ -61,16 +78,16 @@ func (s *Server) loadNapkinRound(ctx context.Context, id int64) (napkinRound, er
 	return s.regenerate(ctx, saved)
 }
 
-// regenerate rebuilds a stored round from its template and seed, weighting a drill by the progress
-// made before it started.
+// regenerate rebuilds a stored round from its template and seed, weighting a drill by the answers
+// stored before its progress cutoff. A round that cannot be rebuilt is errNapkinRebuild.
 func (s *Server) regenerate(ctx context.Context, saved play.Saved) (napkinRound, error) {
 	t, err := play.ParseTemplate(saved.Kind, saved.Template)
 	if err != nil {
-		return napkinRound{}, err
+		return napkinRound{}, fmt.Errorf("%w: round %d: %w", errNapkinRebuild, saved.ID, err)
 	}
 	var before play.Progress
 	if t.NeedsProgress() {
-		answers, answersErr := s.db.NapkinAnswers(ctx, &saved.StartedAt)
+		answers, answersErr := s.db.NapkinAnswers(ctx, &saved.ProgressCutoff)
 		if answersErr != nil {
 			return napkinRound{}, answersErr
 		}
@@ -78,7 +95,7 @@ func (s *Server) regenerate(ctx context.Context, saved play.Saved) (napkinRound,
 	}
 	round, err := play.Build(t, uint64(saved.Seed), saved.SheetVersion, before)
 	if err != nil {
-		return napkinRound{}, err
+		return napkinRound{}, fmt.Errorf("%w: round %d: %w", errNapkinRebuild, saved.ID, err)
 	}
 	return napkinRound{saved: saved, round: round}, nil
 }
@@ -99,7 +116,12 @@ func (s *Server) startNapkinRound(w http.ResponseWriter, r *http.Request) {
 		respondError(w, 400, "Unknown round: kind must be drill or scenario, with a scenario id, tier:1–4, skill:id or mixed")
 		return
 	}
-	answers, err := s.db.NapkinAnswers(r.Context(), nil)
+	cutoff, err := s.db.NapkinProgressCutoff(r.Context())
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	answers, err := s.db.NapkinAnswers(r.Context(), &cutoff)
 	if err != nil {
 		failure(w, err)
 		return
@@ -120,14 +142,14 @@ func (s *Server) startNapkinRound(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	saved, err := s.db.CreateNapkinRound(r.Context(), string(t.Kind), t.String(), int64(seed), napkin.SheetVersion, len(built.Steps))
+	saved, err := s.db.CreateNapkinRound(r.Context(), string(t.Kind), t.String(), int64(seed), napkin.SheetVersion, len(built.Steps), cutoff)
 	if err != nil {
 		failure(w, err)
 		return
 	}
 	round, err := s.regenerate(r.Context(), saved)
 	if err != nil {
-		failure(w, err)
+		napkinFailure(w, err)
 		return
 	}
 	view, err := s.napkinView(r.Context(), round)
@@ -150,7 +172,7 @@ func (s *Server) currentNapkinRound(w http.ResponseWriter, r *http.Request) {
 	}
 	round, err := s.regenerate(r.Context(), saved)
 	if err != nil {
-		failure(w, err)
+		napkinFailure(w, err)
 		return
 	}
 	view, err := s.napkinView(r.Context(), round)
@@ -174,7 +196,7 @@ func (s *Server) napkinRoundParam(w http.ResponseWriter, r *http.Request) (napki
 		return napkinRound{}, false
 	}
 	if err != nil {
-		failure(w, err)
+		napkinFailure(w, err)
 		return napkinRound{}, false
 	}
 	return round, true

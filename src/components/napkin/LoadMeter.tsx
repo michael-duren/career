@@ -17,7 +17,11 @@ export function LoadMeter({ visual }: { visual: MeterVisual }) {
       <Label as="p" className="m-0">
         {visual.label}
       </Label>
-      <div className="relative mt-5 mb-5 h-[22px] border border-ink-30" aria-hidden="true">
+      <div
+        role="img"
+        aria-label={`Meter filled to ${formatUnit(visual.value, visual.unit)}, scale out near ${formatUnit(visual.warn, visual.unit)}, one box tops out near ${formatUnit(visual.max, visual.unit)}`}
+        className="relative mt-5 mb-5 h-[22px] border border-ink-30"
+      >
         <HatchFill
           className={cn('absolute inset-y-0 left-0', hot && '[--ink:var(--accent)]')}
           style={{ width: `${String(layout.fill)}%` }}
@@ -52,11 +56,6 @@ export function LoadMeter({ visual }: { visual: MeterVisual }) {
       <p className="m-0 font-mono text-[12.5px] text-ink-60">
         <b className="font-medium text-ink">{formatUnit(visual.value, visual.unit)}</b> ·{' '}
         <span className={cn(hot && 'text-accent')}>{layout.caption}</span>
-        <span className="ui-sr-only">
-          {' '}
-          (scale out near {formatUnit(visual.warn, visual.unit)}, one box tops out near{' '}
-          {formatUnit(visual.max, visual.unit)})
-        </span>
       </p>
     </div>
   );

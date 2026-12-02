@@ -23,7 +23,11 @@ export function ConstraintBars({ visual }: { visual: DuelVisual }) {
           >
             <NapkinIcon name={row.icon} />
             <span>{row.label}</span>
-            <span className="relative h-3 border border-ink-30" aria-hidden="true">
+            <span
+              role="img"
+              aria-label={`${row.label} bar, ${String(row.nodes)} ${row.nodes === 1 ? 'node' : 'nodes'}${row.win ? ', the longest' : ''}`}
+              className="relative h-3 border border-ink-30"
+            >
               <span
                 className={cn('absolute inset-y-0 left-0', row.win ? 'bg-accent' : 'bg-ink-30')}
                 style={{ width: `${String(row.width)}%` }}

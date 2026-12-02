@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/big"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -178,31 +179,22 @@ var (
 )
 
 // FormatCount renders a count with an SI suffix and about two significant figures: "1.2k", "3.5M".
-func FormatCount(n float64) string { return scaled(n, countSteps) }
+func FormatCount(n float64) string { return scaled(n, countSteps, "") }
 
 // FormatRate renders a per-second rate: "1.2k/s".
 func FormatRate(n float64) string { return FormatCount(n) + "/s" }
 
 // FormatBytes renders a size in SI bytes: "400 GB", "512 B".
-func FormatBytes(n float64) string {
-	if math.Abs(n) < 1e3 {
-		return Sig(n) + " B"
-	}
-	return scaled(n, byteSteps)
-}
+func FormatBytes(n float64) string { return scaled(n, byteSteps, " B") }
 
 // FormatBits renders a bitrate: "1.4 Gbps", "800 bps".
-func FormatBits(n float64) string {
-	if math.Abs(n) < 1e3 {
-		return Sig(n) + " bps"
-	}
-	return scaled(n, bitSteps)
-}
+func FormatBits(n float64) string { return scaled(n, bitSteps, " bps") }
 
-// FormatMs renders milliseconds: "1.5 ms", "120 ms", or seconds from 1000 ms ("2.5 s").
+// FormatMs renders milliseconds: "1.5 ms", "120 ms", or seconds once the milliseconds round to
+// 1000 ("1 s", "2.5 s").
 func FormatMs(n float64) string {
 	switch {
-	case n >= 1000:
+	case jsRound(n) >= 1000:
 		return Sig(n/1000) + " s"
 	case n < 10:
 		return trimFixed(n, 1) + " ms"
@@ -256,13 +248,21 @@ func Fixed(n float64, d int) string {
 // Superscript writes an integer in superscript digits: 7 → "⁷", -3 → "⁻³".
 func Superscript(n int) string { return superscript.Replace(strconv.Itoa(n)) }
 
-func scaled(n float64, steps []scaleStep) string {
-	for _, s := range steps {
+// scaled picks the largest step n reaches (steps run largest first, then base with no scaling) and
+// moves up one step when the value rounds to 1000, so 999,999 reads "1M", not "1000k".
+func scaled(n float64, steps []scaleStep, base string) string {
+	all := slices.Concat(steps, []scaleStep{{1, base}})
+	i := len(all) - 1
+	for j, s := range all {
 		if math.Abs(n) >= s.at {
-			return Sig(n/s.at) + s.suffix
+			i = j
+			break
 		}
 	}
-	return Sig(n)
+	if i > 0 && math.Abs(jsRound(n/all[i].at)) >= 1000 {
+		i--
+	}
+	return Sig(n/all[i].at) + all[i].suffix
 }
 
 // trimFixed rounds to d decimals and drops trailing zeros, as String(Number(n.toFixed(d))) does

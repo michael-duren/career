@@ -85,7 +85,10 @@ type Saved struct {
 	StepCount    int
 	StartedAt    time.Time
 	FinishedAt   *time.Time
-	Answers      []Answer
+	// ProgressCutoff is when the progress a drill is weighted by was read: the answers stored
+	// before it.
+	ProgressCutoff time.Time
+	Answers        []Answer
 }
 
 // NeedsProgress reports whether regenerating the round needs the progress made before it started:

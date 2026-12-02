@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { napkinDictationSchemas, napkinSchemas } from './api';
 import { selfCheckScore, tickComparison } from './play';
+import { SAMPLE_EMPTY_PROGRESS } from './samples';
 
 // Real API responses, written by the Go test TestNapkinResponsesFixture (internal/server). Each must
 // pass the schema the play page reads it with, so the client and the server cannot drift apart.
@@ -46,7 +47,27 @@ describe('internal/server/testdata/napkin_responses.json', () => {
       const parsed = schema.safeParse(responses[name]);
       expect(parsed.error?.issues ?? []).toEqual([]);
     });
+
+    // zod objects drop keys they do not know, so a field the server adds would pass the check above
+    // unseen. Parsing must give back the response whole.
+    it(`${name} has no field its schema does not know`, () => {
+      expect(schema.parse(responses[name])).toStrictEqual(responses[name]);
+    });
   }
+
+  it('keeps the empty progress the visual shots serve in step with the server', () => {
+    const served = napkinSchemas.progress.parse(responses.progress);
+    expect(napkinSchemas.progress.parse(SAMPLE_EMPTY_PROGRESS)).toStrictEqual(SAMPLE_EMPTY_PROGRESS);
+    expect(SAMPLE_EMPTY_PROGRESS.ladder.map(({ n, name, description }) => ({ n, name, description }))).toEqual(
+      served.ladder.map(({ n, name, description }) => ({ n, name, description })),
+    );
+  });
+
+  it('catches a field the schema does not know', () => {
+    const round = z.object({ round: z.record(z.string(), z.unknown()) }).parse(responses.current).round;
+    const extra = { ...round, addedByServer: true };
+    expect(napkinSchemas.round.parse(extra)).not.toStrictEqual(extra);
+  });
 
   it('answers with a reveal and the next question, then finishes with a summary and sketch', () => {
     const first = napkinSchemas.answer.parse(responses.answer);

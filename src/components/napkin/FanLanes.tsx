@@ -28,7 +28,11 @@ export function FanLanes({ visual }: { visual: FanVisual }) {
       </Label>
       <div className="grid grid-cols-[84px_minmax(0,1fr)] items-start gap-x-2 gap-y-4">
         <Mode name="Parallel" total={`≈ ${formatMs(layout.parallelMs)}`} asked={visual.parallel} />
-        <div className="flex flex-col gap-[3px] pt-0.5" aria-hidden="true">
+        <div
+          role="img"
+          aria-label={`${String(layout.calls)} parallel ${layout.calls === 1 ? 'call' : 'calls'}, done when the slowest finishes, about ${formatMs(layout.parallelMs)}`}
+          className="flex flex-col gap-[3px] pt-0.5"
+        >
           {layout.lanes.map((width, j) => (
             <span
               key={j}
@@ -41,7 +45,11 @@ export function FanLanes({ visual }: { visual: FanVisual }) {
           )}
         </div>
         <Mode name="Sequential" total={`= ${formatMs(layout.sequentialMs)}`} asked={!visual.parallel} />
-        <div className="flex pt-0.5" aria-hidden="true">
+        <div
+          role="img"
+          aria-label={`${String(layout.calls)} ${layout.calls === 1 ? 'call' : 'calls'} one after another, ${formatMs(layout.sequentialMs)} in all`}
+          className="flex pt-0.5"
+        >
           {Array.from({ length: layout.calls }, (_, j) => (
             <span
               key={j}

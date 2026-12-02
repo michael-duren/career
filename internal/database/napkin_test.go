@@ -16,7 +16,7 @@ func TestNapkinConcurrentAnswers(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
 	const racers = 8
-	r, err := s.CreateNapkinRound(ctx, "drill", "tier:1", 7, "2026", 2)
+	r, err := s.CreateNapkinRound(ctx, "drill", "tier:1", 7, "2026", 2, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestNapkinRoundLifecycle(t *testing.T) {
 	if _, err := s.CurrentNapkinRound(ctx); !errors.Is(err, ErrNotFound) {
 		t.Fatal("current round with none stored:", err)
 	}
-	r, err := s.CreateNapkinRound(ctx, "drill", "tier:1", -42, "2026", 2)
+	r, err := s.CreateNapkinRound(ctx, "drill", "tier:1", -42, "2026", 2, time.Now())
 	if err != nil || r.ID == 0 || r.Seed != -42 || r.StepCount != 2 || r.FinishedAt != nil || r.StartedAt.IsZero() || r.Answers == nil {
 		t.Fatal(r, err)
 	}
@@ -111,7 +111,7 @@ func TestNapkinRoundLifecycle(t *testing.T) {
 func TestNapkinTicks(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
-	r, err := s.CreateNapkinRound(ctx, "scenario", "shortener", 1, "2026", 2)
+	r, err := s.CreateNapkinRound(ctx, "scenario", "shortener", 1, "2026", 2, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestNapkinAnswersAndHistory(t *testing.T) {
 	ctx := context.Background()
 	ids := make([]int64, 0, 3)
 	for i := range 3 {
-		r, err := s.CreateNapkinRound(ctx, "drill", "mixed", int64(i), "2026", 1)
+		r, err := s.CreateNapkinRound(ctx, "drill", "mixed", int64(i), "2026", 1, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,7 +158,7 @@ func TestNapkinAnswersAndHistory(t *testing.T) {
 		}
 		ids = append(ids, r.ID)
 	}
-	open, err := s.CreateNapkinRound(ctx, "drill", "tier:1", 9, "2026", 8)
+	open, err := s.CreateNapkinRound(ctx, "drill", "tier:1", 9, "2026", 8, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,5 +183,64 @@ func TestNapkinAnswersAndHistory(t *testing.T) {
 	page, more, err = s.NapkinHistory(ctx, 2, 2)
 	if err != nil || more || len(page) != 1 || page[0].ID != ids[0] {
 		t.Fatal(page, more, err)
+	}
+}
+
+// TestNapkinProgressCutoff checks that a cutoff splits the answers for good: it waits for an
+// answer being written, which lands before it, and the round stores it.
+func TestNapkinProgressCutoff(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	r, err := s.CreateNapkinRound(ctx, "drill", "tier:1", 1, "2026", 2, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rollback(tx)
+	if _, err = tx.ExecContext(ctx, "INSERT INTO napkin_answers(round_id, step_index, skill, tier, score) VALUES($1, 0, 'nic', 1, 90)", r.ID); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		cutoff time.Time
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		cutoff, cutoffErr := s.NapkinProgressCutoff(ctx)
+		done <- result{cutoff, cutoffErr}
+	}()
+	select {
+	case got := <-done:
+		t.Fatal("cutoff read while an answer was being written:", got)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	got := <-done
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	before, err := s.NapkinAnswers(ctx, &got.cutoff)
+	if err != nil || len(before) != 1 {
+		t.Fatal("the answer written during the cutoff must be before it:", before, err)
+	}
+	if err = s.SaveNapkinAnswer(ctx, r.ID, 1, play.Answer{Skill: "nic", Tier: 1, Score: new(10), Source: play.SourceAuto, Status: play.StatusFinal}); err != nil {
+		t.Fatal(err)
+	}
+	if before, err = s.NapkinAnswers(ctx, &got.cutoff); err != nil || len(before) != 1 {
+		t.Fatal("an answer stored after the cutoff must be after it:", before, err)
+	}
+
+	round, err := s.CreateNapkinRound(ctx, "drill", "tier:1", 2, "2026", 8, got.cutoff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := s.NapkinRound(ctx, round.ID)
+	if err != nil || !stored.ProgressCutoff.Equal(got.cutoff) || !round.ProgressCutoff.Equal(got.cutoff) {
+		t.Fatal("progress cutoff not stored:", stored.ProgressCutoff, round.ProgressCutoff, got.cutoff, err)
 	}
 }

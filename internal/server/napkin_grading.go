@@ -197,7 +197,7 @@ func (s *Server) regradeNapkinStep(w http.ResponseWriter, r *http.Request) {
 func (s *Server) respondNapkinStep(w http.ResponseWriter, r *http.Request, id int64, n int) {
 	round, err := s.loadNapkinRound(r.Context(), id)
 	if err != nil {
-		failure(w, err)
+		napkinFailure(w, err)
 		return
 	}
 	view := napkinStepView(round, n)

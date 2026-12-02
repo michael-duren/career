@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/michael-duren/career-strategy/internal/database"
@@ -218,7 +219,7 @@ func TestNapkinNoAnswerValuesBeforeAnswering(t *testing.T) {
 		noErr(t, err)
 		tmpl, err := play.ParseTemplate(saved.Kind, saved.Template)
 		noErr(t, err)
-		before, err := db.NapkinAnswers(ctx, &saved.StartedAt)
+		before, err := db.NapkinAnswers(ctx, &saved.ProgressCutoff)
 		noErr(t, err)
 		round, err := play.Build(tmpl, uint64(saved.Seed), saved.SheetVersion, play.Compute(before))
 		noErr(t, err)
@@ -420,7 +421,7 @@ func TestNapkinLockedTiers(t *testing.T) {
 	}
 
 	// Five tier 1 answers averaging 75 open tier 2.
-	r, err := db.CreateNapkinRound(ctx, "drill", "tier:1", 1, napkin.SheetVersion, 5)
+	r, err := db.CreateNapkinRound(ctx, "drill", "tier:1", 1, napkin.SheetVersion, 5, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -520,7 +521,7 @@ func TestNapkinSelfCheckLeftOutOfProgress(t *testing.T) {
 	ctx := context.Background()
 
 	// Five tier 1 answers at 60: tier 2 stays locked, and nic is the weakest skill at 60.
-	r, err := db.CreateNapkinRound(ctx, "drill", "tier:1", 1, napkin.SheetVersion, 5)
+	r, err := db.CreateNapkinRound(ctx, "drill", "tier:1", 1, napkin.SheetVersion, 5, time.Now())
 	noErr(t, err)
 	for i := range 5 {
 		score := 60
@@ -547,7 +548,7 @@ func TestNapkinSelfCheckLeftOutOfProgress(t *testing.T) {
 	}
 	// Self-check rows on a real tier 1 skill, as if graded at 100: they would open tier 2 and lift
 	// nic out of the weakest skills if they counted.
-	selfRound, err := db.CreateNapkinRound(ctx, "drill", "tier:1", 2, napkin.SheetVersion, 5)
+	selfRound, err := db.CreateNapkinRound(ctx, "drill", "tier:1", 2, napkin.SheetVersion, 5, time.Now())
 	noErr(t, err)
 	for i := range 5 {
 		score := 100
@@ -678,4 +679,58 @@ func TestNapkinRequiresSession(t *testing.T) {
 	}
 	var body map[string]json.RawMessage
 	c.want(c.post("/api/napkin/rounds", map[string]any{"kind": "drill", "template": "tier:1", "extra": 1}), 400, &body)
+}
+
+// TestNapkinRoundThatCannotBeRebuilt checks that a stored round whose template no longer parses
+// answers a distinct 500, not the 503 that asks for a retry.
+func TestNapkinRoundThatCannotBeRebuilt(t *testing.T) {
+	c, db := newNapkinClient(t)
+	saved, err := db.CreateNapkinRound(context.Background(), "drill", "tier:9", 1, napkin.SheetVersion, 8, time.Now())
+	noErr(t, err)
+	for _, path := range []string{"/api/napkin/rounds/current", fmt.Sprintf("/api/napkin/rounds/%d", saved.ID), stepURL(saved.ID, 0)} {
+		w := c.get(path)
+		if w.Code != 500 || !strings.Contains(w.Body.String(), "can no longer be rebuilt") {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+}
+
+// TestNapkinDrillUsesItsProgressCutoff checks that a drill regenerates from the answers before
+// its stored cutoff, not from those before it started.
+func TestNapkinDrillUsesItsProgressCutoff(t *testing.T) {
+	c, db := newNapkinClient(t)
+	ctx := context.Background()
+	cutoff := time.Now()
+	// Answers stored after the cutoff, but before the round below starts, must not weight it.
+	for i := range 4 {
+		r, err := db.CreateNapkinRound(ctx, "drill", "skill:nic", int64(i), napkin.SheetVersion, 1, time.Now())
+		noErr(t, err)
+		noErr(t, db.SaveNapkinAnswer(ctx, r.ID, 0, play.Answer{Skill: "nic", Tier: 1, Score: new(0), Source: play.SourceAuto, Status: play.StatusFinal}))
+	}
+	weighted, err := db.NapkinAnswers(ctx, nil)
+	noErr(t, err)
+	tmpl := play.Template{Kind: play.KindDrill, Tier: 1}
+	// Find a seed whose drill the stored answers would change, so the check below means something.
+	var seed uint64
+	for seed = 1; seed < 1000; seed++ {
+		fresh, buildErr := play.Build(tmpl, seed, napkin.SheetVersion, play.Progress{})
+		noErr(t, buildErr)
+		skewed, buildErr := play.Build(tmpl, seed, napkin.SheetVersion, play.Compute(weighted))
+		noErr(t, buildErr)
+		if fresh.Steps[0].Skill != skewed.Steps[0].Skill {
+			break
+		}
+	}
+	if seed == 1000 {
+		t.Fatal("no seed whose drill the answers change")
+	}
+	saved, err := db.CreateNapkinRound(ctx, "drill", "tier:1", int64(seed), napkin.SheetVersion, play.DrillLength, cutoff)
+	noErr(t, err)
+	want, err := play.Build(tmpl, seed, napkin.SheetVersion, play.Progress{})
+	noErr(t, err)
+	var v napkinView
+	c.want(c.get(fmt.Sprintf("/api/napkin/rounds/%d", saved.ID)), 200, &v)
+	if v.Steps[0].Question.Skill != want.Steps[0].Skill {
+		t.Fatalf("first skill %q, want %q from the answers before the cutoff", v.Steps[0].Question.Skill, want.Steps[0].Skill)
+	}
 }

@@ -30,7 +30,11 @@ export function UnitChain({ visual }: { visual: PipeVisual }) {
       <Label as="p" className="m-0">
         Bits on the wire vs bytes per response
       </Label>
-      <p className="m-0 flex flex-wrap items-center gap-2">
+      <p
+        role="img"
+        aria-label={`${terms.link} ÷ 8 = ${terms.bytes}, ÷ ${terms.size} = ${terms.rate}`}
+        className="m-0 flex flex-wrap items-center gap-2"
+      >
         <Term>
           <WireIcon size={20} />
           {terms.link}

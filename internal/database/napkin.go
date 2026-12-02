@@ -20,14 +20,35 @@ var (
 	ErrNapkinOutOfOrder = errors.New("answer the earlier steps first")
 )
 
-const napkinRoundColumns = "id, kind, template, seed, sheet_version, step_count, started_at, finished_at"
+const napkinRoundColumns = "id, kind, template, seed, sheet_version, step_count, started_at, finished_at, progress_cutoff"
 
 const napkinAnswerColumns = "skill, tier, raw, value, score, points, grade_source, grade_status, feedback, open_book, skipped, grade_error"
 
-// CreateNapkinRound stores a new round and returns it as stored.
-func (s *Store) CreateNapkinRound(ctx context.Context, kind, template string, seed int64, version string, stepCount int) (play.Saved, error) {
-	row := s.DB.QueryRowContext(ctx, "INSERT INTO napkin_rounds(kind, template, seed, sheet_version, step_count) VALUES($1,$2,$3,$4,$5) RETURNING "+napkinRoundColumns,
-		kind, template, seed, version, stepCount)
+// NapkinProgressCutoff returns a time that splits the answers for good: every answer stored before
+// it is committed and visible, and every answer stored later gets a later time. It briefly locks
+// napkin_answers against writes, which waits for writes in flight to commit; answers take
+// clock_timestamp() when inserted (migration 041), so an answer blocked by the lock is timed after it.
+func (s *Store) NapkinProgressCutoff(ctx context.Context) (time.Time, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer rollback(tx)
+	if _, err = tx.ExecContext(ctx, "LOCK TABLE napkin_answers IN SHARE MODE"); err != nil {
+		return time.Time{}, err
+	}
+	var cutoff time.Time
+	if err = tx.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&cutoff); err != nil {
+		return time.Time{}, err
+	}
+	return cutoff, tx.Commit()
+}
+
+// CreateNapkinRound stores a new round whose drill weighting uses the answers before cutoff (see
+// NapkinProgressCutoff) and returns it as stored.
+func (s *Store) CreateNapkinRound(ctx context.Context, kind, template string, seed int64, version string, stepCount int, cutoff time.Time) (play.Saved, error) {
+	row := s.DB.QueryRowContext(ctx, "INSERT INTO napkin_rounds(kind, template, seed, sheet_version, step_count, progress_cutoff) VALUES($1,$2,$3,$4,$5,$6) RETURNING "+napkinRoundColumns,
+		kind, template, seed, version, stepCount, cutoff)
 	r, err := scanNapkinRound(row)
 	if err != nil {
 		return play.Saved{}, err
@@ -107,7 +128,7 @@ func (s *Store) SaveNapkinAnswer(ctx context.Context, roundID int64, index int, 
 		return err
 	}
 	if index == stepCount-1 {
-		if _, err = tx.ExecContext(ctx, "UPDATE napkin_rounds SET finished_at=now() WHERE id=$1", roundID); err != nil {
+		if _, err = tx.ExecContext(ctx, "UPDATE napkin_rounds SET finished_at=(SELECT answered_at FROM napkin_answers WHERE round_id=$1 AND step_index=$2) WHERE id=$1", roundID, index); err != nil {
 			return err
 		}
 	}
@@ -239,7 +260,7 @@ type scanner interface {
 func scanNapkinRound(row scanner) (play.Saved, error) {
 	var r play.Saved
 	var finished sql.NullTime
-	if err := row.Scan(&r.ID, &r.Kind, &r.Template, &r.Seed, &r.SheetVersion, &r.StepCount, &r.StartedAt, &finished); err != nil {
+	if err := row.Scan(&r.ID, &r.Kind, &r.Template, &r.Seed, &r.SheetVersion, &r.StepCount, &r.StartedAt, &finished, &r.ProgressCutoff); err != nil {
 		return play.Saved{}, err
 	}
 	if finished.Valid {

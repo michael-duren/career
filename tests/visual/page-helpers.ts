@@ -1,4 +1,5 @@
 import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { SAMPLE_EMPTY_PROGRESS } from '../../src/lib/napkin/samples.ts';
 import { defined } from '../e2e/helpers.ts';
 
 // Shared by the visual suite (tests/visual) and the feature guide's screenshots (tests/screenshots),
@@ -9,7 +10,7 @@ export const NOW = new Date('2026-11-18T10:30:00-06:00');
 
 /**
  * Makes a page deterministic before it loads: blocks requests that leave the app, answers company
- * logos with 404 (so they show initials), fulfils `routes` with fixed JSON, freezes the clock at NOW
+ * logos with 404 (so they show initials), answers Napkin progress as empty, fulfils `routes` with fixed JSON, freezes the clock at NOW
  * and selects the theme.
  */
 export async function preparePage(
@@ -25,6 +26,9 @@ export async function preparePage(
   );
   // No logos: they come from an outside favicon service; every company shows its initials.
   await context.route('**/api/companies/logo?**', route => route.fulfill({ status: 404, body: '' }));
+  // Napkin progress comes from whatever answers the server holds; the shots show none unless a shot
+  // routes its own.
+  await context.route('**/api/napkin/summary', route => route.fulfill({ json: SAMPLE_EMPTY_PROGRESS }));
   for (const [url, json] of Object.entries(routes)) await context.route(url, route => route.fulfill({ json }));
   await page.clock.setFixedTime(NOW);
   await page.addInitScript(name => {

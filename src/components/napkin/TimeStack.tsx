@@ -14,18 +14,21 @@ export function TimeStack({ visual }: { visual: StackVisual }) {
   const layout = stackLayout(visual);
   const target = visual.target;
   const over = layout.over > 0;
+  const big = layout.segments.find(seg => seg.big);
+  const hops = `${String(layout.segments.length)} ${layout.segments.length === 1 ? 'hop' : 'hops'}`;
+  const targetText =
+    target === undefined
+      ? ''
+      : `, target ${formatMs(target)}, ${over ? `over by ${formatMs(layout.over)}` : `${formatMs(layout.left)} left`}`;
+  const alt = `Bar of ${hops}, ${formatMs(layout.total)} in all${
+    big ? `, the largest ${big.label} at ${formatMs(big.ms)}` : ''
+  }${targetText}`;
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Label as="p" className="m-0">
         Where the time goes · total {formatMs(layout.total)}
-        {target !== undefined && (
-          <span className="ui-sr-only">
-            {' '}
-            · target {formatMs(target)}, {over ? `over by ${formatMs(layout.over)}` : `${formatMs(layout.left)} left`}
-          </span>
-        )}
       </Label>
-      <div className="relative mt-5 flex h-[30px] border border-ink-30" aria-hidden="true">
+      <div role="img" aria-label={alt} className="relative mt-5 flex h-[30px] border border-ink-30">
         {layout.segments.map((seg, i) => (
           <span
             key={`${seg.label}-${String(i)}`}
