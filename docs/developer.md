@@ -161,6 +161,11 @@ fails, `test-results-visual/` holds the expected, actual and diff images; in CI 
 HTML report (`playwright-report-visual/`) are in the `visual-report` artifact. Changing `workspace.json` changes most screenshots,
 so update the baselines in the same commit.
 
+The screenshots in the [feature guide](features.md) come from the same harness: `npm run docs:screenshots`
+(`scripts/feature-screenshots.sh`) runs `tests/screenshots` with `playwright.screenshots.config.ts` and writes the
+PNGs to `docs/images/features/`. They are documentation, not tests, so nothing is compared; regenerate them when a
+page they show changes.
+
 `tests/e2e/modules-off.spec.ts` (part of `npm run test:e2e`) checks that turning a module off
 makes its pages and API answer 404, along with every module that depends on it.
 
