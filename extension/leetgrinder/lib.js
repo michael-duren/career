@@ -508,6 +508,31 @@
     return { ...timer, paused: false, creditedTo };
   }
 
+  // newTimer is a running timer that starts now with no active time.
+  function newTimer(now, nudged = false) {
+    return {
+      startedAt: now,
+      openedAt: now,
+      lastSeenAt: now,
+      activeMs: 0,
+      tabs: {},
+      creditedTo: now,
+      assisted: false,
+      nudged,
+    };
+  }
+
+  // restartTimer is the timer that replaces previous at now. After an attempt
+  // is logged it is already nudged: the learner just finished. The banner's
+  // restart button (manual) starts the same attempt over at 0:00, running
+  // and nudging again at 25 minutes, but keeps a hint or solution already
+  // seen on a live timer.
+  function restartTimer(previous, now, manual = false) {
+    if (!manual) return newTimer(now, true);
+    const live = !timerExpired(previous, now);
+    return { ...newTimer(now), assisted: live && Boolean(previous) && previous.assisted === true };
+  }
+
   // openTime is when the problem was opened, for open minutes and max age.
   function openedAt(timer) {
     if (!timer) return NaN;
@@ -966,6 +991,8 @@
     validSample,
     creditActive,
     setPaused,
+    newTimer,
+    restartTimer,
     activeMs,
     activeMinutes,
     liveActiveMs,

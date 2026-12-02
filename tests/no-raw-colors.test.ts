@@ -5,14 +5,17 @@ import { join, relative } from 'node:path';
 
 // Colors come from the theme tokens (public/ui/tokens.css: --paper, --ink, --ink-NN, --accent and
 // the Tailwind utilities built on them), so every page works in all four themes. This guards the
-// app's UI code against raw colors creeping back: hex values, rgb()/hsl()-style colors with
-// literal values, Tailwind palette classes (zinc, blue, white…) and named colors in CSS.
+// app's UI code, and the browser extension's (which copies the tokens), against raw colors creeping
+// back: hex values, rgb()/hsl()-style colors with literal values, Tailwind palette classes (zinc,
+// blue, white…) and named colors in CSS.
 
 const ROOT = new URL('..', import.meta.url).pathname;
-const SCAN = ['src', 'public/ui', 'internal'];
+const SCAN = ['src', 'public/ui', 'internal', 'extension'];
 const EXTENSIONS = /\.(tsx?|astro|css|m?js|templ|go)$/;
 // Go tests hold color data as fixtures; *_templ.go is generated from the .templ files, which are scanned.
 const SKIP = /(_test\.go|_templ\.go)$/;
+// The extension's tests assert on its badge colors.
+const SKIP_DIRS = new Set(['extension/leetgrinder/test']);
 
 // Allowed raw colors, each with the reason. `match` is tested against the offending text.
 const ALLOWED: { file: string; match: RegExp; reason: string }[] = [
@@ -36,6 +39,16 @@ const ALLOWED: { file: string; match: RegExp; reason: string }[] = [
     file: 'internal/server/mcp_write.go',
     match: /^#67e8f9$/,
     reason: 'same default goal color for goals created over MCP',
+  },
+  {
+    file: 'extension/leetgrinder/theme.js',
+    match: /./,
+    reason: "the extension's copy of the token values (it cannot load /ui/tokens.css); its test keeps them equal",
+  },
+  {
+    file: 'extension/leetgrinder/lib.js',
+    match: /^#(71717a|16a34a|2563eb)$/,
+    reason: 'toolbar badge background: the browser draws it with a literal color, outside any page or theme',
   },
 ];
 
@@ -71,7 +84,8 @@ const PATTERNS: { name: string; re: RegExp }[] = [
 function files(dir: string): string[] {
   return readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap(entry => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === 'node_modules' || entry.name === 'fonts' ? [] : files(path);
+    if (entry.isDirectory())
+      return entry.name === 'node_modules' || entry.name === 'fonts' || SKIP_DIRS.has(path) ? [] : files(path);
     return EXTENSIONS.test(entry.name) && !SKIP.test(entry.name) ? [path] : [];
   });
 }

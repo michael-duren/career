@@ -4,7 +4,20 @@
 (() => {
   'use strict';
   const lib = globalThis.LeetgrinderLib;
+  const theme = globalThis.LeetgrinderTheme;
   const root = document.getElementById('popup');
+
+  const tokens = document.createElement('style');
+  tokens.textContent = theme.tokenCSS(':root');
+  document.head.append(tokens);
+  ext.storage.local.get('theme').then(
+    stored => {
+      document.documentElement.dataset.theme = theme.validTheme(stored.theme);
+    },
+    () => {
+      // Without storage the default theme stays.
+    },
+  );
 
   function el(tag, props = {}, children = []) {
     const node = document.createElement(tag);

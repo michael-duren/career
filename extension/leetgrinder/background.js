@@ -131,9 +131,7 @@ async function readTimer(slug, patch = {}, rawSample = null, tabId = 0) {
   const now = Date.now();
   const stored = (await ext.storage.session.get(key))[key];
   const fresh = lib.timerExpired(stored, now);
-  let timer = fresh
-    ? { startedAt: now, openedAt: now, activeMs: 0, tabs: {}, creditedTo: now, assisted: false, nudged: false }
-    : stored;
+  let timer = fresh ? lib.newTimer(now) : stored;
   const sample = lib.validSample(rawSample, now);
   if (sample) timer = lib.creditActive(timer, sample, now, tabId);
   timer.lastSeenAt = now;
@@ -149,22 +147,15 @@ const getTimer = (slug, sample, tabId) => serialized(slug, () => readTimer(slug,
 
 const updateTimer = (slug, patch, sample, tabId) => serialized(slug, () => readTimer(slug, patch, sample, tabId));
 
-// restartTimer starts timing the next attempt after one is logged. It is
-// already nudged: the learner just finished and needs no "Log as unfinished".
-const restartTimer = slug =>
+// restartTimer replaces the slug's timer with a new, running one: after an
+// attempt is logged, or from the banner's restart button (manual).
+const restartTimer = (slug, manual) =>
   serialized(slug, async () => {
+    const key = timerKey(slug);
     const now = Date.now();
-    const timer = {
-      startedAt: now,
-      openedAt: now,
-      lastSeenAt: now,
-      activeMs: 0,
-      tabs: {},
-      creditedTo: now,
-      assisted: false,
-      nudged: true,
-    };
-    await ext.storage.session.set({ [timerKey(slug)]: timer });
+    const stored = manual ? (await ext.storage.session.get(key))[key] : null;
+    const timer = lib.restartTimer(stored, now, manual);
+    await ext.storage.session.set({ [key]: timer });
     return timer;
   });
 
@@ -225,7 +216,7 @@ async function handle(message, sender) {
       };
     case 'timer:restart':
       if (!lib.validSlug(slug)) return { ok: false, status: 0, error: 'Invalid problem.' };
-      return { ok: true, status: 200, data: await restartTimer(slug) };
+      return { ok: true, status: 200, data: await restartTimer(slug, message.manual === true) };
     case 'metadata': {
       const meta = lib.cleanMetadata(message.metadata);
       if (!lib.validSlug(slug) || !meta || !meta.title)
