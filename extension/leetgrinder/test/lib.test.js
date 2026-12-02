@@ -744,3 +744,41 @@ test('formatClock', () => {
   assert.equal(lib.formatClock(-5), '0:00');
   assert.equal(lib.formatClock(NaN), '0:00');
 });
+
+test('restartTimer starts a paused, worked timer over at 0:00, running', () => {
+  const T0 = 1_700_000_000_000;
+  const SEC = 1000;
+  const MIN = 60 * SEC;
+  const working = t => ({ visible: true, lastInputAt: t });
+  let timer = lib.newTimer(T0);
+  timer = lib.creditActive(timer, working(T0), T0, 1);
+  timer = lib.creditActive(timer, working(T0 + 30 * SEC), T0 + 30 * SEC, 1);
+  timer = { ...lib.setPaused(timer, true, T0 + 30 * SEC), assisted: true, nudged: true, lastSeenAt: T0 + 30 * SEC };
+  assert.equal(timer.activeMs, 30 * SEC);
+
+  const now = T0 + 2 * MIN;
+  const restarted = lib.restartTimer(timer, now, true);
+  assert.equal(restarted.activeMs, 0);
+  assert.equal(restarted.startedAt, now);
+  assert.equal(restarted.openedAt, now);
+  assert.equal(restarted.paused, undefined);
+  assert.deepEqual(restarted.tabs, {});
+  // The same attempt goes on: a hint already seen still counts, and the
+  // nudge comes again at 25 minutes.
+  assert.equal(restarted.assisted, true);
+  assert.equal(restarted.nudged, false);
+  assert.deepEqual(lib.liveActiveMs(restarted, now, working(now), now), { ms: 0, counting: false });
+  // It counts from the restart, not from before it.
+  const after = lib.creditActive(restarted, working(now), now, 1);
+  assert.equal(lib.creditActive(after, working(now + 20 * SEC), now + 20 * SEC, 1).activeMs, 20 * SEC);
+  assert.ok(!lib.shouldNudge(after, now + 24 * MIN));
+  assert.ok(lib.shouldNudge({ ...after, activeMs: 25 * MIN }, now + 25 * MIN));
+
+  // An expired or missing timer carries nothing over.
+  assert.equal(lib.restartTimer(timer, T0 + 31 * MIN, true).assisted, false);
+  assert.equal(lib.restartTimer(undefined, now, true).assisted, false);
+  // After logging, the new timer is already nudged and unassisted.
+  const logged = lib.restartTimer(timer, now);
+  assert.deepEqual(logged, lib.newTimer(now, true));
+  assert.equal(logged.assisted, false);
+});

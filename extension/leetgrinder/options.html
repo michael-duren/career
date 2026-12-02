@@ -15,12 +15,12 @@
       </p>
       <form id="options">
         <label>
-          App origin
+          <span class="field-label">App origin</span>
           <input id="origin" type="url" required placeholder="https://career.example.com" autocomplete="off" spellcheck="false" />
           <span class="muted small">HTTPS, or http://localhost for local development.</span>
         </label>
         <label>
-          API token
+          <span class="field-label">API token</span>
           <input id="token" type="password" required placeholder="lg_…" autocomplete="off" spellcheck="false" />
         </label>
         <div class="actions">
@@ -29,9 +29,17 @@
         </div>
         <p id="status" role="status"></p>
       </form>
+      <form id="appearance">
+        <label>
+          <span class="field-label">Theme</span>
+          <select id="theme"></select>
+          <span class="muted small">For the banner, panels and popup. Pick the one you use in the app.</span>
+        </label>
+      </form>
     </main>
     <script src="browser-shim.js"></script>
     <script src="lib.js"></script>
+    <script src="theme.js"></script>
     <script src="options.js"></script>
   </body>
 </html>

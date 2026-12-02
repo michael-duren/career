@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const lib = globalThis.LeetgrinderLib;
+  const theme = globalThis.LeetgrinderTheme;
   const form = document.getElementById('options');
   const originInput = document.getElementById('origin');
   const tokenInput = document.getElementById('token');
@@ -11,9 +12,27 @@
     status.className = error ? 'error' : '';
   }
 
-  ext.storage.local.get(['origin', 'token']).then(({ origin, token }) => {
+  const themeSelect = document.getElementById('theme');
+  const tokens = document.createElement('style');
+  tokens.textContent = theme.tokenCSS(':root');
+  document.head.append(tokens);
+  themeSelect.append(...theme.THEMES.map(t => new Option(t.label, t.id)));
+  const showTheme = value => {
+    const id = theme.validTheme(value);
+    document.documentElement.dataset.theme = themeSelect.value = id;
+  };
+  showTheme(theme.DEFAULT_THEME);
+
+  ext.storage.local.get(['origin', 'token', 'theme']).then(({ origin, token, theme: stored }) => {
     if (origin) originInput.value = origin;
     if (token) tokenInput.value = token;
+    showTheme(stored);
+  });
+
+  // Saved on change: problem pages and the popup follow it at once.
+  themeSelect.addEventListener('change', () => {
+    showTheme(themeSelect.value);
+    ext.storage.local.set({ theme: themeSelect.value }).catch(() => show('The theme could not be saved.', true));
   });
 
   form.addEventListener('submit', event => {

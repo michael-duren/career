@@ -10,6 +10,7 @@
   globalThis.__leetgrinderContent = true;
 
   const lib = globalThis.LeetgrinderLib;
+  const theme = globalThis.LeetgrinderTheme;
   const DETECT_SOURCE = 'leetgrinder-detect';
   // "leetcode" or "neetcode"; NeetCode pages use their own slugs, mapped
   // to the app's by lib.problemFromPath.
@@ -284,32 +285,59 @@
 
   // ---- UI ----------------------------------------------------------------
 
+  // Styles follow the Architect design system (docs/redesign/design-system.md):
+  // theme tokens only, square 1px ink lines, mono uppercase buttons.
   const STYLE = `
     :host { all: initial; }
     .box { position: fixed; right: 20px; bottom: 20px; z-index: 2147483647; width: min(360px, calc(100vw - 40px));
-      max-height: calc(100dvh - 40px); overflow-y: auto; box-sizing: border-box; padding: 16px; border: 1px solid #56704a; border-radius: 8px; background: #191d1b;
-      color: #edf3ed; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 8px 30px rgba(0,0,0,.45); }
-    h2 { margin: 0 0 4px; font-size: 15px; }
+      max-height: calc(100dvh - 40px); overflow-y: auto; box-sizing: border-box; padding: 18px; border: 1px solid var(--ink);
+      background: var(--paper); color: var(--ink); font: 400 14px/1.5 var(--font-sans); }
+    h2 { margin: 0 0 4px; font: 500 15px/1.3 var(--font-sans); }
     p { margin: 0 0 10px; }
-    .muted { color: #a7b4a9; font-size: 12px; }
-    .badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; background: #283423; color: #bee48a; font-size: 12px; }
+    .muted { color: var(--ink-60); font-size: 12px; }
+    .badge { display: inline-block; margin-left: 8px; padding: 1px 6px; border: 1px solid var(--ink-50); vertical-align: middle;
+      font: 500 10px/1.4 var(--font-mono); letter-spacing: 0.16em; text-transform: uppercase; }
     label { display: grid; gap: 4px; margin-bottom: 10px; font-size: 13px; }
     label.check { display: flex; gap: 8px; align-items: center; }
-    select, input[type=number], input[type=text], textarea { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid #303832;
-      border-radius: 6px; background: #101312; color: #edf3ed; font: inherit; }
-    fieldset { min-width: 0; margin: 0 0 12px; padding: 10px; border: 1px solid #303832; border-radius: 6px; }
+    input[type=checkbox] { accent-color: var(--ink); }
+    select, input[type=number], input[type=text], textarea { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--ink-30);
+      border-radius: 0; background: var(--paper); color: var(--ink); font: inherit; }
+    select:focus, input:focus, textarea:focus { border-color: var(--ink); }
+    :focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+    fieldset { min-width: 0; margin: 0 0 12px; padding: 10px; border: 1px solid var(--ink-30); }
+    legend { padding: 0 4px; color: var(--ink-60); font: 500 10px/1.4 var(--font-mono); letter-spacing: 0.16em; text-transform: uppercase; }
     textarea { min-height: 64px; resize: vertical; }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .actions { display: flex; gap: 8px; justify-content: flex-end; }
-    button { padding: 6px 12px; border: 1px solid #303832; border-radius: 6px; background: #101312; color: #edf3ed; font: inherit; cursor: pointer; }
-    button.primary { border-color: #bee48a; background: #bee48a; color: #101312; font-weight: 600; }
-    button:disabled { opacity: .6; cursor: default; }
+    .actions { display: flex; gap: 10px; justify-content: flex-end; }
+    button { min-height: 44px; padding: 0 14px; border: 1px solid var(--ink-50); border-radius: 0; background: transparent; color: var(--ink);
+      font: 500 11px/1 var(--font-mono); letter-spacing: 0.16em; text-transform: uppercase; cursor: pointer; }
+    button:hover { border-color: var(--ink); }
+    button.primary { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+    button.primary:hover { border-color: var(--ink-hover); background: var(--ink-hover); }
+    button:disabled { opacity: 0.45; cursor: default; }
     .status { min-height: 1.5em; margin: 8px 0 0; font-size: 13px; }
-    .status.error { color: #ffb4a8; }
+    .status.error { color: var(--accent); }
     details { margin-bottom: 10px; }
     summary { margin-bottom: 6px; cursor: pointer; }
-    textarea[name=pastedCode] { min-height: 96px; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+    textarea[name=pastedCode] { min-height: 96px; font: 12px/1.4 var(--font-mono); white-space: pre; }
   `;
+
+  // themeId is the theme chosen on the options page; both shadow roots
+  // follow it through their host's data-theme.
+  let themeId = theme.DEFAULT_THEME;
+  function applyTheme(value) {
+    themeId = theme.validTheme(value);
+    for (const host of [ui && ui.host, banner && banner.host]) if (host) host.dataset.theme = themeId;
+  }
+  ext.storage.local.get('theme').then(
+    stored => applyTheme(stored.theme),
+    () => {
+      // Without storage the default theme stays.
+    },
+  );
+  ext.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.theme) applyTheme(changes.theme.newValue);
+  });
 
   function el(tag, props = {}, children = []) {
     const node = document.createElement(tag);
@@ -324,9 +352,9 @@
 
   function mount() {
     closeUI();
-    const host = el('div', { id: 'leetgrinder-extension-root' });
+    const host = el('div', { id: 'leetgrinder-extension-root', 'data-theme': themeId });
     const root = host.attachShadow({ mode: 'closed' });
-    root.append(el('style', { text: STYLE }));
+    root.append(el('style', { text: theme.tokenCSS(':host') + STYLE }));
     document.documentElement.append(host);
     ui = { host, root, locked: false };
     return root;
@@ -354,46 +382,45 @@
 
   const BANNER_STYLE = `
     :host { all: initial; }
-    .pill { display: inline-flex; flex-direction: column; gap: 0; max-width: 360px; margin: 6px 0; padding: 4px 10px;
-      border: 1px solid #56704a; border-radius: 999px; background: #191d1b; color: #edf3ed; cursor: pointer;
-      font: 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; text-align: left; }
-    .pill:hover, .pill:focus-visible { border-color: #bee48a; outline: none; }
-    .label { color: #bee48a; font-weight: 600; }
-    .summary { color: #a7b4a9; }
-    .bar { display: inline-flex; gap: 6px; align-items: center; }
-    .bar.fixed { position: fixed; top: 64px; right: 20px; z-index: 2147483646; }
-    .log { margin: 6px 0; padding: 4px 10px; border: 1px solid #56704a; border-radius: 999px; background: #191d1b; color: #bee48a;
-      cursor: pointer; font: 600 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
-    .log:hover, .log:focus-visible { border-color: #bee48a; outline: none; }
-    .clock { margin: 6px 0; padding: 4px 10px; border: 1px solid #56704a; border-radius: 999px; background: #191d1b; color: #edf3ed;
-      font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .clock[hidden] { display: none; }
-    .clock.paused { color: #a7b4a9; }
-    .toggle { margin: 6px 0; padding: 4px 9px; border: 1px solid #56704a; border-radius: 999px; background: #191d1b; color: #edf3ed;
-      cursor: pointer; font: 600 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
-    .toggle:hover, .toggle:focus-visible { border-color: #bee48a; outline: none; }
-    .toggle[hidden] { display: none; }
+    .bar { display: inline-flex; gap: 6px; align-items: stretch; margin: 6px 0; color: var(--ink); font: 400 12px/1.4 var(--font-sans); }
+    .bar.fixed { position: fixed; top: 64px; right: 20px; z-index: 2147483646; margin: 0; }
+    .pill, .log, .clock, .icon { box-sizing: border-box; min-height: 28px; margin: 0; border: 1px solid var(--ink-50); border-radius: 0;
+      background: var(--paper); color: var(--ink); }
+    .pill { display: inline-flex; flex-direction: column; justify-content: center; max-width: 360px; padding: 3px 10px; cursor: pointer;
+      font: inherit; text-align: left; }
+    .label { font-weight: 500; }
+    .summary { color: var(--ink-60); }
+    .log { padding: 0 10px; cursor: pointer; font: 500 11px/1 var(--font-mono); letter-spacing: 0.16em; text-transform: uppercase; }
+    .clock { display: inline-flex; gap: 6px; align-items: center; padding: 0 10px; font: 400 12px/1 var(--font-mono);
+      font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .clock.paused { color: var(--ink-60); }
+    .icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; padding: 0; cursor: pointer; }
+    .pill:hover, .log:hover, .icon:hover { border-color: var(--ink); }
+    :focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+    .clock[hidden], .icon[hidden] { display: none; }
   `;
-  // banner is the mounted pill: {host, slug, text, clock, toggle}.
+  // banner is the mounted pill: {host, slug, text, anchored, clock, time,
+  // toggle, restart}.
   let banner = null;
 
   // updateClock shows the open problem's active time in the banner, counting
   // up between heartbeats. It says "paused" while active time is not
   // accruing: the tab is hidden, there has been no input for a while, or
-  // the learner pressed pause. The toggle beside it pauses and resumes.
+  // the learner pressed pause. The buttons beside it pause or resume, and
+  // restart.
   function updateClock() {
     if (!banner || !banner.clock) return;
     const snap = timerSnapshot && timerSnapshot.slug === banner.slug ? timerSnapshot : null;
-    banner.clock.hidden = banner.toggle.hidden = !snap;
+    banner.clock.hidden = banner.toggle.hidden = banner.restart.hidden = !snap;
     if (!snap) return;
     const live = lib.liveActiveMs(snap.timer, snap.at, activitySample(), Date.now());
-    const text = `⏱ ${lib.formatClock(live.ms)}${live.counting ? '' : ' paused'}`;
-    if (banner.clock.textContent !== text) banner.clock.textContent = text;
+    const text = `${lib.formatClock(live.ms)}${live.counting ? '' : ' paused'}`;
+    if (banner.time.textContent !== text) banner.time.textContent = text;
     banner.clock.classList.toggle('paused', !live.counting);
     const paused = Boolean(snap.timer.paused);
     const label = paused ? 'Resume the timer' : 'Pause the timer';
     if (banner.toggle.title !== label) {
-      banner.toggle.textContent = paused ? '▶' : '⏸';
+      banner.toggle.replaceChildren(theme.icon(document, paused ? 'play' : 'pause'));
       banner.toggle.title = label;
       banner.toggle.setAttribute('aria-label', label);
       banner.toggle.setAttribute('aria-pressed', String(paused));
@@ -407,6 +434,12 @@
   async function togglePause(slug) {
     const res = await send({ type: 'timer:get', slug });
     if (res.ok && res.data) await send({ type: 'timer:update', slug, patch: { paused: !res.data.paused } });
+  }
+
+  // restartClock starts the problem's timer over at 0:00, running (see
+  // lib.restartTimer). send updates the clock from the new timer.
+  async function restartClock(slug) {
+    await send({ type: 'timer:restart', slug, manual: true });
   }
 
   function removeBanner() {
@@ -447,7 +480,7 @@
     )
       return;
     removeBanner();
-    const host = el('div', { id: 'leetgrinder-banner-root' });
+    const host = el('div', { id: 'leetgrinder-banner-root', 'data-theme': themeId });
     const root = host.attachShadow({ mode: 'closed' });
     const pill = el(
       'button',
@@ -473,15 +506,25 @@
         'Active time on this problem. It pauses while the tab is hidden, after 10 minutes without input, or while you have paused it.',
     });
     clock.setAttribute('role', 'timer');
-    const toggle = el('button', { type: 'button', className: 'toggle' });
+    const time = el('span');
+    clock.append(theme.icon(document, 'clock'), time);
+    const toggle = el('button', { type: 'button', className: 'icon' });
     toggle.addEventListener('click', () => togglePause(state.slug));
+    const restart = el('button', {
+      type: 'button',
+      className: 'icon',
+      title: 'Restart the timer at 0:00',
+      'aria-label': 'Restart the timer',
+    });
+    restart.append(theme.icon(document, 'restart'));
+    restart.addEventListener('click', () => restartClock(state.slug));
     root.append(
-      el('style', { text: BANNER_STYLE }),
-      el('div', { className: anchor ? 'bar' : 'bar fixed' }, [pill, log, clock, toggle]),
+      el('style', { text: theme.tokenCSS(':host') + BANNER_STYLE }),
+      el('div', { className: anchor ? 'bar' : 'bar fixed' }, [pill, log, clock, toggle, restart]),
     );
     if (anchor) anchor.after(host);
     else document.documentElement.append(host);
-    banner = { host, slug: state.slug, text, anchored: Boolean(anchor), clock, toggle };
+    banner = { host, slug: state.slug, text, anchored: Boolean(anchor), clock, time, toggle, restart };
     updateClock();
   }
 

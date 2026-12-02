@@ -1,17 +1,7 @@
+/* Architect design system (docs/redesign/design-system.md): theme tokens from theme.js only. */
 :root {
-  color-scheme: dark;
-  --bg: #101312;
-  --panel: #191d1b;
-  --line: #303832;
-  --ink: #edf3ed;
-  --muted: #a7b4a9;
-  --accent: #bee48a;
-  font:
-    14px/1.5 system-ui,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
-  background: var(--bg);
+  font: 400 14px/1.5 var(--font-sans);
+  background: var(--paper);
   color: var(--ink);
 }
 body {
@@ -19,26 +9,32 @@ body {
   margin: 0;
 }
 main {
-  padding: 14px 16px;
+  padding: 18px 22px;
 }
 h1 {
   margin: 0;
-  font-size: 18px;
+  font-size: 22px;
+  font-weight: 200;
+  line-height: 1.1;
 }
 h2 {
-  margin: 14px 0 6px;
-  font-size: 13px;
-  color: var(--muted);
+  margin: 18px 0 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--ink-30);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.24em;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 .progress {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  margin: 6px 0 0;
+  gap: 4px 14px;
+  margin: 10px 0 0;
   padding: 0;
   list-style: none;
+  color: var(--ink-60);
+  font: 400 12px/1.4 var(--font-mono);
 }
 ul.list {
   margin: 0;
@@ -46,35 +42,53 @@ ul.list {
   list-style: none;
 }
 ul.list li {
-  padding: 6px 0;
-  border-top: 1px solid var(--line);
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ink-14);
 }
 a {
-  color: var(--accent);
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--ink-30);
+  text-underline-offset: 3px;
+}
+a:hover {
+  color: var(--ink-hover);
+  text-decoration-color: currentColor;
+}
+:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
 }
 .muted {
-  color: var(--muted);
+  color: var(--ink-60);
 }
 .small {
   font-size: 12px;
 }
 .done {
-  opacity: 0.6;
+  opacity: 0.45;
+  text-decoration: line-through;
 }
 .error {
-  color: #ffb4a8;
+  color: var(--accent);
 }
 button {
-  margin-top: 4px;
-  padding: 2px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--panel);
+  min-height: 34px;
+  margin-top: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--ink-50);
+  border-radius: 0;
+  background: transparent;
   color: var(--ink);
-  font: inherit;
+  font: 500 11px/1 var(--font-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
   cursor: pointer;
 }
+button:hover {
+  border-color: var(--ink);
+}
 button:disabled {
-  opacity: 0.6;
+  opacity: 0.45;
   cursor: default;
 }
