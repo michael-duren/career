@@ -32,7 +32,7 @@ func TestClassify(t *testing.T) {
 	}{
 		{"retryable", &Error{Message: "busy", Retry: true}, 1, Failure{Message: "busy", Retry: true, Tries: 2}},
 		{"final", &Error{Message: "declined"}, 0, Failure{Message: "declined", Tries: 1}},
-		{"config keeps the try count and pauses", &Error{Message: "401", Retry: true, Pause: true, Config: true}, 2, Failure{Message: "401", Retry: true, Pause: true, Tries: 2}},
+		{"config keeps the try count and pauses", &Error{Message: "401", Retry: true, Pause: true, Config: true}, 2, Failure{Message: "401", Retry: true, Pause: true, Config: true, Tries: 2}},
 		{"key redacted", &Error{Message: "failed " + llmtest.Key, Retry: true}, 0, Failure{Message: "failed [redacted]", Retry: true, Tries: 1}},
 		{"other error", errors.New("boom " + llmtest.Key), 0, Failure{Message: "the request failed", Retry: true, Tries: 1}},
 	} {

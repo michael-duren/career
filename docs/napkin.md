@@ -92,13 +92,18 @@ strengths and the two biggest gaps. If you ticked rows, each shows your tick bes
 such as "You ticked 5 · Claude found 3".
 
 - The server computes the score from the marks (hit = full weight, partial = half, −10 per red flag, floor 0), not
-  the model. It drops a hit or partial whose quote is not in your answer, and anything outside the rubric.
+  the model. It marks a hit or partial a miss when its quote is not in your answer or is shorter than 8 characters
+  (so "a" or "cache" is not evidence), and drops anything outside the rubric.
 - AI grades earn XP at the tier 5 multiplier and feed the concept scores (`concepts` in `GET
   /api/napkin/summary`); concepts join the weakest-skills list once the design-question drill exists.
 - Your answer is sent fenced as untrusted data, so instructions in it are ignored. A failed request is retried 1, 4
   and 9 minutes later, four tries in all; then the step offers **Re-grade**. Errors that would hit every request
-  (401, 402, 403, 404, 400) pause grading for 15 minutes, across restarts and replicas; configuration errors do not
-  use a try, a 400 does. One request is in flight at a time across replicas.
+  (401, 402, 403, 404, 400) pause grading for 15 minutes, across restarts and replicas, and the waiting step shows
+  the error. Configuration errors (bad key or model, permissions, billing) do not use a try, a 400 does; after 4
+  configuration errors (about 45 minutes) the answer fails with the error and offers **Re-grade**. A retry never
+  runs sooner than a minute later. One request is in flight at a time across replicas.
+- If a poll for the grade fails, the page keeps polling and says so after 3 failures in a row; a 4xx stops polling
+  with the reason (reload to check again). Grading itself goes on on the server.
 - The round can finish while grading runs; the summary fills in the score when it lands.
 
 **Self-check.** Without a key, with grading switched off, or past the daily limit, the step says which ("AI grading

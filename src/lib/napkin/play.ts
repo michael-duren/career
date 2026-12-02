@@ -213,6 +213,9 @@ export const GRADING_POLL_MS = 2000;
 /** How often it asks while grading waits on something that takes minutes or more (off, limit, pause). */
 export const HELD_POLL_MS = 30_000;
 
+/** How many polls in a row may fail before the page says it cannot check on the grade. */
+export const POLL_ALERT_AFTER = 3;
+
 /** The line above a self-check: why Claude did not grade it. */
 export function fallbackText(reason: NapkinFallback): string {
   switch (reason) {
@@ -225,8 +228,8 @@ export function fallbackText(reason: NapkinFallback): string {
   }
 }
 
-/** Why a pending grade waits, or a failed one cannot be graded again now. */
-export function holdText(hold: NapkinHold): string {
+/** Why a pending grade waits, or a failed one cannot be graded again now; reason is the error behind a pause. */
+export function holdText(hold: NapkinHold, reason: string | null = null): string {
   switch (hold) {
     case 'off':
       return 'AI grading is off in the Napkin settings. Turn it on to grade this answer.';
@@ -235,7 +238,9 @@ export function holdText(hold: NapkinHold): string {
     case 'limit':
       return "Today's AI grading limit is used up. Grading picks up again tomorrow.";
     case 'paused':
-      return 'AI grading is paused after an error that affects every answer. It retries on its own.';
+      return reason
+        ? `AI grading is paused after an error that affects every answer: ${reason}. It tries again once the pause ends; if the error persists, this answer fails with it.`
+        : 'AI grading is paused after an error that affects every answer. It tries again once the pause ends.';
   }
 }
 

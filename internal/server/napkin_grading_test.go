@@ -329,7 +329,7 @@ func TestNapkinGradingPause(t *testing.T) {
 	if settings.Grading.PausedUntil == nil || settings.Grading.PauseReason == nil || !strings.Contains(*settings.Grading.PauseReason, "ANTHROPIC_API_KEY") || settings.Grading.Fallback != nil {
 		t.Fatalf("pause: %+v", settings.Grading)
 	}
-	if d := g.readDesign(v.ID, k); d.Status != play.DesignPending || d.Hold == nil || *d.Hold != play.HoldPaused {
+	if d := g.readDesign(v.ID, k); d.Status != play.DesignPending || d.Hold == nil || *d.Hold != play.HoldPaused || d.HoldReason == nil || !strings.Contains(*d.HoldReason, "check ANTHROPIC_API_KEY") {
 		t.Fatalf("held while paused: %+v", d)
 	}
 	var tries int
@@ -352,14 +352,18 @@ func TestNapkinGradingPause(t *testing.T) {
 }
 
 func TestNapkinDesignAnswerLimit(t *testing.T) {
-	c, _ := newNapkinClient(t)
+	c, db := newNapkinClient(t)
+	if play.MaxDesignAnswer != 3000 {
+		t.Fatalf("MaxDesignAnswer is %d; the docs and the error text say 3,000", play.MaxDesignAnswer)
+	}
 	for _, test := range []struct {
 		name string
 		text string
 		ok   bool
 	}{
-		{"3,000 characters", strings.Repeat("é", play.MaxDesignAnswer), true},
-		{"3,001 characters", strings.Repeat("é", play.MaxDesignAnswer+1), false},
+		// Characters, not bytes: "é" is two bytes.
+		{"3,000 characters", strings.Repeat("é", 3000), true},
+		{"3,001 characters", strings.Repeat("é", 3001), false},
 		{"a NUL", "Scale reads\x00 with a cache.", false},
 	} {
 		v := c.start("scenario", "shortener")
@@ -367,10 +371,20 @@ func TestNapkinDesignAnswerLimit(t *testing.T) {
 		w := c.post(stepURL(v.ID, n), map[string]any{"raw": test.text})
 		if test.ok {
 			c.want(w, 200, nil)
+			saved, err := db.NapkinRound(context.Background(), v.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if raw := saved.Answers[n].Raw; raw == nil || *raw != test.text {
+				t.Errorf("%s: the stored text is not the answer sent", test.name)
+			}
 			continue
 		}
 		if w.Code != 400 || !strings.Contains(w.Body.String(), "Keep the answer under 3,000 characters") {
 			t.Errorf("%s: %d %s", test.name, w.Code, w.Body.String())
+		}
+		if saved, err := db.NapkinRound(context.Background(), v.ID); err != nil || len(saved.Answers) > n {
+			t.Errorf("%s: a refused answer was stored (%v)", test.name, err)
 		}
 	}
 }

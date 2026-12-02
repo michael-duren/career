@@ -59,9 +59,10 @@ func (s *Server) holdNapkinReveals(ctx context.Context, reveals ...*play.Reveal)
 	if err != nil {
 		return err
 	}
+	hold, reason := status.Hold(), status.HoldReason()
 	for _, r := range reveals {
 		if r != nil {
-			r.SetHold(status.Hold())
+			r.SetHold(hold, reason)
 		}
 	}
 	return nil

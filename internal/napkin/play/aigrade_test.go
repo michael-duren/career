@@ -74,11 +74,18 @@ func TestDesignRevealStatuses(t *testing.T) {
 	}
 	// SetHold marks only pending and failed reveals.
 	pending := r.Reveal(i, Answer{Raw: text, Source: SourceAI, Status: StatusPending})
-	pending.SetHold(HoldOff)
+	pending.SetHold(HoldOff, "")
 	self := r.Reveal(i, Answer{Raw: text, Source: SourceSelf, Status: StatusFinal})
-	self.SetHold(HoldOff)
-	if pending.Design.Hold == nil || *pending.Design.Hold != HoldOff || self.Design.Hold != nil {
+	self.SetHold(HoldOff, "")
+	if pending.Design.Hold == nil || *pending.Design.Hold != HoldOff || pending.Design.HoldReason != nil || self.Design.Hold != nil {
 		t.Fatalf("holds %+v %+v", pending.Design, self.Design)
+	}
+	// A pause carries its reason; a self-check takes neither.
+	paused := r.Reveal(i, Answer{Raw: text, Source: SourceAI, Status: StatusPending})
+	paused.SetHold(HoldPaused, "Anthropic API returned 401")
+	self.SetHold(HoldPaused, "Anthropic API returned 401")
+	if paused.Design.HoldReason == nil || *paused.Design.HoldReason != "Anthropic API returned 401" || self.Design.HoldReason != nil {
+		t.Fatalf("hold reasons %+v %+v", paused.Design, self.Design)
 	}
 }
 

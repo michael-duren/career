@@ -259,6 +259,7 @@ export const SAMPLE_DESIGN_REVEAL: NapkinReveal = {
     selfScore: null,
     reason: 'off',
     hold: null,
+    holdReason: null,
     grade: null,
     error: null,
   },
@@ -295,6 +296,7 @@ export const SAMPLE_PENDING_DESIGN: DesignOf<'pending'> = {
   model: null,
   followUp: null,
   hold: null,
+  holdReason: null,
 };
 
 /** Claude's grade of the same answer: read path hit, one primary partial, the queue a red flag. */
@@ -345,6 +347,7 @@ export const SAMPLE_GRADED_REVEAL: NapkinReveal = {
     model: SELF_CHECK.model,
     followUp: SELF_CHECK.followUp,
     hold: null,
+    holdReason: null,
     grade: SAMPLE_GRADE,
   },
 };
@@ -357,6 +360,7 @@ export const SAMPLE_FAILED_DESIGN: DesignOf<'failed'> = {
   model: SELF_CHECK.model,
   followUp: SELF_CHECK.followUp,
   hold: null,
+  holdReason: null,
   error: 'Anthropic API returned 529 overloaded_error',
 };
 
@@ -453,6 +457,7 @@ export const SAMPLE_DESIGN_STEP: NapkinStep = {
       selfScore: 70,
       reason: 'off',
       hold: null,
+      holdReason: null,
       grade: null,
       error: null,
     },

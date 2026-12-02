@@ -291,7 +291,7 @@ export function KeyPointFeedback({
           </div>
           <p className="m-0 text-[14.5px] text-ink-60">
             {design.hold
-              ? holdText(design.hold)
+              ? holdText(design.hold, design.holdReason)
               : 'While you wait, tick what you think you covered. The model answer shows once the grade is in.'}
           </p>
         </div>
@@ -322,7 +322,7 @@ export function KeyPointFeedback({
             <span className="font-mono text-[13px] break-words text-ink-60">{design.error}</span>
           </div>
           {design.hold && design.hold !== 'paused' ? (
-            <p className="m-0 text-[14.5px] text-ink-60">{holdText(design.hold)}</p>
+            <p className="m-0 text-[14.5px] text-ink-60">{holdText(design.hold, design.holdReason)}</p>
           ) : (
             onRegrade && (
               <div>

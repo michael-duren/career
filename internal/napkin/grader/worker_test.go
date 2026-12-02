@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/michael-duren/career-strategy/internal/database"
+	"github.com/michael-duren/career-strategy/internal/llm"
 	"github.com/michael-duren/career-strategy/internal/llm/llmtest"
 	"github.com/michael-duren/career-strategy/internal/napkin"
 	"github.com/michael-duren/career-strategy/internal/napkin/play"
@@ -210,5 +211,226 @@ func TestBackoff(t *testing.T) {
 		if got := Backoff(tries); got != want {
 			t.Errorf("Backoff(%d) = %v, want %v", tries, got, want)
 		}
+	}
+}
+
+// gradeRow is the stored grading state of one answer.
+type gradeRow struct {
+	status       string
+	tries        int
+	configErrors int
+	err          string
+	next         *time.Time
+}
+
+func readGrade(t *testing.T, db *database.Store, id int64, n int) gradeRow {
+	t.Helper()
+	var g gradeRow
+	var msg *string
+	err := db.DB.QueryRow("SELECT grade_status, grade_tries, grade_config_errors, grade_error, grade_next_at FROM napkin_answers WHERE round_id=$1 AND step_index=$2", id, n).
+		Scan(&g.status, &g.tries, &g.configErrors, &msg, &g.next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg != nil {
+		g.err = *msg
+	}
+	return g
+}
+
+// failWrites makes every write to table fail until the returned func runs.
+func failWrites(t *testing.T, db *database.Store, table string) func() {
+	t.Helper()
+	exec := func(q string) {
+		t.Helper()
+		if _, err := db.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE OR REPLACE FUNCTION fail_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'write refused'; END $$`)
+	exec("CREATE TRIGGER fail_write BEFORE INSERT OR UPDATE ON " + table + " FOR EACH ROW EXECUTE FUNCTION fail_write()")
+	return func() { exec("DROP TRIGGER fail_write ON " + table) }
+}
+
+func mustStepFail(t *testing.T, w *Worker, want string) {
+	t.Helper()
+	if err := w.Step(context.Background()); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("step error %v, want %q", err, want)
+	}
+}
+
+func TestWorkerNonRetryableFailsAtOnce(t *testing.T) {
+	db := testStore(t)
+	api := llmtest.New(t, shortenerReply)
+	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
+	id, n := pendingDesign(t, db, "cache the reads")
+	api.Answer(shortenerReply, "refusal")
+	step(t, newWorker(db, api, &now))
+	if got := len(api.Take()); got != 1 {
+		t.Fatalf("sent %d", got)
+	}
+	if g := readGrade(t, db, id, n); g.status != "failed" || g.tries != 1 || g.err != "the model declined to grade this answer" {
+		t.Fatalf("%+v", g)
+	}
+}
+
+func TestWorkerOutageRetriesThenFails(t *testing.T) {
+	db := testStore(t)
+	api := llmtest.New(t, shortenerReply)
+	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
+	id, n := pendingDesign(t, db, "cache the reads")
+	pendingDesign(t, db, "cache the reads too")
+	api.Reply(529, `{"type":"error","error":{"type":"overloaded_error","message":"busy"}}`)
+	w := newWorker(db, api, &now)
+	for try, wait := range []time.Duration{time.Minute, 4 * time.Minute, 9 * time.Minute} {
+		step(t, w)
+		// A failure ends the step, so an outage costs one request per step.
+		if got := len(api.Take()); got != 1 {
+			t.Fatalf("try %d sent %d", try+1, got)
+		}
+		g := readGrade(t, db, id, n)
+		if g.status != "pending" || g.tries != try+1 || g.next == nil || !g.next.Equal(now.Add(wait)) || !strings.Contains(g.err, "529") {
+			t.Fatalf("try %d: %+v", try+1, g)
+		}
+		now = now.Add(wait)
+	}
+	step(t, w)
+	if got := len(api.Take()); got != 1 {
+		t.Fatalf("last try sent %d", got)
+	}
+	if g := readGrade(t, db, id, n); g.status != "failed" || g.tries != MaxTries {
+		t.Fatalf("after %d tries: %+v", MaxTries, g)
+	}
+}
+
+func TestWorkerBadRequestPausesAndCountsATry(t *testing.T) {
+	db := testStore(t)
+	api := llmtest.New(t, shortenerReply)
+	ctx := context.Background()
+	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
+	id, n := pendingDesign(t, db, "cache the reads")
+	api.Reply(400, `{"type":"error","error":{"type":"invalid_request_error","message":"no"}}`)
+	w := newWorker(db, api, &now)
+	step(t, w)
+	g := readGrade(t, db, id, n)
+	if g.status != "pending" || g.tries != 1 || g.configErrors != 0 || g.next == nil || !g.next.Equal(now.Add(time.Minute)) {
+		t.Fatalf("%+v", g)
+	}
+	settings, err := db.NapkinGradingSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !settings.PausedUntil.Equal(now.Add(llm.ConfigPause)) || !strings.Contains(settings.PauseReason, "400") {
+		t.Fatalf("pause %+v", settings)
+	}
+	// The pause holds after the retry is due.
+	api.Take()
+	now = now.Add(5 * time.Minute)
+	step(t, w)
+	if got := len(api.Take()); got != 0 {
+		t.Fatalf("sent %d while paused", got)
+	}
+}
+
+func TestWorkerConfigErrorsAreCapped(t *testing.T) {
+	db := testStore(t)
+	api := llmtest.New(t, shortenerReply)
+	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
+	id, n := pendingDesign(t, db, "cache the reads")
+	api.Reply(401, `{"type":"error","error":{"type":"authentication_error","message":"bad `+llmtest.Key+`"}}`)
+	w := newWorker(db, api, &now)
+	for i := 1; i < MaxConfigErrors; i++ {
+		step(t, w)
+		// A configuration error is not a try, and the retry waits at least a minute.
+		g := readGrade(t, db, id, n)
+		if g.status != "pending" || g.tries != 0 || g.configErrors != i || g.next == nil || !g.next.Equal(now.Add(time.Minute)) {
+			t.Fatalf("config error %d: %+v", i, g)
+		}
+		now = now.Add(llm.ConfigPause)
+	}
+	step(t, w)
+	if got := len(api.Take()); got != MaxConfigErrors {
+		t.Fatalf("sent %d", got)
+	}
+	g := readGrade(t, db, id, n)
+	if g.status != "failed" || g.tries != 0 || g.configErrors != MaxConfigErrors || !strings.Contains(g.err, "check ANTHROPIC_API_KEY") || strings.Contains(g.err, llmtest.Key) {
+		t.Fatalf("after %d config errors: %+v", MaxConfigErrors, g)
+	}
+	// Re-grade starts the count again.
+	if err := db.RegradeNapkinAnswer(context.Background(), id, n); err != nil {
+		t.Fatal(err)
+	}
+	if g := readGrade(t, db, id, n); g.status != "pending" || g.configErrors != 0 {
+		t.Fatalf("after Re-grade: %+v", g)
+	}
+}
+
+func TestWorkerUnbuildableRoundFailsWithoutARequest(t *testing.T) {
+	db := testStore(t)
+	api := llmtest.New(t, shortenerReply)
+	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
+	id, n := pendingDesign(t, db, "cache the reads")
+	if _, err := db.DB.Exec("UPDATE napkin_rounds SET template='gone' WHERE id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	step(t, newWorker(db, api, &now))
+	if got := len(api.Take()); got != 0 {
+		t.Fatalf("sent %d", got)
+	}
+	if g := readGrade(t, db, id, n); g.status != "failed" || g.tries != 1 || g.err != "the round can no longer be generated" {
+		t.Fatalf("%+v", g)
+	}
+}
+
+func TestWorkerUnstoredPauseStillWaits(t *testing.T) {
+	db := testStore(t)
+	api := llmtest.New(t, shortenerReply)
+	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
+	id, n := pendingDesign(t, db, "cache the reads")
+	api.Reply(401, `{"type":"error","error":{"type":"authentication_error","message":"bad"}}`)
+	w := newWorker(db, api, &now)
+	restore := failWrites(t, db, "napkin_settings")
+	mustStepFail(t, w, "record the grading pause")
+	restore()
+	if g := readGrade(t, db, id, n); g.status != "pending" || g.next == nil || !g.next.Equal(now.Add(time.Minute)) {
+		t.Fatalf("%+v", g)
+	}
+	// Without the pause, the retry still waits a minute rather than resending on the next tick.
+	api.Take()
+	now = now.Add(30 * time.Second)
+	step(t, w)
+	if got := len(api.Take()); got != 0 {
+		t.Fatalf("resent after 30s: %d", got)
+	}
+	now = now.Add(30 * time.Second)
+	step(t, w)
+	if got := len(api.Take()); got != 1 {
+		t.Fatalf("sent %d once due", got)
+	}
+}
+
+func TestWorkerRetriesAFailedWriteNotTheRequest(t *testing.T) {
+	db := testStore(t)
+	api := llmtest.New(t, shortenerReply)
+	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
+	id, n := pendingDesign(t, db, "I cache the reads.")
+	w := newWorker(db, api, &now)
+	restore := failWrites(t, db, "napkin_answers")
+	mustStepFail(t, w, "store the grading outcome")
+	if got := len(api.Take()); got != 1 {
+		t.Fatalf("sent %d", got)
+	}
+	// While the write keeps failing, the request is not sent again.
+	mustStepFail(t, w, "store an earlier grading outcome")
+	if got := len(api.Take()); got != 0 {
+		t.Fatalf("paid again: sent %d", got)
+	}
+	restore()
+	step(t, w)
+	if got := len(api.Take()); got != 0 {
+		t.Fatalf("paid again after the write recovered: sent %d", got)
+	}
+	if a := designAnswer(t, db, id, n); a.Status != play.StatusFinal || a.Score == nil || *a.Score != 25 {
+		t.Fatalf("the stored grade %+v", a)
 	}
 }

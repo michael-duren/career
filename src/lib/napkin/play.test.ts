@@ -244,6 +244,8 @@ describe('Claude grading', () => {
 
   it('says why a grade waits', () => {
     expect(holdText('paused')).toContain('paused');
+    expect(holdText('paused', 'Anthropic API returned 401')).toContain('every answer: Anthropic API returned 401.');
+    expect(holdText('paused', 'Anthropic API returned 401')).not.toContain('retries on its own');
     expect(holdText('limit')).toContain('tomorrow');
     expect(holdText('off')).toContain('Napkin settings');
     expect(holdText('no_key')).toContain('ANTHROPIC_API_KEY');

@@ -111,6 +111,7 @@ const designBase = z.object({
   selfScore: z.null(),
   reason: z.null(),
   hold: z.null(),
+  holdReason: z.null(),
   grade: z.null(),
   error: z.null(),
 });
@@ -118,9 +119,20 @@ const designBase = z.object({
 const design = z.discriminatedUnion('status', [
   designBase.extend({ status: z.literal('shown') }),
   designBase.extend({ status: z.literal('self'), saved: z.boolean(), selfScore: int.nullable(), reason: fallback }),
-  designBase.extend({ status: z.literal('pending'), model: z.null(), followUp: z.null(), hold: hold.nullable() }),
+  designBase.extend({
+    status: z.literal('pending'),
+    model: z.null(),
+    followUp: z.null(),
+    hold: hold.nullable(),
+    holdReason: z.string().nullable(),
+  }),
   designBase.extend({ status: z.literal('graded'), grade }),
-  designBase.extend({ status: z.literal('failed'), error: z.string(), hold: hold.nullable() }),
+  designBase.extend({
+    status: z.literal('failed'),
+    error: z.string(),
+    hold: hold.nullable(),
+    holdReason: z.string().nullable(),
+  }),
 ]);
 
 const reveal = z.object({
@@ -348,7 +360,11 @@ async function request<T>(schema: z.ZodType<T>, path: string, body?: unknown): P
     );
   }
   const parsed = schema.safeParse(value);
-  if (!parsed.success) throw new NapkinApiError('The server sent an answer this page does not understand.', 502);
+  if (!parsed.success) {
+    // The issues name the fields that broke, which the message shown on the page does not.
+    console.error(`Napkin response from ${path} did not match its schema`, parsed.error.issues);
+    throw new NapkinApiError('The server sent an answer this page does not understand.', 502);
+  }
   return parsed.data;
 }
 
@@ -425,6 +441,9 @@ export async function dictate(audio: Blob): Promise<string> {
     );
   }
   const parsed = dictation.safeParse(value);
-  if (!parsed.success) throw new NapkinApiError('The server sent an answer this page does not understand.', 502);
+  if (!parsed.success) {
+    console.error('Napkin dictation response did not match its schema', parsed.error.issues);
+    throw new NapkinApiError('The server sent an answer this page does not understand.', 502);
+  }
   return parsed.data.text;
 }

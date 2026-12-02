@@ -80,6 +80,32 @@ func TestParseGrade(t *testing.T) {
 	}
 }
 
+func TestParseGradeEvidenceLength(t *testing.T) {
+	d := testDesign()
+	for _, c := range []struct {
+		quote string
+		want  play.Mark
+	}{
+		{"a", play.MarkMiss},
+		{"Reads", play.MarkMiss},
+		// "caches" once the trailing dot is trimmed: 6 characters.
+		{"caches.", play.MarkMiss},
+		// One short of MinEvidence, then exactly MinEvidence characters after normalising.
+		{"he read", play.MarkMiss},
+		{"  THE   read  ", play.MarkPartial},
+		{"scale the read path", play.MarkPartial},
+	} {
+		text := `{"points":[{"id":"reads","verdict":"partial","quote":` + string(mustJSON(t, c.quote)) + `}],"flags":[],"numbers":[],"strengths":[],"gaps":[]}`
+		g, err := ParseGrade(text, d, testAnswer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := marks(g)["reads"]; got != c.want {
+			t.Errorf("quote %q: %s, want %s", c.quote, got, c.want)
+		}
+	}
+}
+
 func TestParseGradeRejects(t *testing.T) {
 	d := testDesign()
 	valid := `"points":[{"id":"reads","verdict":"hit","quote":"Reads dominate"}],"flags":[],"numbers":[],"strengths":[],"gaps":[]`

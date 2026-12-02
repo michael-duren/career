@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 	"github.com/michael-duren/career-strategy/internal/napkin/play"
@@ -23,6 +24,9 @@ const (
 	MaxNotes = 2
 	// MaxNumbers is how many number checks are kept.
 	MaxNumbers = 6
+	// MinEvidence is the fewest characters, after normalising, a hit or partial's quote needs to
+	// count as evidence, so a word such as "a" or "cache" does not.
+	MinEvidence = 8
 )
 
 type rawGrade struct {
@@ -63,7 +67,8 @@ var (
 // ParseGrade validates the model's JSON against the design question d and the answer it grades,
 // and returns the grade to store. Only the schema fields are accepted. Every quote must appear in
 // the answer (ignoring case, spacing and typographic quotes): a hit or partial whose quote does
-// not is marked a miss, and a red flag or number check whose quote does not is dropped. Point,
+// not, or is shorter than MinEvidence characters, is marked a miss, and a red flag or number
+// check whose quote does not is dropped. Point,
 // flag and label names the rubric does not have are dropped, repeats keep the first, and a key
 // point the model left out is a miss. The score is not read from the model: AIGrade.Score
 // computes it. Error messages never quote the response.
@@ -112,7 +117,7 @@ func parsePoints(raw []rawPoint, d *scenarios.DesignQuestion, found func(string)
 			graded++
 			switch mark := play.Mark(raw[i].Verdict); mark {
 			case play.MarkHit, play.MarkPartial:
-				if found(raw[i].Quote) {
+				if found(raw[i].Quote) && utf8.RuneCountInString(normalize(raw[i].Quote)) >= MinEvidence {
 					m.Mark, m.Quote = mark, clean(raw[i].Quote)
 				}
 			case play.MarkMiss:

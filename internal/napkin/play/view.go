@@ -130,8 +130,10 @@ type DesignReveal struct {
 	Reason *Fallback `json:"reason"`
 	// Hold says why a pending grade waits, or why a failed one cannot be graded again yet. The
 	// server sets it from the current settings (SetHold).
-	Hold  *Hold    `json:"hold"`
-	Grade *AIGrade `json:"grade"`
+	Hold *Hold `json:"hold"`
+	// HoldReason is the redacted error behind a pause, null for other holds.
+	HoldReason *string  `json:"holdReason"`
+	Grade      *AIGrade `json:"grade"`
 	// Error is the redacted reason grading failed.
 	Error *string `json:"error"`
 }
@@ -421,24 +423,27 @@ func nonNil[T any](xs []T) []T {
 	return xs
 }
 
-// SetHold records why a pending grade waits, or a failed one cannot be graded again; it does
-// nothing to other reveals.
-func (r *Reveal) SetHold(h Hold) {
+// SetHold records why a pending grade waits, or a failed one cannot be graded again, with reason,
+// the error behind a pause (empty for none); it does nothing to other reveals.
+func (r *Reveal) SetHold(h Hold, reason string) {
 	if r.Design == nil || h == HoldNone {
 		return
 	}
 	switch r.Design.Status {
 	case DesignPending, DesignFailed:
 		r.Design.Hold = &h
+		if reason != "" {
+			r.Design.HoldReason = &reason
+		}
 	case DesignShown, DesignSelf, DesignGraded:
 	}
 }
 
-// SetHold records h on every pending or failed design reveal of the view.
-func (v *View) SetHold(h Hold) {
+// SetHold records h and reason on every pending or failed design reveal of the view.
+func (v *View) SetHold(h Hold, reason string) {
 	for _, s := range v.Steps {
 		if s.Reveal != nil {
-			s.Reveal.SetHold(h)
+			s.Reveal.SetHold(h, reason)
 		}
 	}
 }
