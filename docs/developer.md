@@ -173,6 +173,8 @@ Feature-specific suites:
 
 - Leetgrinder extension: `cd extension/leetgrinder && node --test`
 - Weekly scheduler: [testing the weekly scheduler](testing-weekly-scheduler.md)
+- Napkin Claude grading against the real Anthropic API: `ANTHROPIC_API_KEY=… make smoke-napkin-grading`. Opt-in
+  and paid (one request); it is behind the `anthropic_smoke` build tag, so `make check` and CI never run it.
 - HTTP smoke test: `go build -o /tmp/career-migration ./cmd/api && node tests/go-api.integration.mjs`
   (uses port 8088 and temporary credentials, creates and removes one synthetic note)
 

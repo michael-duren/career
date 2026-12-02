@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/michael-duren/career-strategy/internal/database"
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 	"github.com/michael-duren/career-strategy/internal/llm"
@@ -30,6 +32,9 @@ const (
 	minRetry = time.Minute
 	// saveTimeout bounds one write of a request's outcome.
 	saveTimeout = 5 * time.Second
+	// leaseFor is how long a claimed answer is kept from other workers. It outlasts a request
+	// (llm.Timeout) with room for this worker's next steps to retry storing the outcome.
+	leaseFor = 15 * time.Minute
 	// tick is how often the worker looks for due grades without a kick.
 	tick = 30 * time.Second
 	// maxPerStep bounds the requests one step sends, one after another.
@@ -39,6 +44,9 @@ const (
 // errNotDesign is a pending grade on a step that has no design question, which only a changed
 // scenario could cause.
 var errNotDesign = errors.New("this step is not a design question")
+
+// lostDetail is the stored error of an answer whose last allowed request's outcome was lost.
+const lostDetail = "the outcome of an earlier grading request was lost"
 
 // Backoff is how long after its tries-th failed try an answer is tried again: 1, 4, then 9
 // minutes. A configuration error does not count as a try, and the pause it sets holds instead.
@@ -64,8 +72,9 @@ type Worker struct {
 
 	mu sync.Mutex
 	// unsaved writes the outcome of a request that could not be stored. This worker's next step
-	// stores it before sending anything, so the response is not paid for again. It lives in
-	// memory: a restart, or another replica picking up the still-pending answer, may resend.
+	// stores it before sending anything, so the response is not paid for again. The answer's
+	// lease keeps other replicas from resending meanwhile; if this worker dies, or cannot store
+	// it before the lease expires, the request counts as a lost try.
 	unsaved func(context.Context) error
 }
 
@@ -103,7 +112,8 @@ func (w *Worker) Run(ctx context.Context) {
 // Step grades due answers, oldest first, until none is due, the daily limit is reached, a request
 // fails, or maxPerStep requests were sent. It does nothing without a key, while grading is off or
 // paused, or while another worker holds the grading lock. An outcome an earlier step could not
-// store is stored first, and until it is, no request is sent.
+// store is stored first, and until it is, no request is sent. Each request is sent under a lease
+// on its answer (database.Store.ClaimNapkinGrade).
 func (w *Worker) Step(ctx context.Context) error {
 	if w.Key == "" {
 		return nil
@@ -113,21 +123,8 @@ func (w *Worker) Step(ctx context.Context) error {
 			return err
 		}
 		for i := 0; i < maxPerStep && ctx.Err() == nil; i++ {
-			// Settings are read before every request, so switching grading off stops the next one.
-			settings, err := w.Store.NapkinGradingSettings(ctx)
-			if err != nil || !settings.Enabled || w.now().Before(settings.PausedUntil) {
-				return err
-			}
-			job, ok, err := w.Store.NextNapkinGrading(ctx, w.now())
+			job, ok, err := w.claim(ctx)
 			if err != nil || !ok {
-				return err
-			}
-			date, err := UsageDate(ctx, w.Store, w.now())
-			if err != nil {
-				return err
-			}
-			reserved, err := w.Store.ReserveNapkinGradingRequest(ctx, date, w.DailyLimit)
-			if err != nil || !reserved {
 				return err
 			}
 			if ok, err = w.grade(ctx, job); err != nil || !ok {
@@ -140,16 +137,56 @@ func (w *Worker) Step(ctx context.Context) error {
 	return err
 }
 
+// claim returns the next answer to send a request for, leased to this worker, with the request
+// counted against the daily limit. It reports false when grading is off or paused, nothing is
+// due, or the limit is reached. An answer whose lost outcomes used up its tries fails on the way.
+func (w *Worker) claim(ctx context.Context) (database.NapkinGradingJob, bool, error) {
+	for {
+		// Settings are read before every request, so switching grading off stops the next one.
+		settings, err := w.Store.NapkinGradingSettings(ctx)
+		if err != nil || !settings.Enabled || w.now().Before(settings.PausedUntil) {
+			return database.NapkinGradingJob{}, false, err
+		}
+		job, ok, err := w.Store.NextNapkinGrading(ctx, w.now())
+		if err != nil || !ok {
+			return job, false, err
+		}
+		if job, ok, err = w.Store.ClaimNapkinGrade(ctx, job, uuid.NewString(), w.now(), w.now().Add(leaseFor)); err != nil {
+			return job, false, err
+		}
+		if !ok {
+			continue
+		}
+		if job.Lost && job.Tries >= MaxTries {
+			log.Printf("napkin grading: round %d step %d: %s after %d tries", job.Round.ID, job.Index, lostDetail, job.Tries)
+			if err = w.Store.FailNapkinGrade(ctx, job, database.NapkinGradeFailure{Tries: job.Tries, ConfigErrors: job.ConfigErrors, Detail: lostDetail}); err != nil {
+				return job, false, err
+			}
+			continue
+		}
+		date, err := UsageDate(ctx, w.Store, w.now())
+		if err != nil {
+			return job, false, errors.Join(err, w.release(ctx, job))
+		}
+		reserved, err := w.Store.ReserveNapkinGradingRequest(ctx, date, w.DailyLimit)
+		if err != nil || !reserved {
+			return job, false, errors.Join(err, w.release(ctx, job))
+		}
+		return job, true, nil
+	}
+}
+
 // grade sends one request and records its outcome, reporting whether it succeeded. A request cut
-// short by shutdown is not recorded, so it runs again after the restart, and grade returns
-// ctx.Err(); it stays counted against the daily limit, since it may already have been billed.
+// short by shutdown is not recorded and its lease is released, so it runs again after the
+// restart, and grade returns ctx.Err(); it stays counted against the daily limit, since it may
+// already have been billed.
 func (w *Worker) grade(ctx context.Context, job database.NapkinGradingJob) (bool, error) {
 	design, err := designOf(job)
 	var grade play.AIGrade
 	if err == nil {
 		grade, err = w.api().Grade(ctx, design, job.Text)
 		if err != nil && ctx.Err() != nil {
-			return false, ctx.Err()
+			return false, errors.Join(ctx.Err(), w.release(ctx, job))
 		}
 	}
 	if err == nil {
@@ -213,6 +250,17 @@ func (w *Worker) saveUnsaved(ctx context.Context) error {
 	w.mu.Lock()
 	w.unsaved = nil
 	w.mu.Unlock()
+	return nil
+}
+
+// release drops job's lease when no outcome will be recorded for it.
+func (w *Worker) release(ctx context.Context, job database.NapkinGradingJob) error {
+	if err := w.write(ctx, func(ctx context.Context) error { return w.Store.ReleaseNapkinGrade(ctx, job) }); err != nil {
+		// Logged here too: Run drops errors once shutdown starts, and a lease left held counts
+		// as a lost try when it expires.
+		log.Printf("napkin grading: round %d step %d: could not release the grading lease: %v", job.Round.ID, job.Index, err)
+		return fmt.Errorf("release the grading lease of round %d step %d: %w", job.Round.ID, job.Index, err)
+	}
 	return nil
 }
 

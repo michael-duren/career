@@ -40,6 +40,11 @@ type NapkinGradingJob struct {
 	Tries int
 	// ConfigErrors counts the configuration errors its requests met, which do not count as tries.
 	ConfigErrors int
+	// Lease is the claim ClaimNapkinGrade took on the answer; empty until it is claimed.
+	Lease string
+	// Lost reports that the claim found an expired lease: an earlier request's outcome was never
+	// stored, and the claim counted that request as a try.
+	Lost bool
 }
 
 // NapkinGradingSettings returns the grading switch and pause; with no row yet, grading is on.
@@ -104,8 +109,8 @@ func (s *Store) WithNapkinGradingLock(ctx context.Context, fn func(context.Conte
 	return s.withAdvisoryLock(ctx, napkinGradingLockKey, fn)
 }
 
-// NextNapkinGrading returns the oldest pending AI grade that is due at now. A grade with no
-// grade_next_at (just answered, or queued by Re-grade) is due at once.
+// NextNapkinGrading returns the oldest pending AI grade that is due at now and not leased to a
+// worker. A grade with no grade_next_at (just answered, or queued by Re-grade) is due at once.
 func (s *Store) NextNapkinGrading(ctx context.Context, now time.Time) (NapkinGradingJob, bool, error) {
 	var job NapkinGradingJob
 	var finished sql.NullTime
@@ -114,6 +119,7 @@ func (s *Store) NextNapkinGrading(ctx context.Context, now time.Time) (NapkinGra
 	a.step_index, a.raw, a.tier, a.grade_tries, a.grade_config_errors
 FROM napkin_answers a JOIN napkin_rounds r ON r.id=a.round_id
 WHERE a.grade_source='ai' AND a.grade_status='pending' AND a.raw IS NOT NULL AND (a.grade_next_at IS NULL OR a.grade_next_at <= $1)
+  AND (a.grade_lease_until IS NULL OR a.grade_lease_until <= $1)
 ORDER BY a.answered_at, a.round_id, a.step_index
 LIMIT 1`, now).Scan(&r.ID, &r.Kind, &r.Template, &r.Seed, &r.SheetVersion, &r.StepCount, &r.StartedAt, &finished, &r.ProgressCutoff, &job.Index, &job.Text, &job.Tier, &job.Tries, &job.ConfigErrors)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -125,8 +131,37 @@ LIMIT 1`, now).Scan(&r.ID, &r.Kind, &r.Template, &r.Seed, &r.SheetVersion, &r.St
 	return job, err == nil, err
 }
 
+// ClaimNapkinGrade leases job's answer to lease until until, so no other worker sends a request
+// for it before then. A lease that expired unreleased means a sent request's outcome was lost, so
+// the claim counts it as a try and reports it in Lost. It returns false when the answer is no
+// longer pending or another unexpired lease holds it.
+func (s *Store) ClaimNapkinGrade(ctx context.Context, job NapkinGradingJob, lease string, now, until time.Time) (NapkinGradingJob, bool, error) {
+	var tries int
+	err := s.DB.QueryRowContext(ctx, `UPDATE napkin_answers SET grade_lease=$3, grade_lease_until=$4,
+		grade_tries=grade_tries + CASE WHEN grade_lease IS NULL THEN 0 ELSE 1 END`+pendingGrade+`
+		AND (grade_lease_until IS NULL OR grade_lease_until <= $5)
+RETURNING grade_tries`, job.Round.ID, job.Index, lease, until, now).Scan(&tries)
+	if errors.Is(err, sql.ErrNoRows) {
+		return job, false, nil
+	}
+	if err != nil {
+		return job, false, err
+	}
+	job.Lost = tries > job.Tries
+	job.Tries, job.Lease = tries, lease
+	return job, true, nil
+}
+
+// ReleaseNapkinGrade drops job's lease without recording an outcome, as when no request was sent
+// or shutdown cut it short, so the answer is due again at once.
+func (s *Store) ReleaseNapkinGrade(ctx context.Context, job NapkinGradingJob) error {
+	_, err := s.DB.ExecContext(ctx, "UPDATE napkin_answers SET grade_lease=NULL, grade_lease_until=NULL"+pendingGrade+" AND grade_lease=$3", job.Round.ID, job.Index, job.Lease)
+	return err
+}
+
 // FinishNapkinGrade stores a landed grade: the answer becomes final with the score and points the
-// server computed, and the grade joins the feedback beside your ticks.
+// server computed, and the grade joins the feedback beside your ticks. A paid grade lands even
+// after its lease expired, as long as the answer is still pending.
 func (s *Store) FinishNapkinGrade(ctx context.Context, job NapkinGradingJob, graded play.Answer, tries int) error {
 	if graded.Feedback == nil || graded.Feedback.Grade == nil || graded.Score == nil {
 		return ErrInvalid
@@ -135,7 +170,7 @@ func (s *Store) FinishNapkinGrade(ctx context.Context, job NapkinGradingJob, gra
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.ExecContext(ctx, `UPDATE napkin_answers SET grade_status='final', score=$3, points=$4, grade_tries=$5, grade_config_errors=0, grade_error=NULL, grade_next_at=NULL,
+	_, err = s.DB.ExecContext(ctx, `UPDATE napkin_answers SET grade_status='final', score=$3, points=$4, grade_tries=$5, grade_config_errors=0, grade_error=NULL, grade_next_at=NULL, grade_lease=NULL, grade_lease_until=NULL,
 		feedback=COALESCE(feedback, '{}'::jsonb) || jsonb_build_object('grade', $6::jsonb)`+pendingGrade, job.Round.ID, job.Index, *graded.Score, graded.Points, tries, string(grade))
 	return err
 }
@@ -148,24 +183,27 @@ type NapkinGradeFailure struct {
 	Detail string
 }
 
-// RetryNapkinGrade records a failed try that will be tried again at next.
+// RetryNapkinGrade records a failed try that will be tried again at next, and releases the lease.
+// It records nothing once job's lease is no longer the answer's, so a worker that lost its lease
+// cannot overwrite the state of a newer request.
 func (s *Store) RetryNapkinGrade(ctx context.Context, job NapkinGradingJob, f NapkinGradeFailure, next time.Time) error {
-	_, err := s.DB.ExecContext(ctx, "UPDATE napkin_answers SET grade_tries=$3, grade_config_errors=$4, grade_error=$5, grade_next_at=$6"+pendingGrade,
-		job.Round.ID, job.Index, f.Tries, f.ConfigErrors, cleanGradeError(f.Detail), next)
+	_, err := s.DB.ExecContext(ctx, "UPDATE napkin_answers SET grade_tries=$4, grade_config_errors=$5, grade_error=$6, grade_next_at=$7, grade_lease=NULL, grade_lease_until=NULL"+pendingGrade+" AND grade_lease=$3",
+		job.Round.ID, job.Index, job.Lease, f.Tries, f.ConfigErrors, cleanGradeError(f.Detail), next)
 	return err
 }
 
-// FailNapkinGrade records the try that made grading give up; Re-grade queues it again.
+// FailNapkinGrade records the try that made grading give up, under job's lease like
+// RetryNapkinGrade; Re-grade queues it again.
 func (s *Store) FailNapkinGrade(ctx context.Context, job NapkinGradingJob, f NapkinGradeFailure) error {
-	_, err := s.DB.ExecContext(ctx, "UPDATE napkin_answers SET grade_status='failed', grade_tries=$3, grade_config_errors=$4, grade_error=$5, grade_next_at=NULL"+pendingGrade,
-		job.Round.ID, job.Index, f.Tries, f.ConfigErrors, cleanGradeError(f.Detail))
+	_, err := s.DB.ExecContext(ctx, "UPDATE napkin_answers SET grade_status='failed', grade_tries=$4, grade_config_errors=$5, grade_error=$6, grade_next_at=NULL, grade_lease=NULL, grade_lease_until=NULL"+pendingGrade+" AND grade_lease=$3",
+		job.Round.ID, job.Index, job.Lease, f.Tries, f.ConfigErrors, cleanGradeError(f.Detail))
 	return err
 }
 
 // RegradeNapkinAnswer queues a failed AI grade again from scratch, due at once. An answer that is
 // not a failed AI grade (or a final one whose grade is missing) returns ErrConflict.
 func (s *Store) RegradeNapkinAnswer(ctx context.Context, roundID int64, index int) error {
-	res, err := s.DB.ExecContext(ctx, `UPDATE napkin_answers SET grade_status='pending', grade_tries=0, grade_config_errors=0, grade_error=NULL, grade_next_at=NULL, score=NULL, points=0
+	res, err := s.DB.ExecContext(ctx, `UPDATE napkin_answers SET grade_status='pending', grade_tries=0, grade_config_errors=0, grade_error=NULL, grade_next_at=NULL, grade_lease=NULL, grade_lease_until=NULL, score=NULL, points=0
 WHERE round_id=$1 AND step_index=$2 AND grade_source='ai' AND NOT skipped
   AND (grade_status='failed' OR (grade_status='final' AND feedback->'grade' IS NULL))`, roundID, index)
 	if err != nil {

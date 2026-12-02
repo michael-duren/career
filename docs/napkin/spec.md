@@ -579,9 +579,16 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
   the answer with the redacted error. A retry waits at least a minute, even when the pause could not be stored
   (that error is returned, not only logged, and the answer then waits the 15 minutes itself). If storing a request's
   outcome fails, the worker logs it, keeps the outcome in memory and retries only the write on its next step,
-  sending nothing until it is stored, so a paid response is not paid for again by that worker (a restart, or
-  another replica picking up the still-pending answer, may resend). Re-grade and a landed grade reset both
-  counts. Requests count
+  sending nothing until it is stored, so a paid response is not paid for again by that worker. Each request is
+  sent under a 15-minute lease on its answer (`grade_lease`, `grade_lease_until`, migration `042`), taken before
+  the request and cleared by any stored outcome, so no other replica, and no restart, sends that answer again
+  while the worker that paid is still storing the result; a late grade still lands after its lease expires, but
+  a stale worker's retry or failure does not overwrite a newer claim. Shutdown mid-request and a request the
+  daily limit holds back release the lease. A lease found expired means the worker died, or could not store
+  the outcome within the lease (the response exists nowhere else, since the database is the only shared store): the next claim
+  counts that request as a try, and once that reaches `grader.MaxTries` the answer fails ("the outcome of an
+  earlier grading request was lost") without another request, so lost outcomes use at most the answer's four tries.
+  Re-grade and a landed grade reset both counts. Requests count
   against `NAPKIN_GRADING_DAILY_LIMIT` per local day in the Leetgrinder settings' time zone (the workspace's one
   stored zone), retries included.
 - Re-grade is refused (409, with the reason) while there is no key, grading is off or today's limit is used up;
