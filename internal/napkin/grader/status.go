@@ -61,6 +61,14 @@ func (s Status) Fallback() play.Fallback {
 	}
 }
 
+// HoldReason is the redacted error behind a pause, for the hold note; empty for other holds.
+func (s Status) HoldReason() string {
+	if s.Hold() != play.HoldPaused {
+		return ""
+	}
+	return s.PauseReason
+}
+
 // Hold is why a pending grade is not being worked on now, or a failed one cannot be graded again.
 func (s Status) Hold() play.Hold {
 	switch s.Fallback() {

@@ -184,6 +184,8 @@ type Failure struct {
 	Retry   bool
 	// Pause asks every worker of the feature to wait ConfigPause.
 	Pause bool
+	// Config marks a certain configuration problem, which does not count as a try.
+	Config bool
 	// Tries is the try count to store: one more than before, except after a certain
 	// configuration error, which is not the input's fault.
 	Tries int
@@ -194,7 +196,7 @@ type Failure struct {
 func Classify(err error, tries int, key string) Failure {
 	out := Failure{Message: "the request failed", Retry: true, Tries: tries + 1}
 	if e, ok := errors.AsType[*Error](err); ok {
-		out.Message, out.Retry, out.Pause = e.Message, e.Retry, e.Pause
+		out.Message, out.Retry, out.Pause, out.Config = e.Message, e.Retry, e.Pause, e.Config
 		if e.Config {
 			out.Tries = tries
 		}

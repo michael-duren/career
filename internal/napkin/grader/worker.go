@@ -3,6 +3,7 @@ package grader
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"sync"
@@ -20,6 +21,15 @@ const (
 	// MaxTries is how many requests one answer gets before grading gives up: the first, then
 	// retries 1, 4 and 9 minutes after each failure.
 	MaxTries = 4
+	// MaxConfigErrors is how many configuration errors (bad key, permissions, billing, model) one
+	// answer meets before grading gives up on it with that error. They do not count as tries, and
+	// with the 15-minute pause between them the answer fails about 45 minutes after the first.
+	MaxConfigErrors = 4
+	// minRetry floors the wait before a failed answer is tried again: a configuration error does
+	// not count as a try, so Backoff alone would make it due at once.
+	minRetry = time.Minute
+	// saveTimeout bounds one write of a request's outcome.
+	saveTimeout = 5 * time.Second
 	// tick is how often the worker looks for due grades without a kick.
 	tick = 30 * time.Second
 	// maxPerStep bounds the requests one step sends, one after another.
@@ -51,6 +61,12 @@ type Worker struct {
 	once   sync.Once
 	client *Client
 	kick   chan struct{}
+
+	mu sync.Mutex
+	// unsaved writes the outcome of a request that could not be stored. This worker's next step
+	// stores it before sending anything, so the response is not paid for again. It lives in
+	// memory: a restart, or another replica picking up the still-pending answer, may resend.
+	unsaved func(context.Context) error
 }
 
 // Kick asks a running worker to look for due grades now, as after Done or Re-grade. It never
@@ -86,12 +102,16 @@ func (w *Worker) Run(ctx context.Context) {
 
 // Step grades due answers, oldest first, until none is due, the daily limit is reached, a request
 // fails, or maxPerStep requests were sent. It does nothing without a key, while grading is off or
-// paused, or while another worker holds the grading lock.
+// paused, or while another worker holds the grading lock. An outcome an earlier step could not
+// store is stored first, and until it is, no request is sent.
 func (w *Worker) Step(ctx context.Context) error {
 	if w.Key == "" {
 		return nil
 	}
 	_, err := w.Store.WithNapkinGradingLock(ctx, func(ctx context.Context) error {
+		if err := w.saveUnsaved(ctx); err != nil {
+			return err
+		}
 		for i := 0; i < maxPerStep && ctx.Err() == nil; i++ {
 			// Settings are read before every request, so switching grading off stops the next one.
 			settings, err := w.Store.NapkinGradingSettings(ctx)
@@ -121,35 +141,87 @@ func (w *Worker) Step(ctx context.Context) error {
 }
 
 // grade sends one request and records its outcome, reporting whether it succeeded. A request cut
-// short by shutdown is not recorded, so it runs again after the restart; it stays counted against
-// the daily limit, since it may already have been billed.
+// short by shutdown is not recorded, so it runs again after the restart, and grade returns
+// ctx.Err(); it stays counted against the daily limit, since it may already have been billed.
 func (w *Worker) grade(ctx context.Context, job database.NapkinGradingJob) (bool, error) {
 	design, err := designOf(job)
 	var grade play.AIGrade
 	if err == nil {
 		grade, err = w.api().Grade(ctx, design, job.Text)
 		if err != nil && ctx.Err() != nil {
-			return false, nil
+			return false, ctx.Err()
 		}
 	}
-	// The request already happened, so record it even if ctx was cancelled.
-	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
 	if err == nil {
 		graded := play.Answer{Tier: job.Tier}.Graded(design, grade)
-		return true, w.Store.FinishNapkinGrade(finish, job, graded, job.Tries+1)
+		return true, w.save(ctx, job, func(ctx context.Context) error {
+			return w.Store.FinishNapkinGrade(ctx, job, graded, job.Tries+1)
+		})
 	}
 	f := llm.Classify(err, job.Tries, w.Key)
+	failure := database.NapkinGradeFailure{Tries: f.Tries, ConfigErrors: job.ConfigErrors, Detail: f.Message}
+	if f.Config {
+		failure.ConfigErrors++
+	}
 	log.Printf("napkin grading: round %d step %d, try %d: %s", job.Round.ID, job.Index, f.Tries, f.Message)
+	wait := max(Backoff(f.Tries), minRetry)
+	var pauseErr error
 	if f.Pause {
-		if pauseErr := w.Store.PauseNapkinGrading(finish, w.now().Add(llm.ConfigPause), f.Message); pauseErr != nil {
-			log.Printf("napkin grading: could not record the pause: %v", pauseErr)
+		pauseErr = w.write(ctx, func(ctx context.Context) error {
+			return w.Store.PauseNapkinGrading(ctx, w.now().Add(llm.ConfigPause), f.Message)
+		})
+		if pauseErr != nil {
+			pauseErr = fmt.Errorf("record the grading pause: %w", pauseErr)
+			// Without the stored pause, this answer waits it out itself, so configuration errors
+			// cannot use up MaxConfigErrors in minutes.
+			wait = max(wait, llm.ConfigPause)
 		}
 	}
-	if f.Retry && f.Tries < MaxTries {
-		return false, w.Store.RetryNapkinGrade(finish, job, f.Tries, f.Message, w.now().Add(Backoff(f.Tries)))
+	record := func(ctx context.Context) error { return w.Store.FailNapkinGrade(ctx, job, failure) }
+	if f.Retry && f.Tries < MaxTries && failure.ConfigErrors < MaxConfigErrors {
+		next := w.now().Add(wait)
+		record = func(ctx context.Context) error { return w.Store.RetryNapkinGrade(ctx, job, failure, next) }
 	}
-	return false, w.Store.FailNapkinGrade(finish, job, f.Tries, f.Message)
+	return false, errors.Join(pauseErr, w.save(ctx, job, record))
+}
+
+// save stores a request's outcome with record. If the write fails it is kept, and the next step
+// retries the write instead of sending the request again.
+func (w *Worker) save(ctx context.Context, job database.NapkinGradingJob, record func(context.Context) error) error {
+	err := w.write(ctx, record)
+	if err == nil {
+		return nil
+	}
+	log.Printf("napkin grading: round %d step %d: could not store the outcome of a sent request; the write is retried before the next request: %v", job.Round.ID, job.Index, err)
+	w.mu.Lock()
+	w.unsaved = record
+	w.mu.Unlock()
+	return fmt.Errorf("store the grading outcome of round %d step %d: %w", job.Round.ID, job.Index, err)
+}
+
+// saveUnsaved stores the outcome an earlier step could not store, if there is one.
+func (w *Worker) saveUnsaved(ctx context.Context) error {
+	w.mu.Lock()
+	record := w.unsaved
+	w.mu.Unlock()
+	if record == nil {
+		return nil
+	}
+	if err := w.write(ctx, record); err != nil {
+		return fmt.Errorf("store an earlier grading outcome: %w", err)
+	}
+	w.mu.Lock()
+	w.unsaved = nil
+	w.mu.Unlock()
+	return nil
+}
+
+// write runs one write of an outcome. The request already happened, so it runs even if ctx was
+// cancelled.
+func (w *Worker) write(ctx context.Context, fn func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+	defer cancel()
+	return fn(ctx)
 }
 
 // designOf regenerates the job's round and returns its step's design question.

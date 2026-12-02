@@ -833,6 +833,7 @@
         "followUp": "A 50,000-member group gets a message. Walk me through the fan-out.",
         "grade": null,
         "hold": null,
+        "holdReason": null,
         "model": "Peak traffic is about 139k/s messages, past what one primary sustains, so the message store is partitioned by conversation id. That also solves ordering: I only need order within a conversation, so keying both the Kafka topic and the store by conversation keeps each conversation on one partition and avoids a global sequence. The connection tier scales by sockets, about 100 servers at ~100k each, with a presence service mapping users to servers. Big groups fan out asynchronously through the queue. In-region delivery is ~4 ms and a cross-region recipient is ~104 ms, both far inside 1 s. I'd watch consumer lag, sockets per server, and writes per shard.",
         "points": [
           {
@@ -922,6 +923,7 @@
         "followUp": "An app server crashes halfway through its ID block. What happens, and does it matter?",
         "grade": null,
         "hold": null,
+        "holdReason": null,
         "model": "This is read-heavy at 100:1, so the read path is where scale goes. Peak creations are about 6.94k/s, well under what one Postgres primary handles, so writes stay on one primary with replicas for failover; no sharding, no queue. Redirects hit a cache first (7 nodes, sized by ops/s, not memory) and only ~5% reach the DB. A 50 ms p99 worldwide is less than one cross-region round trip, so I'd put read caches in each region or at the edge and replicate links out asynchronously; a new link taking a second to appear elsewhere is fine. For collisions, one shared counter becomes a contention point, so each app server leases a block of IDs and encodes them in base62 (7 characters). Viral links become hot keys, so I'd replicate those or cache them in-process. I'd scale when cache nodes approach 100k ops/s, DB reads approach 50k/s, replica lag grows, or p99 drifts toward the budget.",
         "points": [
           {
@@ -1253,6 +1255,7 @@
           ]
         },
         "hold": null,
+        "holdReason": null,
         "model": "This is read-heavy at 100:1, so the read path is where scale goes. Peak creations are about 6.94k/s, well under what one Postgres primary handles, so writes stay on one primary with replicas for failover; no sharding, no queue. Redirects hit a cache first (7 nodes, sized by ops/s, not memory) and only ~5% reach the DB. A 50 ms p99 worldwide is less than one cross-region round trip, so I'd put read caches in each region or at the edge and replicate links out asynchronously; a new link taking a second to appear elsewhere is fine. For collisions, one shared counter becomes a contention point, so each app server leases a block of IDs and encodes them in base62 (7 characters). Viral links become hot keys, so I'd replicate those or cache them in-process. I'd scale when cache nodes approach 100k ops/s, DB reads approach 50k/s, replica lag grows, or p99 drifts toward the budget.",
         "points": [
           {
@@ -1601,6 +1604,7 @@
         "followUp": null,
         "grade": null,
         "hold": null,
+        "holdReason": null,
         "model": null,
         "points": [
           {
@@ -2377,6 +2381,7 @@
             "followUp": "An app server crashes halfway through its ID block. What happens, and does it matter?",
             "grade": null,
             "hold": null,
+            "holdReason": null,
             "model": "This is read-heavy at 100:1, so the read path is where scale goes. Peak creations are about 6.94k/s, well under what one Postgres primary handles, so writes stay on one primary with replicas for failover; no sharding, no queue. Redirects hit a cache first (7 nodes, sized by ops/s, not memory) and only ~5% reach the DB. A 50 ms p99 worldwide is less than one cross-region round trip, so I'd put read caches in each region or at the edge and replicate links out asynchronously; a new link taking a second to appear elsewhere is fine. For collisions, one shared counter becomes a contention point, so each app server leases a block of IDs and encodes them in base62 (7 characters). Viral links become hot keys, so I'd replicate those or cache them in-process. I'd scale when cache nodes approach 100k ops/s, DB reads approach 50k/s, replica lag grows, or p99 drifts toward the budget.",
             "points": [
               {
@@ -2615,7 +2620,7 @@
           "kind": "number",
           "options": [],
           "path": null,
-          "prompt": "**100B** chat messages at **200 B** each. Total size?",
+          "prompt": "**10B** short links at **500 B** each. Total size?",
           "skill": "size_total",
           "skillName": "Dataset size",
           "tier": 1,
@@ -2648,7 +2653,7 @@
       {
         "icon": "id",
         "label": "Plan IDs for",
-        "value": "100B"
+        "value": "1T"
       },
       {
         "icon": "cache",
@@ -2768,6 +2773,7 @@
         "followUp": "An app server crashes halfway through its ID block. What happens, and does it matter?",
         "grade": null,
         "hold": null,
+        "holdReason": null,
         "model": "This is read-heavy at 100:1, so the read path is where scale goes. Peak creations are about 6.94k/s, well under what one Postgres primary handles, so writes stay on one primary with replicas for failover; no sharding, no queue. Redirects hit a cache first (7 nodes, sized by ops/s, not memory) and only ~5% reach the DB. A 50 ms p99 worldwide is less than one cross-region round trip, so I'd put read caches in each region or at the edge and replicate links out asynchronously; a new link taking a second to appear elsewhere is fine. For collisions, one shared counter becomes a contention point, so each app server leases a block of IDs and encodes them in base62 (7 characters). Viral links become hot keys, so I'd replicate those or cache them in-process. I'd scale when cache nodes approach 100k ops/s, DB reads approach 50k/s, replica lag grows, or p99 drifts toward the budget.",
         "points": [
           {

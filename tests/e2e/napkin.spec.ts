@@ -550,18 +550,23 @@ test('a pending grade polls until the grade lands', async ({ page }) => {
     return route.fulfill({ json: { question: round.steps[1]?.question, reveal } });
   });
   await page.route(`**/api/napkin/rounds/${String(round.id)}`, route => route.fulfill({ json: graded }));
+  // The page's timers run on a paused clock, so each 2 s poll is one runFor.
+  await page.clock.install({ time: new Date('2026-11-18T10:30:00') });
+  await page.clock.pauseAt(new Date('2026-11-18T10:30:01'));
   await page.goto('/napkin');
   const area = play(page);
   const feedback = area.getByRole('region', { name: 'Answer' });
   await expect(feedback.getByText('Grading…')).toBeVisible();
   await expect(feedback.getByText('Model answer', { exact: true })).toHaveCount(0);
-  await expect(feedback.getByText('Graded by Claude', { exact: true })).toBeVisible({ timeout: 15_000 });
-  expect(polls).toBeGreaterThanOrEqual(3);
+  for (let poll = 1; poll <= 3; poll++) {
+    await page.clock.runFor(2000);
+    await expect.poll(() => polls).toBe(poll);
+  }
+  await expect(feedback.getByText('Graded by Claude', { exact: true })).toBeVisible();
   await expect(feedback.getByText('35/100')).toBeVisible();
   await expect(feedback.getByText('You ticked 3 · Claude found 3')).toBeVisible();
   await expect(feedback.getByText('Model answer', { exact: true })).toBeVisible();
   // Once graded, polling stops.
-  const settled = polls;
-  await page.waitForTimeout(2500);
-  expect(polls).toBe(settled);
+  await page.clock.runFor(10_000);
+  expect(polls).toBe(3);
 });

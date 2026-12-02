@@ -20,7 +20,7 @@ Key points. Give every key point one verdict:
 - partial: the answer gets part of it: the right conclusion without the reason, the reason with a vague or slightly wrong conclusion, or a bare mention without an argument.
 - miss: the answer does not make the point, or argues against it.
 The model answer is one strong answer, not the only one: do not require its wording, order or structure. A list of buzzwords with no argument earns partial at most.
-For a hit or a partial, quote the shortest exact span of the answer, under 200 characters, that shows it, copied character for character from between the fence lines. For a miss, the quote is empty.
+For a hit or a partial, quote the shortest exact span of the answer that shows it: a phrase of at least 8 characters, never a lone short word, and under 200 characters, copied character for character from between the fence lines. A shorter quote does not count as evidence. For a miss, the quote is empty.
 
 Red flags. List a red flag only when the answer clearly proposes that mistake, with an exact quote that shows it. Naming a technique in order to reject it is not a red flag.
 

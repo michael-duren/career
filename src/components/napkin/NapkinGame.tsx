@@ -21,6 +21,7 @@ import {
   FIRST_DRILL,
   GRADING_POLL_MS,
   HELD_POLL_MS,
+  POLL_ALERT_AFTER,
   advance,
   againTemplate,
   applyAnswer,
@@ -42,6 +43,9 @@ import { RoundSummary } from './RoundSummary';
 // unfinished round, otherwise opens on a tier 1 drill. The server grades every answer; this page only
 // sends what was typed or picked and draws what comes back. While Claude grades a design answer it polls
 // the step (or, once the round is finished, the round for its summary) until the grade lands.
+
+// Client errors a poll may get past by asking again: a request timeout and a rate limit.
+const TRANSIENT = new Set([408, 429]);
 
 const message = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 const stepKey = (game: GameRound) => `${String(game.round.id)}:${String(game.current)}`;
@@ -93,6 +97,12 @@ export function NapkinGame() {
   const [announcement, setAnnouncement] = useState('');
   // Counts finished polls, so the next one is scheduled after each.
   const [polls, setPolls] = useState(0);
+  // Why polling for a grade is failing, for the step or summary key it polls; stopped after a 4xx.
+  const [pollError, setPollError] = useState<{ key: string; text: string; stopped: boolean } | null>(null);
+  // Polls failed in a row, for the key they polled.
+  const pollFailures = useRef({ key: '', count: 0 });
+  // Set when the next poll should run at once rather than after the interval.
+  const pollNow = useRef(false);
   // Orders the ticks kept while grading, so a slow response never replaces a newer one.
   const tickRequest = useRef(0);
   const play = useRef<HTMLElement>(null);
@@ -235,7 +245,7 @@ export function NapkinGame() {
   };
 
   // Keeps the ticks made while Claude grades the shown design step. Ticking never blocks the page; a tick
-  // that lands after the grade (409) just shows the step as it is now.
+  // that lands after the grade (409) polls the step at once, to show it as it is now.
   const keepTicks = async (ticked: NapkinTicks) => {
     if (!game) return;
     const { round, current } = game;
@@ -246,6 +256,8 @@ export function NapkinGame() {
         setGame(now => (now?.round.id === round.id ? applyReveal(now, current, reveal) : now));
     } catch (err) {
       if (err instanceof NapkinApiError && err.status === 409) {
+        pollNow.current = true;
+        setPollError(null);
         setPolls(n => n + 1);
       } else if (request === tickRequest.current) {
         setError(message(err, 'Could not keep your ticks.'));
@@ -262,6 +274,7 @@ export function NapkinGame() {
     try {
       const { reveal } = await regrade(round.id, current);
       setGame(now => (now?.round.id === round.id ? applyReveal(now, current, reveal) : now));
+      setPollError(null);
       setAnnouncement('Grading again.');
     } catch (err) {
       setError(message(err, 'Could not grade the answer again.'));
@@ -279,8 +292,12 @@ export function NapkinGame() {
   const held = shownReveal?.design?.status === 'pending' && shownReveal.design.hold !== null;
   const pollRound = game?.round.id;
   const pollIndex = game?.current;
+  const pollKey = `${String(pollRound)}:${String(pollIndex)}:${pollSummary ? 'summary' : 'step'}`;
+  const pollHalted = pollError?.stopped === true && pollError.key === pollKey;
   useEffect(() => {
-    if (pollRound === undefined || pollIndex === undefined || (!pollStep && !pollSummary)) return;
+    const soon = pollNow.current;
+    pollNow.current = false;
+    if (pollRound === undefined || pollIndex === undefined || (!pollStep && !pollSummary) || pollHalted) return;
     let stopped = false;
     // Read through a function: a poll awaits, and the cleanup may have run meanwhile.
     const live = () => !stopped;
@@ -307,22 +324,47 @@ export function NapkinGame() {
       setGame(now => (now?.round.id === pollRound ? { ...now, round: fresh } : now));
       if (!summaryPending(fresh.summary)) void refreshProgress();
     };
-    const timer = window.setTimeout(
-      () => {
-        // A failed poll is tried again on the next one; grading itself goes on on the server.
-        poll()
-          .catch(() => undefined)
-          .finally(() => {
-            if (live()) setPolls(n => n + 1);
-          });
-      },
-      held ? HELD_POLL_MS : GRADING_POLL_MS,
-    );
+    // A failed poll is tried again on the next one, since grading itself goes on on the server, and the
+    // page says so after a few in a row. A 4xx other than a timeout or rate limit will not go away by asking
+    // again, so it stops polling until the step is ticked or graded again.
+    const failed = (err: unknown) => {
+      const failures = pollFailures.current;
+      pollFailures.current = { key: pollKey, count: (failures.key === pollKey ? failures.count : 0) + 1 };
+      if (err instanceof NapkinApiError && err.status >= 400 && err.status < 500 && !TRANSIENT.has(err.status)) {
+        setPollError({
+          key: pollKey,
+          text: `Could not check on the grade (${err.message}). Reload the page to check again.`,
+          stopped: true,
+        });
+        return false;
+      }
+      if (pollFailures.current.count >= POLL_ALERT_AFTER)
+        setPollError({
+          key: pollKey,
+          text: 'Could not check on the grade. Still trying; grading goes on on the server.',
+          stopped: false,
+        });
+      return true;
+    };
+    const delay = soon ? 0 : held ? HELD_POLL_MS : GRADING_POLL_MS;
+    const timer = window.setTimeout(() => {
+      poll().then(
+        () => {
+          if (!live()) return;
+          pollFailures.current = { key: pollKey, count: 0 };
+          setPollError(null);
+          setPolls(n => n + 1);
+        },
+        (err: unknown) => {
+          if (live() && failed(err)) setPolls(n => n + 1);
+        },
+      );
+    }, delay);
     return () => {
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [pollRound, pollIndex, pollStep, pollSummary, held, polls, refreshProgress]);
+  }, [pollRound, pollIndex, pollKey, pollStep, pollSummary, pollHalted, held, polls, refreshProgress]);
 
   const retryLoad = async () => {
     setBusy(true);
@@ -444,6 +486,11 @@ export function NapkinGame() {
           {error && (!game || summary) && (
             <p role="alert" className="m-0 font-mono text-[12.5px] text-accent">
               {error}
+            </p>
+          )}
+          {pollError?.key === pollKey && (
+            <p role="alert" className="m-0 font-mono text-[12.5px] text-accent">
+              {pollError.text}
             </p>
           )}
           {notice && (

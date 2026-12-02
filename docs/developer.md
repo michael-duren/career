@@ -119,7 +119,8 @@ npm run test:visual # screenshot tests, in Docker (see below)
 
 `npm test` runs the `node --test` suites in `tests/`, then Vitest (`vitest.config.ts`) for tests that need JSX,
 such as the Napkin visual components: those sit next to the code as `src/**/*.test.ts[x]` and render with
-`react-dom/server`. `npx vitest run src/components/napkin` runs one folder.
+`react-dom/server`. A test that needs a DOM and timers (the Napkin play page's polling) starts with
+`// @vitest-environment jsdom` and uses fake timers. `npx vitest run src/components/napkin` runs one folder.
 
 Playwright does not start the app. Point it at a disposable, migrated workspace with
 `TEST_BASE_URL` (default `http://127.0.0.1:4337`), `AUTH_USERNAME` and `TEST_AUTH_PASSWORD`.

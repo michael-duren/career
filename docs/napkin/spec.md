@@ -503,6 +503,9 @@ CREATE TABLE napkin_grading_usage (
 );
 ```
 
+Migration `040_napkin_grade_config_errors.sql` adds `napkin_answers.grade_config_errors`: the configuration errors
+an answer's requests met, which do not count as tries (see "As built").
+
 ### API
 
 | Method | Path | Does |
@@ -537,7 +540,8 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
   and fields that do not apply to it are null (the play page reads it as a zod discriminated union):
   `model` and `followUp` are null while pending, `reason` (`no_key`, `off`, `limit`) is set on a self-check,
   `grade` on `graded`, the redacted `error` on `failed`, and `hold` (`no_key`, `off`, `limit`, `paused`) on a
-  pending or failed step when something keeps grading from running now.
+  pending or failed step when something keeps grading from running now, with `holdReason`, the redacted error
+  behind a pause (null for other holds), which the step's note shows.
 - Done with a key, grading on and today's count under the limit stores the answer as `grade_source = 'ai'`,
   `grade_status = 'pending'` and wakes the grader (`internal/napkin/grader`); otherwise it is stored as a
   self-check (`grade_source = 'self'`, `grade_status = 'final'`) with the reason in `feedback.fallback`. A pause
@@ -553,23 +557,34 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
   between `BEGIN/END UNTRUSTED ANSWER <random boundary>` lines; the schema limits point, flag and context-label
   names to the rubric's. The server then keeps only the schema's fields, drops names the rubric lacks (keeping
   the first of repeats), marks a key point the model left out as a miss, marks a hit or partial whose quote is
-  not in the answer (ignoring case, spacing and typographic quotes) as a miss, drops red flags and number checks
+  not in the answer (ignoring case, spacing and typographic quotes) or is shorter than 8 characters once
+  normalised (`grader.MinEvidence`) as a miss, drops red flags and number checks
   whose quotes are not in it, keeps two strengths and two gaps, and computes the score itself. Points are the
   score at the tier 5 multiplier (×3 ÷ 10); the numbers sheet costs nothing.
 - The worker wakes on Done, Re-grade and switching grading on, and otherwise every 30 s; one request is in
   flight across replicas (advisory lock). A failed try is retried 1, 4 and 9 minutes later, four tries in all;
   refusals and truncated answers fail at once. Configuration errors (401, 402, 403, 404) and 400s pause grading
   for 15 minutes (stored, so it holds across restarts); configuration errors do not use a try, but a 400 counts
-  as one, so a single bad answer cannot block grading for good. Requests count
+  as one, so a single bad answer cannot block grading for good. Configuration errors are counted apart
+  (`grade_config_errors`, migration `040`): the 4th (`grader.MaxConfigErrors`, about 45 minutes of pauses) fails
+  the answer with the redacted error. A retry waits at least a minute, even when the pause could not be stored
+  (that error is returned, not only logged, and the answer then waits the 15 minutes itself). If storing a request's
+  outcome fails, the worker logs it, keeps the outcome in memory and retries only the write on its next step,
+  sending nothing until it is stored, so a paid response is not paid for again by that worker (a restart, or
+  another replica picking up the still-pending answer, may resend). Re-grade and a landed grade reset both
+  counts. Requests count
   against `NAPKIN_GRADING_DAILY_LIMIT` per local day in the Leetgrinder settings' time zone (the workspace's one
   stored zone), retries included.
 - Re-grade is refused (409, with the reason) while there is no key, grading is off or today's limit is used up;
   during a pause it queues the grade to run once the pause passes.
 - The play page polls `GET …/steps/{n}` every 2 s while the shown step is pending (every 30 s while a hold
   keeps it waiting), and once the round is finished, `GET /api/napkin/rounds/{id}` until no summary row is
-  `pending`. A 409 from Save self-check (`ticks` with `save`) reloads the round with the note "Already saved
-  elsewhere. Showing the saved result." A 409 from a tick sent while Claude grades means the grade landed: the
-  page polls the step again, with no notice.
+  `pending`. A failed poll is retried on the next one; after 3 failures in a row an alert says the page cannot
+  check on the grade and is still trying, and a 4xx other than 408 or 429 stops polling with its reason until
+  the page is reloaded, a tick answers 409, or Re-grade runs. A response that fails the zod
+  schema logs its issues with `console.error`. A 409 from Save self-check (`ticks` with `save`) reloads the round
+  with the note "Already saved elsewhere. Showing the saved result." A 409 from a tick sent while Claude grades
+  means the grade landed: the page polls the step at once, with no notice.
 - Concept scores (the average of each concept's last 8 key-point results from AI grades: hit 100, partial 50,
   miss 0) are in the summary as `concepts`. They join the weakest-skills list with the design-question drill
   (see "Later"), which has no page yet.
