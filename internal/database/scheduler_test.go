@@ -853,3 +853,38 @@ func (f *newStepFixture) checkStaleGoalEdit() {
 		t.Fatalf("cancel: %v", err)
 	}
 }
+
+func TestSchedulerFailedApplyRestoresDocument(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	goal := dependencyGoal(uuid.NewString())
+	goal["startDate"], goal["endDate"] = "2030-01-01", "2030-12-31"
+	saved, err := s.Save(ctx, "goal", goal, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rollback(tx)
+	d := scheduler.New()
+	baseline, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2030, 1, 7, 0, 0, 0, 0, time.UTC)
+	// The new step makes Reconcile add the goal to d before Apply rejects the
+	// unplanned session.
+	m := scheduler.Mutation{Week: "2030-01-07", Action: "session", Session: &scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{GoalID: as[string](t, saved.Entry["id"])}}, NewStep: &scheduler.NewStep{Title: "Orphan"}}
+	if _, err = schedulerApply(ctx, tx, &d, &m, "2030-01-07", now, nil); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("apply: %v", err)
+	}
+	after, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(after, baseline) {
+		t.Fatalf("document changed by failed apply:\n got %s\nwant %s", after, baseline)
+	}
+}
