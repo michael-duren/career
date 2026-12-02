@@ -226,9 +226,11 @@ function draftInstant(date: string, time: string, timezone: string, original?: s
 // A start edit that leaves the end at or before the start moves the end this far past the start.
 const DEFAULT_END_MINUTES = 60;
 /**
- * The draft with its end moved when it is missing or not after the start: to an hour past the start, or,
- * when another session or busy block begins sooner than that, to the start of the first one. A draft whose end is already after its start, or whose start is not a valid time, is returned
- * unchanged.
+ * The draft with its end moved when its end time is empty or not after the start: to an hour past the
+ * start or, when another session or busy block begins after the start and sooner than that, to the
+ * start of the first one. A session counts at its recorded actual start, otherwise its planned start.
+ * A draft whose end is already after its start, or whose start is not a valid time, is returned unchanged.
+ * Only the loaded week's sessions and busy blocks are seen.
  */
 export function withEndAfterStart(draft: SessionDraft, week: SchedulerWeek): SessionDraft {
   const zone = week.settings.timeZone;
@@ -236,11 +238,13 @@ export function withEndAfterStart(draft: SessionDraft, week: SchedulerWeek): Ses
   try {
     start = Date.parse(draftInstant(draft.startDate ?? draft.date, draft.start, zone, draft.originalStart));
   } catch {
+    // An incomplete or nonexistent start has nothing to measure from; saving reports it.
     return draft;
   }
   try {
     end = Date.parse(draftInstant(draft.endDate, draft.end, zone, draft.originalEnd));
   } catch {
+    // An incomplete or nonexistent end is replaced only when its time is empty; saving reports the rest.
     end = NaN;
   }
   if (end > start || (Number.isNaN(end) && draft.end !== '')) return draft;
@@ -255,6 +259,12 @@ export function withEndAfterStart(draft: SessionDraft, week: SchedulerWeek): Ses
   const instant = new Date(Math.min(start + DEFAULT_END_MINUTES * 60000, ...nextStarts)).toISOString();
   const fields = localFields(instant, zone);
   return { ...draft, endDate: fields.date, end: fields.time, originalEnd: instant };
+}
+/** The draft moved to another scheduling date, starting that day and keeping its end's day offset. */
+export function withSchedulingDate(draft: SessionDraft, date: string): SessionDraft {
+  const days = (Date.parse(draft.endDate) - Date.parse(draft.startDate ?? draft.date)) / 86400000;
+  const endDate = date !== '' && Number.isInteger(days) ? addDays(date, days) : date;
+  return { ...draft, date, startDate: date, endDate };
 }
 export function draftMutation(draft: SessionDraft, week: SchedulerWeek): Mutation {
   const resolve = (date: string, time: string, original?: string) =>

@@ -15,6 +15,7 @@ import {
   schedulerRequest,
   weekSchema,
   withEndAfterStart,
+  withSchedulingDate,
   zonedDate,
   type Assignment,
   type Mutation,
@@ -944,12 +945,7 @@ export function WeeklyScheduler() {
                   type="date"
                   value={draft.date}
                   onChange={e => {
-                    setDraft(
-                      withEndAfterStart(
-                        { ...draft, date: e.target.value, startDate: e.target.value, endDate: e.target.value },
-                        editorWeek,
-                      ),
-                    );
+                    setDraft(withEndAfterStart(withSchedulingDate(draft, e.target.value), editorWeek));
                   }}
                 />
               </label>
