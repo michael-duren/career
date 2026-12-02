@@ -242,3 +242,25 @@ test('deleting from the company detail page returns to the companies list', asyn
   await expect(page).toHaveURL('/companies');
   expect((await page.request.get(`/api/entries/company?id=${slug}`)).status()).toBe(404);
 });
+
+test('a delete that fails with a non-JSON error page keeps the company and says so', async ({ page, baseURL }) => {
+  const { slug, title, revision } = await createCompany(page, defined(baseURL, 'baseURL'), 'Gateway Co');
+  try {
+    await page.route('**/api/entries/company', route =>
+      route.request().method() === 'DELETE'
+        ? route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' })
+        : route.fallback(),
+    );
+    await page.goto(`/companies/${slug}`);
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: `Delete ${title}` }).click();
+
+    await expect(page.getByRole('alert')).toContainText('Could not delete. Please retry.');
+    await expect(page).toHaveURL(`/companies/${slug}`);
+  } finally {
+    await page.request.delete('/api/entries/company', {
+      headers: { Origin: defined(baseURL, 'baseURL') },
+      data: { id: slug, revision },
+    });
+  }
+});
