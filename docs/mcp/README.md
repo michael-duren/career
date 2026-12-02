@@ -262,3 +262,4 @@ filters, duplicate detection and linking.
 
 An earlier TypeScript MCP (Netlify Functions with an external OAuth provider) lives in
 `src/lib/mcp-*.ts` and `scripts/career-mcp.mjs`. It is not deployed. The Go server replaces it.
+`npm test` still runs its tests (`tests/mcp.test.ts`, `tests/mcp-oauth.test.ts`, `tests/mcp-bridge.test.mjs`).

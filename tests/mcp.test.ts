@@ -202,3 +202,36 @@ void test('storage failures produce an error instead of an empty career plan or 
   assert.ok(z.object({ error: z.unknown() }).parse(failed).error);
   assert.doesNotMatch(JSON.stringify(failed), /private storage credential/);
 });
+
+void test('default audit writes one career_mcp JSON line to stdout without credentials or bodies', async t => {
+  const write = process.stdout.write.bind(process.stdout);
+  const lines: string[] = [];
+  // The test runner reports through stdout too, so only the audit line is captured.
+  t.mock.method(
+    process.stdout,
+    'write',
+    (chunk: string | Uint8Array, encoding?: BufferEncoding, callback?: (error?: Error | null) => void) => {
+      if (typeof chunk === 'string' && chunk.includes('"career_mcp"')) {
+        lines.push(chunk);
+        return true;
+      }
+      return write(chunk, encoding, callback);
+    },
+  );
+  const body = { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'get_career_overview', arguments: {} } };
+  const response = await handleCareerMcp(request(body), () => Promise.resolve(fixture()), {
+    config: options.config,
+  });
+  t.mock.restoreAll();
+  assert.equal(response.status, 200);
+  assert.equal(lines.length, 1);
+  const line = defined(lines[0]);
+  assert.ok(line.endsWith('}\n'));
+  assert.deepEqual(JSON.parse(line), {
+    event: 'career_mcp',
+    requestId: response.headers.get('x-request-id'),
+    status: 200,
+    tool: 'get_career_overview',
+  });
+  assert.doesNotMatch(line, new RegExp(`${token}|career\\.example|Raft`));
+});
