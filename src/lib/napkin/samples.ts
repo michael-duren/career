@@ -1,12 +1,14 @@
 // Sample Napkin API responses, captured from the server for a URL-shortener round. The play-page tests use
 // them, and the visual test (tests/visual/pages.spec.ts) serves SAMPLE_VISUAL_ROUND, SAMPLE_DESIGN_ROUND and
 // SAMPLE_GRADED_ROUND as the current round so its screenshots do not depend on a random seed; it serves
-// SAMPLE_HISTORY and SAMPLE_REPLAY_ROUND to /napkin/history and Home the same way.
+// SAMPLE_HISTORY and SAMPLE_REPLAY_ROUND to /napkin/history and Home the same way, and SAMPLE_EMPTY_PROGRESS
+// as /api/napkin/summary so the rail does not depend on what the server has stored.
 import type {
   NapkinAnswer,
   NapkinDesignReveal,
   NapkinGrade,
   NapkinHistory,
+  NapkinProgress,
   NapkinQuestion,
   NapkinReveal,
   NapkinRound,
@@ -14,6 +16,58 @@ import type {
   NapkinStep,
 } from './api';
 import type { CapacitySketch } from './visuals';
+
+/** The progress of a workspace with no answers: tier 1 open, no XP, no weakest skills. */
+export const SAMPLE_EMPTY_PROGRESS: NapkinProgress = {
+  xp: 0,
+  answered: 0,
+  accuracy: null,
+  highestTier: 1,
+  ladder: [
+    {
+      n: 1,
+      name: 'Units',
+      description: 'Base-N lengths, bytes, per-second, bits on the wire',
+      average: null,
+      answers: 0,
+      open: true,
+    },
+    {
+      n: 2,
+      name: 'Rates',
+      description: 'Users to requests/s, peaks, reads, bandwidth, connections',
+      average: null,
+      answers: 0,
+      open: false,
+    },
+    {
+      n: 3,
+      name: 'Latency',
+      description: 'Hop costs, fan-out, budgets, when a cache actually helps',
+      average: null,
+      answers: 0,
+      open: false,
+    },
+    {
+      n: 4,
+      name: 'Limits',
+      description: 'Does one box hold it? How many nodes? What binds?',
+      average: null,
+      answers: 0,
+      open: false,
+    },
+    {
+      n: 5,
+      name: 'Scenarios',
+      description: 'Interview prompts: chain it all into a capacity sketch',
+      average: null,
+      answers: 0,
+      open: false,
+    },
+  ],
+  weakest: [],
+  concepts: [],
+};
 
 /** A number step: peak link creations per second. */
 export const SAMPLE_QUESTION: NapkinQuestion = {

@@ -56,7 +56,8 @@ All progress is computed from the stored answers, never stored itself.
 | 5 Scenarios | URL shortener, Chat app, Ride-share locations, Contest leaderboard | same, from tier 4 |
 
 Scenarios can always be started as a preview, to click through with Show answer before the tier opens; a locked
-tier's drill answers 403. The right rail holds the ladder (each tier's last-5 average against a dashed 75 mark),
+tier's drill answers 403. Scenario answers count like drill answers, at tier 5: they feed the skill scores of the
+skills they use, accuracy and XP (at the ×3 multiplier); the [spec](napkin/spec.md#progress) says why. The right rail holds the ladder (each tier's last-5 average against a dashed 75 mark),
 MIXED DRILL, the scenarios, **Weakest skills** (the five lowest skill scores with at least two answers, each with
 a PRACTICE drill of only that skill; below 70 in the accent), the numbers sheet and the settings. A skill score is
 the average of its last 8 answers. The header shows XP, answers, accuracy over the last 40, and the highest tier
@@ -141,7 +142,8 @@ While the module is off, its pages and `/api/napkin` answer 404, Home hides its 
 ## API
 
 All routes need the session; writes need the configured `Origin`. Questions never carry their answers: the server
-regenerates a round from `(kind, template, seed, sheet version)` on every request and grades on the server.
+regenerates a round from `(kind, template, seed, sheet version)`, and a drill also from the answers before its
+progress cutoff, on every request and grades on the server.
 
 | Method | Path | Does |
 |---|---|---|
@@ -159,6 +161,10 @@ regenerates a round from `(kind, template, seed, sheet version)` on every reques
 | `GET` | `/api/napkin/history` | finished rounds, newest first (`limit`, `offset`) |
 | `GET` | `/api/napkin/numbers` | the numbers sheet |
 
+A round that can no longer be regenerated from its seed answers 500 ("This round can no longer be rebuilt");
+a storage failure answers 503 and asks for a retry. A drill is weighted by the answers stored before the round's
+progress cutoff, read under a brief lock when it starts, so an answer saved at the same moment cannot change it later.
+
 Steps are answered in order and once each: a second answer, a later step, or an unanswered step's reveal is 409.
 Ticks on a saved self-check, a graded or skipped step are 409. Re-grade is 409 with the reason while there is no
 key, grading is off or the limit is used up.
@@ -174,9 +180,15 @@ key, grading is off or the limit is used up.
   Audio thoughts, `src/lib/use-voice-recorder.ts`. The TypeScript parser
   (`src/lib/napkin-units.ts`) and the Go one run the same fixture, `internal/napkin/testdata/parse_cases.json`.
 - Migrations: 038 adds `napkin_rounds` and `napkin_answers`; 039 adds `grade_next_at`, `napkin_settings` and
-  `napkin_grading_usage` for Claude grading.
+  `napkin_grading_usage` for Claude grading; 040 adds `grade_config_errors`; 041 adds `napkin_rounds.progress_cutoff`
+  and times answers with `clock_timestamp()`.
+- Known gap: the leaderboard scenario's bottleneck step is always "Operations per second"; fixing it needs a new
+  sheet version, which the engine cannot regenerate alongside the current one yet (see the spec's "As built" notes).
 - Tests: Go property tests over 1,000 seeds per generator and scenario, golden rounds, grading and the grader
   against a fake API, dictation against a fake whisper server; Vitest for the parser fixture, the visual components
   and the recorder; Playwright in `tests/e2e/napkin.spec.ts` and `napkin-dictation.spec.ts`; screenshots of the question, a reveal for each visual, the design step, Claude's
   reveal, the summary, history and numbers in `tests/visual/pages.spec.ts` (fixed rounds in
-  `tests/visual/napkin-rounds.json` and `src/lib/napkin/samples.ts`). See the [developer guide](developer.md).
+  `tests/visual/napkin-rounds.json` and `src/lib/napkin/samples.ts`; `/api/napkin/summary` is served as empty
+  progress, so the rail does not depend on stored answers). The Vitest suite checks that parsing each recorded API
+  response gives it back whole, so a field the server adds that the zod schemas do not know fails. See the
+  [developer guide](developer.md).

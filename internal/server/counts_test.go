@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -41,7 +42,7 @@ func TestCountsAPI(t *testing.T) {
 	if got := counts()["leetgrinder"]; got != before["leetgrinder"]+1 {
 		t.Fatalf("leetgrinder %d after one attempt, want %d", got, before["leetgrinder"]+1)
 	}
-	if _, err := db.CreateNapkinRound(ctx, "drill", "tier:1", 7, "2026", 8); err != nil {
+	if _, err := db.CreateNapkinRound(ctx, "drill", "tier:1", 7, "2026", 8, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if got := counts()["napkin"]; got != before["napkin"]+1 {

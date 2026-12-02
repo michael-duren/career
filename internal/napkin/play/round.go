@@ -85,11 +85,14 @@ type Saved struct {
 	StepCount    int
 	StartedAt    time.Time
 	FinishedAt   *time.Time
-	Answers      []Answer
+	// ProgressCutoff is when the progress a drill is weighted by was read: the answers stored
+	// before it.
+	ProgressCutoff time.Time
+	Answers        []Answer
 }
 
-// NeedsProgress reports whether regenerating the round needs the progress made before it started:
-// tier and mixed drills weight their skills by it.
+// NeedsProgress reports whether regenerating the round needs the progress stored before its
+// progress cutoff: tier and mixed drills weight their skills by it.
 func (t Template) NeedsProgress() bool {
 	return t.Kind == KindDrill && t.Skill == ""
 }
@@ -113,9 +116,9 @@ type Step struct {
 	Design *scenarios.DesignQuestion
 }
 
-// Build regenerates a round from its template, seed and sheet version. before is the progress made
-// before the round started; drills weight their skills by it, and mixed drills draw from the tiers
-// it had open.
+// Build regenerates a round from its template, seed and sheet version. before is the progress
+// stored before the round's progress cutoff; drills weight their skills by it, and mixed drills draw
+// from the tiers it had open.
 func Build(t Template, seed uint64, version string, before Progress) (Round, error) {
 	if t.Kind == KindScenario {
 		return buildScenario(t, seed, version)

@@ -1049,9 +1049,18 @@ test('unavailable hours and ineligible dates show invalid previews and save noth
 
 // Cancels a goal's remaining sessions in a week so a retried test starts from an empty column.
 async function cancelGoalSessions(request: APIRequestContext, origin: string, week: string, goalId: string) {
+  await cancelSessionsWhere(request, origin, week, s => s.assignment.goalId === goalId);
+}
+// Cancels a week's sessions that match, so a rerun on the same database finds the slots free.
+async function cancelSessionsWhere(
+  request: APIRequestContext,
+  origin: string,
+  week: string,
+  match: (session: SchedulerSession) => boolean,
+) {
   for (;;) {
     const state = await readWeek(request, week);
-    const session = state.sessions.find(s => s.state !== 'canceled' && s.assignment.goalId === goalId);
+    const session = state.sessions.find(s => s.state !== 'canceled' && match(s));
     if (!session) return;
     const response = await request.post('/api/scheduler/mutate', {
       headers: { origin },
@@ -2199,41 +2208,45 @@ test('copy and paste preserves a subgoal and duration, rejects conflicts, and sa
   await expect(pasted).toHaveAttribute('data-duration-minutes', '90');
 });
 
-test('a compact non-goal item can be copied and pasted on mobile', async ({ page }) => {
+test('a compact non-goal item can be copied and pasted on mobile', async ({ page, request, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const monday = await goToNextWeek(page);
   const title = `Copy lunch ${crypto.randomUUID()}`;
   const dialog = page.locator('.scheduler-editor-dialog');
-  await page.getByRole('button', { name: 'Add non-goal entry', exact: true }).click();
-  await dialog.getByLabel('Title', { exact: true }).fill(title);
-  await dialog.getByLabel('Scheduling date').fill(monday);
-  await dialog.getByLabel('Start time', { exact: true }).fill('09:00');
-  await dialog.getByLabel('End time', { exact: true }).fill('09:20');
-  await dialog.getByRole('button', { name: 'Save session' }).click();
-  await expect(dialog).toBeHidden();
-  await page
-    .locator('.scheduler-short-details')
-    .getByRole('button', { name: `Copy ${title}`, exact: true })
-    .click();
-  const thursday = defined(
-    await page.locator('[data-scheduler-date]').nth(3).getAttribute('data-scheduler-date'),
-    'the fourth scheduling date',
-  );
-  await page.getByRole('group', { name: 'Selected day' }).getByRole('button').nth(3).click();
-  await expect(page.getByRole('group', { name: 'Selected day' }).getByRole('button').nth(3)).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await page.locator('.scheduler-paste button').click();
-  await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue(title);
-  await expect(dialog.getByLabel('Scheduling date')).toHaveValue(thursday);
-  await expect(dialog.getByLabel('Start time', { exact: true })).toHaveValue('05:00');
-  await expect(dialog.getByLabel('End time', { exact: true })).toHaveValue('05:20');
-  await dialog.getByRole('button', { name: 'Save session' }).click();
-  await expect(dialog).toBeHidden();
-  await expect(
-    page.locator(`[data-scheduler-date="${thursday}"] [data-session-id]`).filter({ hasText: title }),
-  ).toHaveAttribute('data-duration-minutes', '20');
+  try {
+    await page.getByRole('button', { name: 'Add non-goal entry', exact: true }).click();
+    await dialog.getByLabel('Title', { exact: true }).fill(title);
+    await dialog.getByLabel('Scheduling date').fill(monday);
+    await dialog.getByLabel('Start time', { exact: true }).fill('09:00');
+    await dialog.getByLabel('End time', { exact: true }).fill('09:20');
+    await dialog.getByRole('button', { name: 'Save session' }).click();
+    await expect(dialog).toBeHidden();
+    await page
+      .locator('.scheduler-short-details')
+      .getByRole('button', { name: `Copy ${title}`, exact: true })
+      .click();
+    const thursday = defined(
+      await page.locator('[data-scheduler-date]').nth(3).getAttribute('data-scheduler-date'),
+      'the fourth scheduling date',
+    );
+    await page.getByRole('group', { name: 'Selected day' }).getByRole('button').nth(3).click();
+    await expect(page.getByRole('group', { name: 'Selected day' }).getByRole('button').nth(3)).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page.locator('.scheduler-paste button').click();
+    await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue(title);
+    await expect(dialog.getByLabel('Scheduling date')).toHaveValue(thursday);
+    await expect(dialog.getByLabel('Start time', { exact: true })).toHaveValue('05:00');
+    await expect(dialog.getByLabel('End time', { exact: true })).toHaveValue('05:20');
+    await dialog.getByRole('button', { name: 'Save session' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(
+      page.locator(`[data-scheduler-date="${thursday}"] [data-session-id]`).filter({ hasText: title }),
+    ).toHaveAttribute('data-duration-minutes', '20');
+  } finally {
+    await cancelSessionsWhere(request, defined(baseURL, 'baseURL'), monday, s => s.assignment.title === title);
+  }
 });
 
 test('clicking outside the session editor closes it, clicking inside does not', async ({ page, request, baseURL }) => {

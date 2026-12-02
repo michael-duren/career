@@ -324,6 +324,12 @@ thoughts:
   (`weight = 1 + (100 − avg) / 25`, unanswered counts as 55), never the same skill twice in a row.
   **Mixed drill** draws from every unlocked tier.
 - **Header stats:** XP, answered, accuracy (last 40), highest tier open.
+- **Scenario answers** count like drill answers, at tier 5 (the design step too, once Claude grades it): a
+  scenario's number and decision steps feed the
+  skill scores of the skills they use (so they move drill weights and the weakest-skills list), accuracy, and XP
+  at the tier 5 multiplier. A scenario chains the same skills under interview conditions, so an answer there is
+  as good a sign of the skill as one in a drill, and the higher multiplier pays for the harder setting. They sit
+  in tier 5's unlock window, which opens nothing.
 
 The POC keeps progress in localStorage. The build stores it on the server (see "Storage") so it follows the
 account across devices and MCP can read it later.
@@ -506,6 +512,9 @@ CREATE TABLE napkin_grading_usage (
 Migration `040_napkin_grade_config_errors.sql` adds `napkin_answers.grade_config_errors`: the configuration errors
 an answer's requests met, which do not count as tries (see "As built").
 
+Migration `041_napkin_progress_cutoff.sql` adds `napkin_rounds.progress_cutoff` (older rounds take their
+`started_at`) and makes `napkin_answers.answered_at` default to `clock_timestamp()` (see "As built").
+
 ### API
 
 | Method | Path | Does |
@@ -591,8 +600,19 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
 - The settings panel is a collapsed section at the end of the rail: the switch (locked without a key), the
   model, today's count against the limit, and a pause with its reason.
 - In the text area, Ctrl+Enter (⌘+Enter) is Done; Enter types a new line.
-- A drill's skills are drawn with weights from the answers given before the round started, so a round
-  regenerates the same way however many answers come later.
+- A drill's skills are drawn with weights from the answers stored before the round's `progress_cutoff`
+  (migration `041`), so a round regenerates the same way however many answers come later. The cutoff is read
+  under a brief `SHARE` lock on `napkin_answers`, which waits for answers being written, and answers take
+  `clock_timestamp()` when inserted, so an answer that commits during a round start lands wholly before or
+  after its cutoff. Only design steps are graded after they are stored, and their skill
+  (`scenarios.DesignSkill`) is in no drill's pool, so a late grade cannot change a drill.
+- A stored round that can no longer be regenerated (a template that does not parse, a generator that fails)
+  answers 500 "This round can no longer be rebuilt…"; storage failures keep the 503 that asks for a retry.
+- The leaderboard scenario's "What set that count?" step always answers "Operations per second": with its
+  draws (50k–500k contests, 1M or 5M viewers) memory needs at most 2 nodes and ops at least 2, and a tie goes to
+  ops. Drawing inputs where memory wins changes what every stored leaderboard seed generates, so it needs a new
+  sheet version, and the engine regenerates only the current one (`skills.Generate` and `scenarios.Generate`
+  refuse any other). It waits for versioned generators.
 - `GET /api/napkin/rounds/current` answers `{ "round": null }` when nothing is in progress.
 - Dictation (`internal/server/napkin_dictation.go`): `POST /api/napkin/dictation` takes `multipart/form-data` with
   one `audio` part (an `audio/*` type) and answers `{ text }`. The body limit is the 3-minute limit: the clip may be

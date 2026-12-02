@@ -19,9 +19,17 @@ export function sig(n: number): string {
   return String(Number(n.toPrecision(2)));
 }
 
-function scaled(n: number, steps: readonly (readonly [number, string])[]): string {
-  for (const [value, suffix] of steps) if (Math.abs(n) >= value) return sig(n / value) + suffix;
-  return sig(n);
+// scaled picks the largest step n reaches (steps run largest first, then base with no scaling) and
+// moves up one step when the value rounds to 1000, so 999,999 reads "1M", not "1000k". The largest
+// step has none above it: 999.6e12 stays "1000T".
+function scaled(n: number, steps: readonly (readonly [number, string])[], base = ''): string {
+  const all: readonly (readonly [number, string])[] = [...steps, [1, base]];
+  let i = all.findIndex(([value]) => Math.abs(n) >= value);
+  if (i < 0) i = all.length - 1;
+  const at = (k: number) => all[k] ?? [1, base];
+  if (i > 0 && Math.abs(Math.round(n / at(i)[0])) >= 1000) i -= 1;
+  const [value, suffix] = at(i);
+  return sig(n / value) + suffix;
 }
 
 const COUNT_STEPS = [
@@ -49,13 +57,13 @@ export const formatCount = (n: number) => scaled(n, COUNT_STEPS);
 /** A per-second rate: 1500 → "1.5k/s". */
 export const formatRate = (n: number) => `${formatCount(n)}/s`;
 /** Bytes in SI units: 4e11 → "400 GB". */
-export const formatBytes = (n: number) => scaled(n, BYTE_STEPS) + (Math.abs(n) < 1e3 ? ' B' : '');
+export const formatBytes = (n: number) => scaled(n, BYTE_STEPS, ' B');
 /** Bits per second: 2.5e10 → "25 Gbps". */
-export const formatBits = (n: number) => scaled(n, BIT_STEPS) + (Math.abs(n) < 1e3 ? ' bps' : '');
+export const formatBits = (n: number) => scaled(n, BIT_STEPS, ' bps');
 
-/** Milliseconds, switching to seconds from 1000 ms: 1.5 → "1.5 ms", 250 → "250 ms", 1500 → "1.5 s". */
+/** Milliseconds, switching to seconds once they round to 1000: 1.5 → "1.5 ms", 250 → "250 ms", 999.6 → "1 s", 1500 → "1.5 s". */
 export function formatMs(n: number): string {
-  if (n >= 1000) return `${sig(n / 1000)} s`;
+  if (Math.round(n) >= 1000) return `${sig(n / 1000)} s`;
   return `${n < 10 ? trim(n, 1) : String(Math.round(n))} ms`;
 }
 

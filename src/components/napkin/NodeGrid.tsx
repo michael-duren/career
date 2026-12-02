@@ -10,7 +10,11 @@ export function NodeGrid({ visual }: { visual: NodesVisual }) {
       <Label as="p" className="m-0">
         {visual.count} × {visual.label}
       </Label>
-      <div className="flex flex-wrap items-center gap-1" aria-hidden="true">
+      <div
+        role="img"
+        aria-label={`${String(visual.count)} ${visual.count === 1 ? 'box' : 'boxes'}, one per node`}
+        className="flex flex-wrap items-center gap-1"
+      >
         {Array.from({ length: shown }, (_, i) => (
           <span key={i} className="grid size-[30px] place-items-center border border-ink-30">
             <NapkinIcon name={visual.icon} size={20} />

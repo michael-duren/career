@@ -110,12 +110,12 @@ func (s *Store) NextNapkinGrading(ctx context.Context, now time.Time) (NapkinGra
 	var job NapkinGradingJob
 	var finished sql.NullTime
 	r := &job.Round
-	err := s.DB.QueryRowContext(ctx, `SELECT r.id, r.kind, r.template, r.seed, r.sheet_version, r.step_count, r.started_at, r.finished_at,
+	err := s.DB.QueryRowContext(ctx, `SELECT r.id, r.kind, r.template, r.seed, r.sheet_version, r.step_count, r.started_at, r.finished_at, r.progress_cutoff,
 	a.step_index, a.raw, a.tier, a.grade_tries, a.grade_config_errors
 FROM napkin_answers a JOIN napkin_rounds r ON r.id=a.round_id
 WHERE a.grade_source='ai' AND a.grade_status='pending' AND a.raw IS NOT NULL AND (a.grade_next_at IS NULL OR a.grade_next_at <= $1)
 ORDER BY a.answered_at, a.round_id, a.step_index
-LIMIT 1`, now).Scan(&r.ID, &r.Kind, &r.Template, &r.Seed, &r.SheetVersion, &r.StepCount, &r.StartedAt, &finished, &job.Index, &job.Text, &job.Tier, &job.Tries, &job.ConfigErrors)
+LIMIT 1`, now).Scan(&r.ID, &r.Kind, &r.Template, &r.Seed, &r.SheetVersion, &r.StepCount, &r.StartedAt, &finished, &r.ProgressCutoff, &job.Index, &job.Text, &job.Tier, &job.Tries, &job.ConfigErrors)
 	if errors.Is(err, sql.ErrNoRows) {
 		return job, false, nil
 	}

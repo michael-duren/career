@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/michael-duren/career-strategy/internal/config"
 	"github.com/michael-duren/career-strategy/internal/database"
@@ -191,7 +192,7 @@ func seedNapkinRound(ctx context.Context, t *testing.T, db *database.Store, kind
 	noErr(t, err)
 	round, err := play.Build(tmpl, napkinFixtureSeed, napkin.SheetVersion, play.Compute(answers))
 	noErr(t, err)
-	saved, err := db.CreateNapkinRound(ctx, string(kind), template, napkinFixtureSeed, napkin.SheetVersion, len(round.Steps))
+	saved, err := db.CreateNapkinRound(ctx, string(kind), template, napkinFixtureSeed, napkin.SheetVersion, len(round.Steps), time.Now())
 	noErr(t, err)
 	return saved.ID
 }
