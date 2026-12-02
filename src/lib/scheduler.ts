@@ -215,14 +215,50 @@ export interface SessionDraft {
   originalEnd?: string;
   explanation?: string;
 }
+/** The instant for a draft's local date and time, keeping the original instant while they are unchanged. */
+function draftInstant(date: string, time: string, timezone: string, original?: string): string {
+  if (original) {
+    const fields = localFields(original, timezone);
+    if (fields.date === date && fields.time === time) return original;
+  }
+  return localInstant(date, time, timezone);
+}
+// A start edit that leaves the end at or before the start moves the end this far past the start.
+const DEFAULT_END_MINUTES = 60;
+/**
+ * The draft with its end moved when it is missing or not after the start: to an hour past the start, or,
+ * when another session or busy block begins sooner than that, to the start of the first one. A draft whose end is already after its start, or whose start is not a valid time, is returned
+ * unchanged.
+ */
+export function withEndAfterStart(draft: SessionDraft, week: SchedulerWeek): SessionDraft {
+  const zone = week.settings.timeZone;
+  let start: number, end: number;
+  try {
+    start = Date.parse(draftInstant(draft.startDate ?? draft.date, draft.start, zone, draft.originalStart));
+  } catch {
+    return draft;
+  }
+  try {
+    end = Date.parse(draftInstant(draft.endDate, draft.end, zone, draft.originalEnd));
+  } catch {
+    end = NaN;
+  }
+  if (end > start || (Number.isNaN(end) && draft.end !== '')) return draft;
+  const nextStarts = [
+    ...week.busy,
+    ...week.sessions
+      .filter(session => session.state !== 'canceled' && session.id !== draft.id)
+      .map(session => (session.actual && session.actual.status !== 'skipped' ? session.actual : session.plan)),
+  ]
+    .flatMap(interval => (interval ? [Date.parse(interval.start)] : []))
+    .filter(next => next > start);
+  const instant = new Date(Math.min(start + DEFAULT_END_MINUTES * 60000, ...nextStarts)).toISOString();
+  const fields = localFields(instant, zone);
+  return { ...draft, endDate: fields.date, end: fields.time, originalEnd: instant };
+}
 export function draftMutation(draft: SessionDraft, week: SchedulerWeek): Mutation {
-  const resolve = (date: string, time: string, original?: string) => {
-    if (original) {
-      const fields = localFields(original, week.settings.timeZone);
-      if (fields.date === date && fields.time === time) return original;
-    }
-    return localInstant(date, time, week.settings.timeZone);
-  };
+  const resolve = (date: string, time: string, original?: string) =>
+    draftInstant(date, time, week.settings.timeZone, original);
   const start = resolve(draft.startDate ?? draft.date, draft.start, draft.originalStart);
   const end = resolve(draft.endDate, draft.end, draft.originalEnd);
   if (Date.parse(end) <= Date.parse(start)) throw new Error('End must be after start.');
