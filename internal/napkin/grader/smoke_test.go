@@ -13,8 +13,8 @@ import (
 
 // TestSmokeRealAPI grades one design answer with the real Anthropic API, end to end, and checks
 // the parsed result. It sends one paid request with ANTHROPIC_API_KEY and the configured grading
-// model, so it is built only with the anthropic_smoke tag (make smoke-napkin-grading) and never
-// runs in CI or make check.
+// model, so it runs only with the anthropic_smoke tag (make smoke-napkin-grading), never in CI
+// or make check; the lint compiles it with the tag but does not run it.
 func TestSmokeRealAPI(t *testing.T) {
 	c, err := config.Load()
 	if err != nil {

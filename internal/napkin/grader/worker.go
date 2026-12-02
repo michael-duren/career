@@ -73,8 +73,8 @@ type Worker struct {
 	mu sync.Mutex
 	// unsaved writes the outcome of a request that could not be stored. This worker's next step
 	// stores it before sending anything, so the response is not paid for again. The answer's
-	// lease keeps other replicas from resending meanwhile; if this worker dies first, the lease
-	// expires and the lost request counts as a try.
+	// lease keeps other replicas from resending meanwhile; if this worker dies, or cannot store
+	// it before the lease expires, the request counts as a lost try.
 	unsaved func(context.Context) error
 }
 
@@ -151,8 +151,11 @@ func (w *Worker) claim(ctx context.Context) (database.NapkinGradingJob, bool, er
 		if err != nil || !ok {
 			return job, false, err
 		}
-		if job, ok, err = w.Store.ClaimNapkinGrade(ctx, job, uuid.NewString(), w.now(), w.now().Add(leaseFor)); err != nil || !ok {
+		if job, ok, err = w.Store.ClaimNapkinGrade(ctx, job, uuid.NewString(), w.now(), w.now().Add(leaseFor)); err != nil {
 			return job, false, err
+		}
+		if !ok {
+			continue
 		}
 		if job.Lost && job.Tries >= MaxTries {
 			log.Printf("napkin grading: round %d step %d: %s after %d tries", job.Round.ID, job.Index, lostDetail, job.Tries)
@@ -253,6 +256,9 @@ func (w *Worker) saveUnsaved(ctx context.Context) error {
 // release drops job's lease when no outcome will be recorded for it.
 func (w *Worker) release(ctx context.Context, job database.NapkinGradingJob) error {
 	if err := w.write(ctx, func(ctx context.Context) error { return w.Store.ReleaseNapkinGrade(ctx, job) }); err != nil {
+		// Logged here too: Run drops errors once shutdown starts, and a lease left held counts
+		// as a lost try when it expires.
+		log.Printf("napkin grading: round %d step %d: could not release the grading lease: %v", job.Round.ID, job.Index, err)
 		return fmt.Errorf("release the grading lease of round %d step %d: %w", job.Round.ID, job.Index, err)
 	}
 	return nil

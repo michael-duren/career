@@ -584,10 +584,10 @@ As built (`internal/server/napkin.go`, response types in `internal/napkin/play/v
   the request and cleared by any stored outcome, so no other replica, and no restart, sends that answer again
   while the worker that paid is still storing the result; a late grade still lands after its lease expires, but
   a stale worker's retry or failure does not overwrite a newer claim. Shutdown mid-request and a request the
-  daily limit holds back release the lease. A lease found expired means the worker died before storing the
-  outcome (the response exists nowhere else, since the database is the only shared store): the next claim
+  daily limit holds back release the lease. A lease found expired means the worker died, or could not store
+  the outcome within the lease (the response exists nowhere else, since the database is the only shared store): the next claim
   counts that request as a try, and once that reaches `grader.MaxTries` the answer fails ("the outcome of an
-  earlier grading request was lost") without another request, so lost outcomes cost at most four requests.
+  earlier grading request was lost") without another request, so lost outcomes use at most the answer's four tries.
   Re-grade and a landed grade reset both counts. Requests count
   against `NAPKIN_GRADING_DAILY_LIMIT` per local day in the Leetgrinder settings' time zone (the workspace's one
   stored zone), retries included.

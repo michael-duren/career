@@ -188,6 +188,11 @@ func TestWorkerDailyLimitSwitchAndLock(t *testing.T) {
 	if got := len(api.Take()); got != 1 {
 		t.Fatalf("sent %d the next day", got)
 	}
+	// A released lease is not a lost request: each answer used one try.
+	var maxTries int
+	if err = db.DB.QueryRow("SELECT max(grade_tries) FROM napkin_answers WHERE grade_source='ai'").Scan(&maxTries); err != nil || maxTries != 1 {
+		t.Fatalf("max tries %d, %v", maxTries, err)
+	}
 }
 
 func TestWorkerShutdownMidRequestIsNotRecorded(t *testing.T) {
@@ -211,6 +216,9 @@ func TestWorkerShutdownMidRequestIsNotRecorded(t *testing.T) {
 	step(t, w)
 	if a := designAnswer(t, db, id, n); a.Status != play.StatusFinal {
 		t.Fatalf("not graded after the restart: %+v", a)
+	}
+	if g := readGrade(t, db, id, n); g.tries != 1 {
+		t.Fatalf("the cut-short request counted as a try: %+v", g)
 	}
 }
 
@@ -586,10 +594,28 @@ func TestStaleLeaseCannotRecordAFailure(t *testing.T) {
 	if err = db.RetryNapkinGrade(ctx, stale, database.NapkinGradeFailure{Tries: 1, Detail: "stale"}, now); err != nil {
 		t.Fatal(err)
 	}
+	if err = db.ReleaseNapkinGrade(ctx, stale); err != nil {
+		t.Fatal(err)
+	}
 	if g := readGrade(t, db, id, n); g.status != "pending" || g.err != "" || g.next != nil {
 		t.Fatalf("a stale lease overwrote the grade: %+v", g)
 	}
 	if lease, _ := leaseOf(t, db, id, n); lease == nil || *lease != fresh.Lease {
 		t.Fatalf("lease %v, want %s", lease, fresh.Lease)
+	}
+	// A paid grade still lands after its lease expired.
+	design, err := designOf(stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	graded := play.Answer{Tier: stale.Tier}.Graded(design, play.AIGrade{Model: "claude-sonnet-5"})
+	if err = db.FinishNapkinGrade(ctx, stale, graded, 2); err != nil {
+		t.Fatal(err)
+	}
+	if g := readGrade(t, db, id, n); g.status != "final" || g.tries != 2 {
+		t.Fatalf("the late grade did not land: %+v", g)
+	}
+	if lease, _ := leaseOf(t, db, id, n); lease != nil {
+		t.Fatalf("lease %v kept after the grade landed", *lease)
 	}
 }
