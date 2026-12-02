@@ -875,7 +875,7 @@ func TestSchedulerFailedApplyRestoresDocument(t *testing.T) {
 	}
 	now := time.Date(2030, 1, 7, 0, 0, 0, 0, time.UTC)
 	// The new step makes Reconcile add the goal to d before Apply rejects the
-	// session for having no plan.
+	// unplanned session.
 	m := scheduler.Mutation{Week: "2030-01-07", Action: "session", Session: &scheduler.Session{Date: "2030-01-07", Assignment: scheduler.Assignment{GoalID: as[string](t, saved.Entry["id"])}}, NewStep: &scheduler.NewStep{Title: "Orphan"}}
 	if _, err = schedulerApply(ctx, tx, &d, &m, "2030-01-07", now, nil); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("apply: %v", err)

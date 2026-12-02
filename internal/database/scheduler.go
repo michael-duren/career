@@ -331,7 +331,7 @@ func schedulerApply(ctx context.Context, tx *sql.Tx, d *scheduler.Document, m *s
 		// map keys added after the baseline.
 		var restored scheduler.Document
 		if ue := json.Unmarshal(baseline, &restored); ue != nil {
-			return scheduler.Week{}, ue
+			return scheduler.Week{}, fmt.Errorf("restore after failed apply (%w): %w", e, ue)
 		}
 		*d = restored
 		if _, ok := errors.AsType[*scheduler.ConflictError](e); ok {

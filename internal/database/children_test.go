@@ -12,7 +12,7 @@ func TestWeekTargetWithoutTargetsPresent(t *testing.T) {
 	if _, err := s.Save(ctx, kindWeek, week, nil); err != nil {
 		t.Fatal(err)
 	}
-	// A target on a week saved without targets: older data and hand edits can leave this row shape.
+	// A metrics row with a target on a week whose targets_present is false.
 	if _, err := s.DB.ExecContext(ctx, "UPDATE journal_week_metrics SET target=5 WHERE week_slug='2030/week-02'"); err != nil {
 		t.Fatal(err)
 	}
