@@ -493,8 +493,10 @@ test('a start past the end moves the end an hour later or up to the next session
   await dialog.getByLabel('Start time').fill('18:00');
   await dialog.getByLabel('End time').fill('18:20');
   await dialog.getByLabel('Start time').fill('18:25');
+  await dialog.getByLabel('Start time').blur();
   await expect(dialog.getByLabel('End time')).toHaveValue('19:25');
   await dialog.getByLabel('Start time').fill('19:30');
+  await dialog.getByLabel('Start time').blur();
   await expect(dialog.getByLabel('End time')).toHaveValue('19:37');
   await dialog.getByRole('button', { name: 'Save session' }).click();
   await expect(dialog).toBeHidden();
@@ -509,6 +511,40 @@ test('a start past the end moves the end an hour later or up to the next session
     ['19:30', '19:37'],
     ['19:37', '19:52'],
   ]);
+});
+
+// Typing a time key by key passes through complete values (11:00 on the way to 11:30), so the end may
+// only move once the start is committed, not on the partial value (issue #292).
+test('typing a start time key by key moves the end from the finished time', async ({ page, request, baseURL }) => {
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'));
+  const date = await goToNextWeek(page);
+  const dialog = page.locator('.scheduler-editor-dialog');
+
+  await page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`).click();
+  await dialog.getByLabel('Scheduling date').fill(date);
+  await dialog.getByLabel('Start time').fill('09:00');
+  await dialog.getByLabel('End time').fill('10:00');
+  const start = dialog.getByLabel('Start time');
+  await start.focus();
+  await start.pressSequentially('1130', { delay: 50 });
+  await expect(start).toHaveValue('11:30');
+  await expect(dialog.getByLabel('End time')).toHaveValue('10:00');
+  await start.blur();
+  await expect(dialog.getByLabel('End time')).toHaveValue('12:30');
+
+  // Saving with Enter commits the start without a blur. 10:30 is a complete value on the way to 10:00.
+  await dialog.getByLabel('End time').fill('10:00');
+  await start.focus();
+  await start.pressSequentially('1000', { delay: 50 });
+  await expect(start).toHaveValue('10:00');
+  await start.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('[role="alert"]')).toHaveCount(0);
+  const state = await readWeek(request, date);
+  const saved = state.sessions
+    .filter(s => s.assignment.goalId === goal.id)
+    .map(s => [localTimeOf(planOf(s).start), localTimeOf(planOf(s).end)]);
+  expect(saved).toEqual([['10:00', '11:00']]);
 });
 
 test('deleting a single planned session removes it', async ({ page, request, baseURL }) => {
