@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { formatTime } from './format.ts';
+import { readJSON } from './http.ts';
 
 export function addDays(date: string, count: number): string {
   const value = new Date(`${date}T12:00:00Z`);
@@ -367,7 +368,7 @@ export async function schedulerRequest(path: string, body?: unknown): Promise<un
       ? {}
       : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
-  const value: unknown = await response.json();
+  const value = await readJSON(response, 'The scheduler sent a response it could not read.');
   if (!response.ok) {
     const error = z
       .object({ error: z.string(), current: weekSchema.optional(), conflictIds: list(z.string()) })

@@ -35,6 +35,7 @@ import { localDate } from '../lib/workspace';
 import type { GoalHours } from '../lib/goal-progress';
 import type { Goal } from '../lib/timeline';
 import type { JournalWeek, PersonalJournalEntry } from '../lib/workspace';
+import { readJSON } from '../lib/http';
 
 const TABS = [
   { value: 'work', label: 'Work' },
@@ -94,7 +95,7 @@ async function listAll<T>(path: string): Promise<Item<T>[]> {
       cache: 'no-store',
     });
     if (response.status === 401) signInAgain();
-    const body: unknown = await response.json().catch(() => ({}));
+    const body = await readJSON(response, MALFORMED);
     if (!response.ok) throw new Error(errorText(body) ?? MALFORMED);
     const next = page<T>(body);
     items.push(...next.entries);
@@ -826,7 +827,7 @@ function PersonalPanel({
       .then(async response => {
         if (response.status === 401) signInAgain();
         if (response.status === 404) return 'missing' as const;
-        const result: unknown = await response.json().catch(() => ({}));
+        const result = await readJSON(response, 'This entry could not load.');
         if (!response.ok) throw new Error(errorText(result) ?? 'This entry could not load.');
         return item<PersonalJournalEntry>(result);
       })

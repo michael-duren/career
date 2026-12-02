@@ -54,3 +54,24 @@ test('the waveform follows the live input, and the take is queued and uploaded',
   expect(uploads).toHaveLength(1);
   expect(uploads[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 });
+
+test('an upload that fails with a non-JSON error page keeps the take and says so', async ({ page }) => {
+  await page.route('**/api/entries/run**', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ entries: [], nextOffset: null }),
+    }),
+  );
+  await page.route('**/api/running/clips', route =>
+    route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }),
+  );
+  await page.goto('/audio-thoughts');
+  const main = page.locator('main');
+  const record = main.getByRole('button', { name: 'Record', exact: true });
+  await record.click();
+  await expect(main.getByRole('timer', { name: 'Elapsed recording time' })).toHaveText(/^00:0[1-9]\.\d/);
+  await record.click();
+  await expect(main.getByText('Upload failed; audio remains on this device.')).toBeVisible();
+  await expect(main.getByRole('status').filter({ hasText: '1 waiting to upload' })).toHaveCount(1);
+});

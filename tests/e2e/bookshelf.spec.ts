@@ -125,6 +125,14 @@ test('papers remain visible after the first page of bookshelf items', async ({ p
   await expect(catalog.getByRole('button', { name: /A short article/ })).toBeVisible();
 });
 
+test('a shelf load that fails with a non-JSON error page shows the fallback message', async ({ page }) => {
+  await page.route('**/api/entries/book?**', route =>
+    route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }),
+  );
+  await page.goto('/books');
+  await expect(page.locator('main').getByRole('alert')).toHaveText('Could not load this page.');
+});
+
 test('desktop: catalog order, in-progress card, filters and search', async ({ page }) => {
   await mockBooks(page);
   await page.goto('/books');

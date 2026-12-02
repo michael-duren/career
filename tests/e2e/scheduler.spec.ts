@@ -2324,3 +2324,11 @@ test('goal hours table shows required, planned and the shortfall for a goal', as
   await expect(page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-done`)).toHaveText('0h done · 0h scheduled');
   await expect(page.locator('.scheduler-capacity')).toHaveText(/^Capacity remaining −?\d+\.\d h$/i);
 });
+
+test('a week load that fails with a non-JSON error page shows the status', async ({ page }) => {
+  await page.route('**/api/scheduler/week?*', route =>
+    route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }),
+  );
+  await page.reload();
+  await expect(page.locator('.scheduler-error')).toContainText('Scheduler request failed (502).');
+});

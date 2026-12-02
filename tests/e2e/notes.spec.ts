@@ -298,6 +298,14 @@ test('a modified click opens the note page in a new tab', async ({ page, context
   await expect(main.getByRole('heading', { level: 1, name: 'Notes' })).toBeVisible();
 });
 
+test('a list load that fails with a non-JSON error page shows the fallback message', async ({ page }) => {
+  await page.route('**/api/entries/note**', route =>
+    route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }),
+  );
+  await page.goto('/notes');
+  await expect(page.locator('main').getByRole('alert')).toContainText('Request failed. Please retry.');
+});
+
 test('a failed list load says so and Reload latest retries', async ({ page }) => {
   let fail = true;
   await page.route('**/api/entries/note**', route =>

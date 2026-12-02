@@ -33,6 +33,7 @@ import { dependencyCycle } from '../lib/goal-dependencies';
 import { GoalDependencies } from './GoalDependencies';
 import { GoalSchedule } from './GoalSchedule';
 import { Button, HatchFill, Label, MeasurementLine, SegmentedTabs, TodayMarker } from './ui';
+import { readJSON } from '../lib/http';
 
 const RANGE_TABS = [
   { value: 'fit', label: 'Fit' },
@@ -172,7 +173,7 @@ export function GoalTimeline() {
       fetch('/api/scheduler/goal-hours', { cache: 'no-store' }),
     ])
       .then(async ([response, hoursResponse]) => {
-        const body: unknown = await response.json().catch(() => ({}));
+        const body = await readJSON(response, `Request failed (${String(response.status)})`);
         if (!response.ok) throw new Error(errorText(body) ?? `Request failed (${String(response.status)})`);
         const result = goalList(body);
         // Logged hours are supplementary; the timeline stays editable without them.
@@ -271,7 +272,7 @@ export function GoalTimeline() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ goal, revision: revisions[goal.id] ?? null }),
       });
-      const body: unknown = await response.json().catch(() => ({}));
+      const body = await readJSON(response, `Request failed (${String(response.status)})`);
       if (!response.ok) throw new Error(errorText(body) ?? `Request failed (${String(response.status)})`);
       const result = savedGoal(body);
       setGoals(current => [...current.filter(item => item.id !== result.goal.id), result.goal]);
@@ -319,7 +320,7 @@ export function GoalTimeline() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: goal.id, revision: revisions[goal.id] }),
       });
-      const body: unknown = await response.json().catch(() => ({}));
+      const body = await readJSON(response, `Request failed (${String(response.status)})`);
       if (!response.ok) throw new Error(errorText(body) ?? `Request failed (${String(response.status)})`);
       setGoals(current => current.filter(item => item.id !== goal.id));
       setRevisions(current => Object.fromEntries(Object.entries(current).filter(([id]) => id !== goal.id)));

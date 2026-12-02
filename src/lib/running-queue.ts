@@ -1,3 +1,7 @@
+import { readJSON } from './http.ts';
+
+const INVALID_ACKNOWLEDGEMENT = 'Upload acknowledgement invalid; audio remains on this device.';
+
 export interface QueuedClip {
   clientId: string;
   audio: Blob;
@@ -145,15 +149,15 @@ async function uploadTake(clip: QueuedClip, onChange: () => void) {
     redirect: 'error',
     signal: AbortSignal.timeout(180000),
   });
+  const body = await readJSON(response, INVALID_ACKNOWLEDGEMENT);
   if (!response.ok)
     throw new Error(
       response.status === 401
         ? 'Sign in to upload saved clips.'
-        : (textField(await response.json(), 'error') ?? 'Upload failed; audio remains on this device.'),
+        : (textField(body, 'error') ?? 'Upload failed; audio remains on this device.'),
     );
-  const acknowledgement: unknown = await response.json();
-  if (textField(acknowledgement, 'clipId') !== clip.clientId || !textField(acknowledgement, 'noteId'))
-    throw new Error('Upload acknowledgement invalid; audio remains on this device.');
+  if (textField(body, 'clipId') !== clip.clientId || !textField(body, 'noteId'))
+    throw new Error(INVALID_ACKNOWLEDGEMENT);
   await removeClip(clip.clientId);
   onChange();
   window.dispatchEvent(new Event('workspace-saved'));

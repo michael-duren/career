@@ -5,6 +5,7 @@ import MarkdownPreview from './MarkdownPreview';
 import { buildShelf, type RawBook } from '../lib/books';
 import type { RawCompany } from '../lib/companies';
 import type { Document } from '../lib/workspace';
+import { readJSON } from '../lib/http';
 
 function expired(response: Response) {
   if (response.status !== 401) return false;
@@ -56,7 +57,7 @@ function useJSON<T>(url: string, read: (value: unknown) => T) {
       void fetch(url, { cache: 'no-store', signal: controller.signal })
         .then(async response => {
           if (expired(response)) return;
-          const value: unknown = await response.json();
+          const value = await readJSON(response, FAILED);
           if (!response.ok) throw new Error(errorText(value) ?? FAILED);
           setData(read(value));
         })
@@ -91,7 +92,7 @@ function usePagedEntries<T>(url: string, read: (entry: object) => T) {
             signal: controller.signal,
           });
           if (expired(response)) return;
-          const value: unknown = await response.json();
+          const value = await readJSON(response, FAILED);
           if (!response.ok) throw new Error(errorText(value) ?? FAILED);
           const next = page(value);
           entries.push(...next.entries.map(read));
