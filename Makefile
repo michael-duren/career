@@ -107,6 +107,12 @@ test-postgres: generate ## Run Go race tests against local PostgreSQL
 
 .PHONY: postgres-up postgres-check otel-up otel-up-local alloy-local migrate check-db go-dev rebuild-projections test-postgres
 
+# Opt-in and paid: never part of make check or CI.
+smoke-napkin-grading: ## Grade one Napkin design answer with the real Anthropic API (needs ANTHROPIC_API_KEY; one paid request)
+	go test -tags anthropic_smoke -run '^TestSmokeRealAPI$$' -count=1 -v ./internal/napkin/grader/
+
+.PHONY: smoke-napkin-grading
+
 homelab-check: ## Run homelab source checks
 	./scripts/deploy-homelab.sh check
 

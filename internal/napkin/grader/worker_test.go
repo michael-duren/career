@@ -178,6 +178,11 @@ func TestWorkerDailyLimitSwitchAndLock(t *testing.T) {
 	if got := len(api.Take()); got != 1 {
 		t.Fatalf("sent %d with a limit of 1", got)
 	}
+	// The answer the limit held back is not left leased.
+	var leased int
+	if err = db.DB.QueryRow("SELECT count(*) FROM napkin_answers WHERE grade_lease IS NOT NULL").Scan(&leased); err != nil || leased != 0 {
+		t.Fatalf("%d leased answers, %v", leased, err)
+	}
 	now = now.Add(24 * time.Hour)
 	step(t, w)
 	if got := len(api.Take()); got != 1 {
@@ -198,6 +203,9 @@ func TestWorkerShutdownMidRequestIsNotRecorded(t *testing.T) {
 	}
 	if a := designAnswer(t, db, id, n); a.Status != play.StatusPending || a.Error != "" {
 		t.Fatalf("a cut-short request was recorded: %+v", a)
+	}
+	if lease, _ := leaseOf(t, db, id, n); lease != nil {
+		t.Fatalf("lease %v kept after shutdown", *lease)
 	}
 	api.OnRequest(nil)
 	step(t, w)
@@ -250,6 +258,21 @@ func failWrites(t *testing.T, db *database.Store, table string) func() {
 	exec(`CREATE OR REPLACE FUNCTION fail_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'write refused'; END $$`)
 	exec("CREATE TRIGGER fail_write BEFORE INSERT OR UPDATE ON " + table + " FOR EACH ROW EXECUTE FUNCTION fail_write()")
 	return func() { exec("DROP TRIGGER fail_write ON " + table) }
+}
+
+// failOutcomeWrites makes every write to a leased answer fail until the returned func runs, so a
+// worker can claim an answer and send its request but cannot store the outcome.
+func failOutcomeWrites(t *testing.T, db *database.Store) func() {
+	t.Helper()
+	exec := func(q string) {
+		t.Helper()
+		if _, err := db.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE OR REPLACE FUNCTION fail_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'write refused'; END $$`)
+	exec("CREATE TRIGGER fail_outcome BEFORE UPDATE ON napkin_answers FOR EACH ROW WHEN (OLD.grade_lease IS NOT NULL) EXECUTE FUNCTION fail_write()")
+	return func() { exec("DROP TRIGGER fail_outcome ON napkin_answers") }
 }
 
 func mustStepFail(t *testing.T, w *Worker, want string) {
@@ -416,7 +439,7 @@ func TestWorkerRetriesAFailedWriteNotTheRequest(t *testing.T) {
 	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
 	id, n := pendingDesign(t, db, "I cache the reads.")
 	w := newWorker(db, api, &now)
-	restore := failWrites(t, db, "napkin_answers")
+	restore := failOutcomeWrites(t, db)
 	mustStepFail(t, w, "store the grading outcome")
 	if got := len(api.Take()); got != 1 {
 		t.Fatalf("sent %d", got)
@@ -433,5 +456,140 @@ func TestWorkerRetriesAFailedWriteNotTheRequest(t *testing.T) {
 	}
 	if a := designAnswer(t, db, id, n); a.Status != play.StatusFinal || a.Score == nil || *a.Score != 25 {
 		t.Fatalf("the stored grade %+v", a)
+	}
+}
+
+// leaseOf returns the answer's grading lease and its expiry, nil when it has none.
+func leaseOf(t *testing.T, db *database.Store, id int64, n int) (*string, *time.Time) {
+	t.Helper()
+	var lease *string
+	var until *time.Time
+	if err := db.DB.QueryRow("SELECT grade_lease::text, grade_lease_until FROM napkin_answers WHERE round_id=$1 AND step_index=$2", id, n).Scan(&lease, &until); err != nil {
+		t.Fatal(err)
+	}
+	return lease, until
+}
+
+func TestWorkerReplicaDoesNotResendALeasedAnswer(t *testing.T) {
+	db := testStore(t)
+	api := llmtest.New(t, shortenerReply)
+	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
+	id, n := pendingDesign(t, db, "I cache the reads.")
+	paid := newWorker(db, api, &now)
+	restore := failOutcomeWrites(t, db)
+	mustStepFail(t, paid, "store the grading outcome")
+	if got := len(api.Take()); got != 1 {
+		t.Fatalf("sent %d", got)
+	}
+	restore()
+	if lease, until := leaseOf(t, db, id, n); lease == nil || until == nil || !until.Equal(now.Add(leaseFor)) {
+		t.Fatalf("lease %v until %v", lease, until)
+	}
+	// Another replica sees the lease and sends nothing, even once writes work again.
+	replica := newWorker(db, api, &now)
+	now = now.Add(leaseFor - time.Second)
+	step(t, replica)
+	if got := len(api.Take()); got != 0 {
+		t.Fatalf("the replica paid again: sent %d", got)
+	}
+	// The worker that paid stores its result and releases the lease.
+	step(t, paid)
+	if got := len(api.Take()); got != 0 {
+		t.Fatalf("paid again: sent %d", got)
+	}
+	if a := designAnswer(t, db, id, n); a.Status != play.StatusFinal || a.Score == nil || *a.Score != 25 {
+		t.Fatalf("the stored grade %+v", a)
+	}
+	if g := readGrade(t, db, id, n); g.tries != 1 {
+		t.Fatalf("%+v", g)
+	}
+	if lease, _ := leaseOf(t, db, id, n); lease != nil {
+		t.Fatalf("lease %v kept after the grade landed", *lease)
+	}
+}
+
+func TestWorkerLostOutcomeCountsATry(t *testing.T) {
+	db := testStore(t)
+	api := llmtest.New(t, shortenerReply)
+	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
+	id, n := pendingDesign(t, db, "I cache the reads.")
+	restore := failOutcomeWrites(t, db)
+	mustStepFail(t, newWorker(db, api, &now), "store the grading outcome")
+	restore()
+	api.Take()
+	// The worker that paid is gone. A restart waits out its lease before sending again.
+	restarted := newWorker(db, api, &now)
+	now = now.Add(leaseFor - time.Second)
+	step(t, restarted)
+	if got := len(api.Take()); got != 0 {
+		t.Fatalf("resent within the lease: %d", got)
+	}
+	now = now.Add(time.Second)
+	step(t, restarted)
+	if got := len(api.Take()); got != 1 {
+		t.Fatalf("sent %d once the lease expired", got)
+	}
+	// The lost request counts as a try.
+	if g := readGrade(t, db, id, n); g.status != "final" || g.tries != 2 {
+		t.Fatalf("%+v", g)
+	}
+}
+
+func TestWorkerLostOutcomesAreCapped(t *testing.T) {
+	db := testStore(t)
+	api := llmtest.New(t, shortenerReply)
+	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
+	id, n := pendingDesign(t, db, "I cache the reads.")
+	// The last allowed try was sent and its worker died before storing the outcome.
+	if _, err := db.DB.Exec("UPDATE napkin_answers SET grade_tries=$3, grade_lease=gen_random_uuid(), grade_lease_until=$4 WHERE round_id=$1 AND step_index=$2",
+		id, n, MaxTries-1, now.Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	step(t, newWorker(db, api, &now))
+	if got := len(api.Take()); got != 0 {
+		t.Fatalf("sent %d past %d tries", got, MaxTries)
+	}
+	if g := readGrade(t, db, id, n); g.status != "failed" || g.tries != MaxTries || g.err != lostDetail {
+		t.Fatalf("%+v", g)
+	}
+	if lease, _ := leaseOf(t, db, id, n); lease != nil {
+		t.Fatalf("lease %v kept after failing", *lease)
+	}
+}
+
+func TestStaleLeaseCannotRecordAFailure(t *testing.T) {
+	db := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
+	id, n := pendingDesign(t, db, "I cache the reads.")
+	job, ok, err := db.NextNapkinGrading(ctx, now)
+	if err != nil || !ok {
+		t.Fatalf("next %v %v", ok, err)
+	}
+	stale, ok, err := db.ClaimNapkinGrade(ctx, job, uuid.NewString(), now, now.Add(leaseFor))
+	if err != nil || !ok || stale.Lost {
+		t.Fatalf("claim %+v %v %v", stale, ok, err)
+	}
+	// An unexpired lease cannot be claimed again.
+	if _, ok, err = db.ClaimNapkinGrade(ctx, job, uuid.NewString(), now, now.Add(leaseFor)); err != nil || ok {
+		t.Fatalf("claimed a held lease: %v %v", ok, err)
+	}
+	now = now.Add(leaseFor)
+	fresh, ok, err := db.ClaimNapkinGrade(ctx, job, uuid.NewString(), now, now.Add(leaseFor))
+	if err != nil || !ok || !fresh.Lost || fresh.Tries != 1 {
+		t.Fatalf("reclaim %+v %v %v", fresh, ok, err)
+	}
+	// The worker whose lease expired records nothing over the newer claim.
+	if err = db.FailNapkinGrade(ctx, stale, database.NapkinGradeFailure{Tries: 1, Detail: "stale"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.RetryNapkinGrade(ctx, stale, database.NapkinGradeFailure{Tries: 1, Detail: "stale"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if g := readGrade(t, db, id, n); g.status != "pending" || g.err != "" || g.next != nil {
+		t.Fatalf("a stale lease overwrote the grade: %+v", g)
+	}
+	if lease, _ := leaseOf(t, db, id, n); lease == nil || *lease != fresh.Lease {
+		t.Fatalf("lease %v, want %s", lease, fresh.Lease)
 	}
 }

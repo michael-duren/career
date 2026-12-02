@@ -103,6 +103,12 @@ such as "You ticked 5 · Claude found 3".
   the error. Configuration errors (bad key or model, permissions, billing) do not use a try, a 400 does; after 4
   configuration errors (about 45 minutes) the answer fails with the error and offers **Re-grade**. A retry never
   runs sooner than a minute later. One request is in flight at a time across replicas.
+- A paid response is not paid for again: if storing the grade fails, the worker keeps it and stores it before
+  sending anything else, and the answer stays leased to that worker for 15 minutes, so no other replica or
+  restart resends it. Only if the worker dies before storing the grade is the answer sent again once the lease
+  expires; that lost request counts as one of the four tries.
+- `make smoke-napkin-grading` grades one design answer with the real API and checks the parsed result. It needs
+  `ANTHROPIC_API_KEY`, sends one paid request, and never runs in `make check` or CI.
 - If a poll for the grade fails, the page keeps polling and says so after 3 failures in a row; a 4xx (other than 408
   or 429) stops polling with the reason until you reload, tick or Re-grade. Grading itself goes on on the server.
 - The round can finish while grading runs; the summary fills in the score when it lands.
