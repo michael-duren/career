@@ -20,9 +20,10 @@ import {
 // answer 404 (initials), and each page waits for its data, fonts and images before the
 // shot. The server keeps its real clock (Leetgrinder's day, the scheduler's capacity and
 // missed sessions). That is stable because the fixture's schedule week ends 2026-11-22,
-// before the baselines were made, and it has no Leetgrinder attempts (the server dates
-// those itself; leetgrinder-analysis.spec.ts runs after this file with some). Keep it that way: add nothing the server dates by today, or mask it
-// with toHaveScreenshot's `mask`. Goal dates may be in the future; the browser renders
+// before the baselines were made, and this phase runs before scripts/visual-tests.sh loads
+// tests/visual/leetgrinder.sql, so it sees no Leetgrinder attempts (the server dates those
+// itself). Keep it that way: add nothing the server dates by today, or mask it with
+// toHaveScreenshot's `mask`. Goal dates may be in the future; the browser renders
 // them against NOW.
 //
 // "phone" is a 390px Desktop Chrome viewport (no touch emulation), like ui-check.

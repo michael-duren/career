@@ -36,8 +36,12 @@ for (const theme of THEMES) {
           if (shot.open) {
             await revise.locator('summary').click();
             await expect(revise).toHaveAttribute('open', '');
+            const form = revise.locator('form.attempt-form');
+            await expect(form.locator('select[name="timeComplexity"]')).toHaveValue('O(n²)');
+            await expect(form.locator('select[name="spaceComplexity"]')).toHaveValue('O(1)');
           } else {
             await expect(attempt).toContainText('Revised after the assessment');
+            await expect(attempt).toContainText('The solution is still judged not optimal');
           }
           // Keeps the phone's fixed tab bar below the attempt instead of over it.
           await growToContent(page, viewport.size);

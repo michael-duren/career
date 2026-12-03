@@ -22,6 +22,8 @@ root=$PWD
 
 pw_version=$(node -p "require('@playwright/test/package.json').version")
 config=${VISUAL_CONFIG:-playwright.visual.config.ts}
+# Set per phase below; one left in the caller's environment would pick the wrong tests.
+unset VISUAL_PHASE
 image=${VISUAL_PLAYWRIGHT_IMAGE:-mcr.microsoft.com/playwright:v$pw_version-noble}
 pg_port=${VISUAL_PG_PORT:-55433}
 port=${VISUAL_PORT:-18999}
