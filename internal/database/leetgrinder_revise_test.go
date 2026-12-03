@@ -30,6 +30,12 @@ func TestReviseLeetgrinderComplexity(t *testing.T) {
 	if err = s.RequeueLeetgrinderAnalysis(ctx, "two-sum", saved.ID, time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	// Re-analyse gives the attempt a new revision, so forms opened before it are stale.
+	stale := saved.Revision
+	saved = leetgrinderCard(t, s).Last
+	if saved.Revision == stale {
+		t.Fatal("re-analyse kept the attempt revision")
+	}
 
 	result := leetgrinder.AnalysisResult{ActualTime: "O(n²)", ActualSpace: "O(1)", TimeMatches: new(false), SpaceMatches: new(false), Optimal: false, Explanation: "Nested loops."}
 	finishLeetgrinderAnalysis(t, s, result)
@@ -99,7 +105,10 @@ func TestReviseLeetgrinderComplexity(t *testing.T) {
 	if card := leetgrinderCard(t, s); card.Flag == nil || !card.Flag.TimeWrong || card.Last.Revised() {
 		t.Fatalf("flag after re-analyse %+v revised %v", card.Flag, card.Last.Revised())
 	}
-	if corrected, err = s.ReviseLeetgrinderComplexity(ctx, "two-sum", saved.ID, corrected.Revision, "O(n)", "O(n)"); err != nil {
+	if _, err = s.ReviseLeetgrinderComplexity(ctx, "two-sum", saved.ID, corrected.Revision, "O(n)", "O(n)"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("revise from a form opened before re-analyse: %v", err)
+	}
+	if corrected, err = s.ReviseLeetgrinderComplexity(ctx, "two-sum", saved.ID, leetgrinderCard(t, s).Last.Revision, "O(n)", "O(n)"); err != nil {
 		t.Fatal(err)
 	}
 	// One that changes a stated value queues a fresh analysis and retires it.

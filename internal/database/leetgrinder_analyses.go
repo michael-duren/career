@@ -137,8 +137,8 @@ time_matches=EXCLUDED.time_matches,space_matches=EXCLUDED.space_matches,optimal=
 }
 
 // RequeueLeetgrinderAnalysis resets an attempt's analysis to pending with no
-// tries, for its current inputs, and clears any revision of its complexity:
-// the revision answered the analysis being replaced. It returns ErrNotFound
+// tries, for its current inputs, and clears any revision of its complexity
+// (it answered the analysis being replaced) under a new attempt revision. It returns ErrNotFound
 // when the attempt does not exist for slug or cannot be analysed.
 func (s *Store) RequeueLeetgrinderAnalysis(ctx context.Context, slug, attemptID string, now time.Time) error {
 	if _, err := uuid.Parse(attemptID); err != nil {
@@ -163,7 +163,9 @@ ON CONFLICT (attempt_id) DO UPDATE SET code_sha256=EXCLUDED.code_sha256,status='
 	if n == 0 {
 		return ErrNotFound
 	}
-	if _, err = tx.ExecContext(ctx, "UPDATE leetgrinder_attempts SET revised_time='',revised_space='',revised_at=NULL WHERE id=$1 AND revised_at IS NOT NULL", attemptID); err != nil {
+	// A new revision keeps a revise form opened on the replaced assessment
+	// from answering the next one.
+	if _, err = tx.ExecContext(ctx, "UPDATE leetgrinder_attempts SET revised_time='',revised_space='',revised_at=NULL,revision=$2 WHERE id=$1", attemptID, uuid.NewString()); err != nil {
 		return err
 	}
 	return tx.Commit()
