@@ -173,7 +173,7 @@ func ProblemRows(state State, cards []Card, now time.Time, loc *time.Location) [
 	for _, slug := range slugs {
 		attempts := bySlug[slug]
 		a := attempts[0]
-		row := ProblemRow{Problem: state.Problem(slug), Best: bestOf(attempts), Latest: latestOf(attempts), Attempts: len(attempts), Last: a, ComplexityWrong: state.StatedWrong(a.ID)}
+		row := ProblemRow{Problem: state.Problem(slug), Best: bestOf(attempts), Latest: latestOf(attempts), Attempts: len(attempts), Last: a, ComplexityWrong: state.StatedWrong(a)}
 		if c, ok := byCard[slug]; ok {
 			row.Card, row.Due, row.Recall = c, c.DueBefore(end), c.Retrievability(now)
 		}

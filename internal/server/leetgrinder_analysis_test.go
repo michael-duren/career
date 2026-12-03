@@ -214,3 +214,89 @@ func TestLeetgrinderAnalysisDisplayAndReanalyse(t *testing.T) {
 		t.Error("off note missing, or Re-analyse offered while off")
 	}
 }
+
+func TestLeetgrinderReviseComplexity(t *testing.T) {
+	s, db, request := leetgrinderTestServer(t)
+	ctx := context.Background()
+	s.config.AnthropicAPIKey = config.Secret("sk-ant-test")
+	now := time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	attempt, err := db.SaveLeetgrinderAttempt(ctx, leetgrinder.Attempt{ID: uuid.NewString(), ProblemSlug: "two-sum", Outcome: "solved", Minutes: 20, Source: "extension", TimeComplexity: "O(n²)", SpaceComplexity: "O(1)", Code: "seen = {}", CodeLanguage: "python3", CreatedAt: now.AddDate(0, 0, -2)}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := func() string { return request("GET", "/leetgrinder/problem/two-sum", nil).Body.String() }
+	target := "/leetgrinder/problem/two-sum/attempts/" + attempt.ID + "/complexity"
+	if body := history(); strings.Contains(body, "Revise your complexity") {
+		t.Fatal("revise offered before an assessment")
+	}
+	job, ok, err := db.NextLeetgrinderAnalysis(ctx, now)
+	if err != nil || !ok {
+		t.Fatalf("job %v %v", ok, err)
+	}
+	result := leetgrinder.AnalysisResult{ActualTime: "O(n)", ActualSpace: "O(n)", TimeMatches: new(false), SpaceMatches: new(false), Optimal: true, Explanation: "One pass with a hash map."}
+	if err = db.FinishLeetgrinderAnalysis(ctx, job, leetgrinder.AnalysisDone, 1, result, "claude-sonnet-5", "", now.AddDate(0, 0, -2)); err != nil {
+		t.Fatal(err)
+	}
+	body := history()
+	for _, want := range []string{"Revise your complexity", `action="` + target + `"`, `<option value="O(n)" selected>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("history lacks %q", want)
+		}
+	}
+	if b := request("GET", "/leetgrinder/reviews", nil).Body.String(); !strings.Contains(b, "Time and space complexity judged wrong") {
+		t.Fatal("problem not flagged before the revision")
+	}
+
+	state, _ := db.LeetgrinderState(ctx)
+	revision := state.Attempts[0].Revision
+	form := func(timeChoice, timeOther, space, rev string) url.Values {
+		return url.Values{"revision": {rev}, "timeComplexity": {timeChoice}, "timeComplexityOther": {timeOther}, "spaceComplexity": {space}}
+	}
+	for name, tc := range map[string]struct {
+		path   string
+		values url.Values
+		code   int
+		want   string
+	}{
+		"bad format":      {target, form("other", "n squared", "O(n)", revision), 400, "big-O notation"},
+		"missing space":   {target, form("O(n)", "", "", revision), 400, "both your time and your space"},
+		"stale revision":  {target, form("O(n)", "", "O(n)", uuid.NewString()), 409, "nothing was saved"},
+		"unknown attempt": {"/leetgrinder/problem/two-sum/attempts/" + uuid.NewString() + "/complexity", form("O(n)", "", "O(n)", revision), 404, "not found"},
+		"other problem":   {"/leetgrinder/problem/valid-anagram/attempts/" + attempt.ID + "/complexity", form("O(n)", "", "O(n)", revision), 404, "not found"},
+	} {
+		if w := request("POST", tc.path, tc.values); w.Code != tc.code || !strings.Contains(w.Body.String(), tc.want) {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+
+	w := request("POST", target, form("other", "o(n)", "O(n)", revision))
+	if w.Code != 303 || w.Header().Get("Location") != "/leetgrinder/problem/two-sum#attempt-"+attempt.ID {
+		t.Fatalf("revise: %d %s", w.Code, w.Body.String())
+	}
+	state, _ = db.LeetgrinderState(ctx)
+	if a := state.Attempts[0]; a.RevisedTime != "O(n)" || a.RevisedSpace != "O(n)" || a.TimeComplexity != "O(n²)" {
+		t.Fatalf("revised attempt %+v", a)
+	}
+	if an := state.Analyses[attempt.ID]; !an.Done() {
+		t.Fatalf("revision requeued the analysis %+v", an)
+	}
+	body = history()
+	for _, want := range []string{"Revised after the assessment: time <strong>O(n)</strong>", "this assessment no longer flags the problem"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("history after revision lacks %q", want)
+		}
+	}
+	for _, path := range []string{"/leetgrinder/problems", "/leetgrinder/log"} {
+		if b := request("GET", path, nil).Body.String(); strings.Contains(b, "Check complexity") {
+			t.Errorf("%s keeps the complexity badge after the revision", path)
+		}
+	}
+	if b := request("GET", "/leetgrinder/reviews", nil).Body.String(); strings.Contains(b, "complexity judged wrong") {
+		t.Error("problem still flagged after the revision")
+	}
+	// The form opened before the revision is stale now.
+	if w = request("POST", target, form("O(n)", "", "O(n)", revision)); w.Code != 409 {
+		t.Errorf("replayed revision: %d", w.Code)
+	}
+}

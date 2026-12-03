@@ -104,6 +104,75 @@ func TestFlagMakesProblemDueAndCounts(t *testing.T) {
 	}
 }
 
+func TestRevisionAnswersAnalysisFlag(t *testing.T) {
+	loc := time.UTC
+	now := time.Date(2026, 10, 10, 12, 0, 0, 0, loc)
+	revisedAt := now.Add(-time.Hour)
+	for _, tc := range []struct {
+		name                         string
+		timeMatches, optimal         bool
+		revisedTime, revisedSpace    string
+		wantsReview                  bool
+		wantFlag, wantNotOptimal     bool
+		wantRevisable, wantNoteStill bool
+	}{
+		{name: "no revision keeps the flag", optimal: true, wantFlag: true, wantRevisable: true},
+		{name: "revision clears a wrong stated value", optimal: true, revisedTime: "O(n²)", revisedSpace: "O(1)", wantRevisable: true},
+		{name: "revision to the optimum clears not optimal", optimal: false, revisedTime: "O(n)", revisedSpace: "O(n)", wantRevisable: true},
+		{name: "revision off the optimum keeps not optimal", optimal: false, revisedTime: "O(n²)", revisedSpace: "O(1)", wantFlag: true, wantNotOptimal: true, wantRevisable: true, wantNoteStill: true},
+		{name: "revision keeps the learner's own mark", optimal: true, revisedTime: "O(n)", revisedSpace: "O(n)", wantsReview: true, wantFlag: true, wantRevisable: true},
+		{name: "a clean analysis is not revisable", timeMatches: true, optimal: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			solve := attempt("two-sum", "solved", 5, false, now.AddDate(0, 0, -3))
+			solve.WantsReview = tc.wantsReview
+			if tc.revisedTime != "" {
+				solve.RevisedTime, solve.RevisedSpace, solve.RevisedAt = tc.revisedTime, tc.revisedSpace, revisedAt
+			}
+			state := State{Problems: testProblems, Attempts: []Attempt{solve}, Analyses: map[string]Analysis{
+				solve.ID: {AttemptID: solve.ID, Status: AnalysisDone, Current: true, TimeMatches: new(tc.timeMatches), SpaceMatches: new(true), Optimal: new(tc.optimal), ActualTime: "O(n²)", ActualSpace: "O(1)", UpdatedAt: now.AddDate(0, 0, -3)},
+			}}
+			card := BuildCards(state, loc)[0]
+			if (card.Flag != nil) != tc.wantFlag {
+				t.Fatalf("flag %+v, want flagged %v", card.Flag, tc.wantFlag)
+			}
+			if card.Flag != nil && (card.Flag.TimeWrong != (!tc.timeMatches && tc.revisedTime == "") || card.Flag.NotOptimal != tc.wantNotOptimal) {
+				t.Fatalf("flag verdicts %+v", card.Flag)
+			}
+			if card.Reviewable() != tc.wantFlag {
+				t.Fatalf("reviewable %v", card.Reviewable())
+			}
+			if got := state.Revisable(solve); got != tc.wantRevisable {
+				t.Fatalf("revisable %v", got)
+			}
+			if got := state.StatedWrong(solve); got != (!tc.timeMatches && tc.revisedTime == "") {
+				t.Fatalf("stated wrong %v", got)
+			}
+			note := state.RevisionNote(solve)
+			if (note != "") != (tc.revisedTime != "") || strings.Contains(note, "still judged not optimal") != tc.wantNoteStill {
+				t.Fatalf("note %q", note)
+			}
+		})
+	}
+
+	// Only the latest full attempt can be revised: an older one no longer
+	// flags the problem, and a quick review has no analysis.
+	older := attempt("two-sum", "solved", 5, false, now.AddDate(0, 0, -3))
+	newer := attempt("two-sum", "solved", 5, false, now.AddDate(0, 0, -1))
+	wrong := Analysis{Status: AnalysisDone, Current: true, TimeMatches: new(false), SpaceMatches: new(true), Optimal: new(true)}
+	state := State{Problems: testProblems, Attempts: []Attempt{newer, older}, Analyses: map[string]Analysis{older.ID: wrong, newer.ID: wrong}}
+	if state.Revisable(older) || !state.Revisable(newer) {
+		t.Fatal("only the latest attempt is revisable")
+	}
+	// A stale analysis (the inputs changed since) is not revisable.
+	stale := wrong
+	stale.Current = false
+	state.Analyses[newer.ID] = stale
+	if state.Revisable(newer) {
+		t.Fatal("stale analysis revisable")
+	}
+}
+
 func TestLearnerMarksFlagProblem(t *testing.T) {
 	loc := time.UTC
 	now := time.Date(2026, 10, 10, 12, 0, 0, 0, loc)

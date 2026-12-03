@@ -119,6 +119,9 @@ func CheckQuick(p Problem, timeComplexity, spaceComplexity string) QuickCheck {
 	return QuickCheck{Time: ComplexityCheck{timeComplexity, p.OptimalTime}, Space: ComplexityCheck{spaceComplexity, p.OptimalSpace}}
 }
 
+// Optimal reports whether both complexities are known and are the optimum.
+func (q QuickCheck) Optimal() bool { return q.Time.Matches() && q.Space.Matches() }
+
 // Missed is what the check found wrong, as a Missed value: MissedTime,
 // MissedSpace, MissedBoth, or MissedDetail when neither complexity was
 // judged wrong.

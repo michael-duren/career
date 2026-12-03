@@ -365,7 +365,7 @@ templ LogView(page LogPage) {
 											· { KindLabel(kind) }
 										}
 									</span>
-									if page.Today.State.StatedWrong(a.ID) {
+									if page.Today.State.StatedWrong(a) {
 										@complexityBadge()
 									}
 								</li>
@@ -1280,6 +1280,11 @@ templ statedComplexity(a Attempt) {
 	if a.TimeComplexity != "" || a.SpaceComplexity != "" {
 		<p class="small stated-complexity">
 			Time <strong>{ orDash(a.TimeComplexity) }</strong> · Space <strong>{ orDash(a.SpaceComplexity) }</strong>
+		</p>
+	}
+	if a.Revised() {
+		<p class="small stated-complexity">
+			Revised after the assessment: time <strong>{ a.RevisedTime }</strong> · space <strong>{ a.RevisedSpace }</strong>
 		</p>
 	}
 }
