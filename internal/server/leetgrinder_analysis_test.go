@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -262,6 +263,7 @@ func TestLeetgrinderReviseComplexity(t *testing.T) {
 		"bad format":      {target, form("other", "n squared", "O(n)", revision), 400, "big-O notation"},
 		"missing space":   {target, form("O(n)", "", "", revision), 400, "both your time and your space"},
 		"stale revision":  {target, form("O(n)", "", "O(n)", uuid.NewString()), 409, "nothing was saved"},
+		"no revision":     {target, form("O(n)", "", "O(n)", ""), 409, "nothing was saved"},
 		"unknown attempt": {"/leetgrinder/problem/two-sum/attempts/" + uuid.NewString() + "/complexity", form("O(n)", "", "O(n)", revision), 404, "not found"},
 		"other problem":   {"/leetgrinder/problem/valid-anagram/attempts/" + attempt.ID + "/complexity", form("O(n)", "", "O(n)", revision), 404, "not found"},
 	} {
@@ -294,6 +296,30 @@ func TestLeetgrinderReviseComplexity(t *testing.T) {
 	}
 	if b := request("GET", "/leetgrinder/reviews", nil).Body.String(); strings.Contains(b, "complexity judged wrong") {
 		t.Error("problem still flagged after the revision")
+	}
+	// The export carries the revision; once a correction retires it, it does not.
+	exported := func() map[string]any {
+		var out struct {
+			Attempts []map[string]any `json:"attempts"`
+		}
+		if decodeErr := json.Unmarshal(request("GET", "/leetgrinder/export", nil).Body.Bytes(), &out); decodeErr != nil || len(out.Attempts) != 1 {
+			t.Fatalf("export %+v %v", out, decodeErr)
+		}
+		return out.Attempts[0]
+	}
+	if a := exported(); a["revisedTimeComplexity"] != "O(n)" || a["revisedSpaceComplexity"] != "O(n)" || a["revisedAt"] == nil || a["timeComplexity"] != "O(n²)" {
+		t.Errorf("export with a revision %+v", a)
+	}
+	state, _ = db.LeetgrinderState(ctx)
+	correction := state.Attempts[0]
+	correction.SpaceComplexity = "O(n)"
+	if _, err = db.SaveLeetgrinderAttempt(ctx, correction, correction.Revision); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"revisedTimeComplexity", "revisedSpaceComplexity", "revisedAt"} {
+		if _, ok := exported()[key]; ok {
+			t.Errorf("export keeps %s after the revision was retired", key)
+		}
 	}
 	// The form opened before the revision is stale now.
 	if w = request("POST", target, form("O(n)", "", "O(n)", revision)); w.Code != 409 {

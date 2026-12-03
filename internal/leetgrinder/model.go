@@ -154,9 +154,9 @@ type Attempt struct {
 	CodeLanguage string `json:"codeLanguage"`
 	// RevisedTime and RevisedSpace are the learner's own complexity, given
 	// after reading an analysis that flagged the attempt (see Revised), and
-	// RevisedAt is when. They are "" and zero when there is no revision, or
-	// when the analysed inputs changed since it was saved. The stated values
-	// stay as first given.
+	// RevisedAt is when. They are "" and zero when there is no revision; a
+	// change to the analysed inputs, or Re-analyse, clears them. The stated
+	// values stay as first given.
 	RevisedTime  string    `json:"revisedTimeComplexity,omitempty"`
 	RevisedSpace string    `json:"revisedSpaceComplexity,omitempty"`
 	RevisedAt    time.Time `json:"revisedAt,omitzero"`
@@ -283,8 +283,9 @@ func (a *Attempt) SelfFlagged() bool {
 }
 
 // Revised reports whether the learner revised the attempt's complexity
-// after its current analysis, so that analysis's complexity verdicts no
-// longer flag the problem (see flagFor).
+// after its current analysis, so its stated-value verdicts no longer flag
+// the problem, nor its not-optimal one when the revision is the optimum
+// (see analysisVerdicts).
 func (a *Attempt) Revised() bool { return !a.RevisedAt.IsZero() }
 
 // Approaches the learner can state.

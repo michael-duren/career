@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"net/url"
 
@@ -148,6 +149,7 @@ func (s *Server) leetgrinderReviseComplexity(w http.ResponseWriter, r *http.Requ
 	}
 	problem, err := s.db.LeetgrinderProblem(r.Context(), slug)
 	if err != nil {
+		log.Printf("leetgrinder: revise complexity: load problem: %v", err)
 		renderLeetgrinder(w, r, http.StatusServiceUnavailable, leetgrinder.ReviseError(leetgrinder.Problem{Slug: slug}, id.String(), "The problem could not be loaded, so nothing was saved. Please retry."))
 		return
 	}
@@ -174,7 +176,10 @@ func (s *Server) leetgrinderReviseComplexity(w http.ResponseWriter, r *http.Requ
 		reject(http.StatusNotFound, "This attempt was not found.")
 	case errors.Is(err, database.ErrConflict):
 		reject(http.StatusConflict, "This attempt changed since you opened the page, is no longer the problem's latest attempt, or its assessment no longer flags it, so nothing was saved. Reload the problem to see its current state.")
+	case errors.Is(err, database.ErrInvalid):
+		reject(http.StatusBadRequest, "Write complexity in big-O notation, such as O(m·n): start with O( and end with ), in 40 characters or fewer.")
 	default:
+		log.Printf("leetgrinder: revise complexity: %v", err)
 		reject(http.StatusServiceUnavailable, "The revision could not be saved. Please retry.")
 	}
 }

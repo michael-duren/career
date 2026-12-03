@@ -218,7 +218,7 @@ func (s State) RevisionNote(a Attempt) string {
 		return ""
 	}
 	if analysisVerdicts(a, s.Problem(a.ProblemSlug), s.Analyses).notOptimal {
-		return "You revised your complexity, so its verdicts no longer flag this problem. The solution is still judged not optimal: solve it again, or revise to the problem's optimum if the assessment is wrong."
+		return "You revised your complexity, so your stated values no longer flag this problem. The solution is still judged not optimal: solve it again, or revise to the problem's optimum if the assessment is wrong."
 	}
 	return "You revised your complexity, so this assessment no longer flags the problem."
 }

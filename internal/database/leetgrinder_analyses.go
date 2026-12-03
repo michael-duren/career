@@ -137,26 +137,36 @@ time_matches=EXCLUDED.time_matches,space_matches=EXCLUDED.space_matches,optimal=
 }
 
 // RequeueLeetgrinderAnalysis resets an attempt's analysis to pending with no
-// tries, for its current inputs. It returns ErrNotFound when the attempt does
-// not exist for slug or cannot be analysed.
+// tries, for its current inputs, and clears any revision of its complexity:
+// the revision answered the analysis being replaced. It returns ErrNotFound
+// when the attempt does not exist for slug or cannot be analysed.
 func (s *Store) RequeueLeetgrinderAnalysis(ctx context.Context, slug, attemptID string, now time.Time) error {
 	if _, err := uuid.Parse(attemptID); err != nil {
 		return ErrNotFound
 	}
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO leetgrinder_analyses(attempt_id,code_sha256,status,tries,updated_at)
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx)
+	res, err := tx.ExecContext(ctx, `INSERT INTO leetgrinder_analyses(attempt_id,code_sha256,status,tries,updated_at)
 SELECT a.id,a.input_sha256,'pending',0,$3 FROM leetgrinder_attempts a WHERE a.id=$1 AND a.problem_slug=$2 AND `+leetgrinderAnalysable+`
 ON CONFLICT (attempt_id) DO UPDATE SET code_sha256=EXCLUDED.code_sha256,status='pending',tries=0,actual_time='',actual_space='',time_matches=NULL,space_matches=NULL,optimal=NULL,explanation='',model='',error='',updated_at=EXCLUDED.updated_at,correctness_feedback=EXCLUDED.correctness_feedback,code_feedback=EXCLUDED.code_feedback`,
 		attemptID, slug, now)
 	if err != nil {
 		return err
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		if err != nil {
-			return err
-		}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	if _, err = tx.ExecContext(ctx, "UPDATE leetgrinder_attempts SET revised_time='',revised_space='',revised_at=NULL WHERE id=$1 AND revised_at IS NOT NULL", attemptID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ReviseLeetgrinderComplexity stores the learner's own time and space
@@ -164,11 +174,16 @@ ON CONFLICT (attempt_id) DO UPDATE SET code_sha256=EXCLUDED.code_sha256,status='
 // answer to its current analysis (see leetgrinder.State.Revisable). Both
 // values must be normalised and stated. It returns ErrNotFound when the
 // attempt does not exist for slug, and ErrConflict when it changed since
-// expectedRevision, is no longer the problem's latest attempt, or its
-// current analysis is not finished or found no mistake.
+// expectedRevision (or expectedRevision is not a revision), is a quick
+// review, is no longer the problem's latest attempt, or its current analysis
+// is not finished or found no mistake; ErrInvalid when a value is not a
+// normalised complexity.
 func (s *Store) ReviseLeetgrinderComplexity(ctx context.Context, slug, attemptID, expectedRevision, timeComplexity, spaceComplexity string) (leetgrinder.Attempt, error) {
 	if _, err := uuid.Parse(attemptID); err != nil || !leetgrinder.ValidSlug(slug) {
 		return leetgrinder.Attempt{}, ErrNotFound
+	}
+	if _, err := uuid.Parse(expectedRevision); err != nil {
+		return leetgrinder.Attempt{}, ErrConflict
 	}
 	for _, v := range []string{timeComplexity, spaceComplexity} {
 		if normal, err := leetgrinder.NormalizeComplexity(v); err != nil || normal == "" || normal != v {
@@ -176,7 +191,7 @@ func (s *Store) ReviseLeetgrinderComplexity(ctx context.Context, slug, attemptID
 		}
 	}
 	// "Latest" is the first attempt in the order State.Attempts uses.
-	saved, err := scanLeetgrinderAttempt(s.DB.QueryRowContext(ctx, `UPDATE leetgrinder_attempts a SET revised_time=$4,revised_space=$5,revised_at=clock_timestamp(),revised_sha256=a.input_sha256,revision=$6
+	saved, err := scanLeetgrinderAttempt(s.DB.QueryRowContext(ctx, `UPDATE leetgrinder_attempts a SET revised_time=$4,revised_space=$5,revised_at=clock_timestamp(),revision=$6
 WHERE a.id=$1 AND a.problem_slug=$2 AND a.revision=$3 AND a.mode='full'
 AND NOT EXISTS (SELECT 1 FROM leetgrinder_attempts b WHERE b.problem_slug=a.problem_slug AND (b.created_at>a.created_at OR (b.created_at=a.created_at AND b.id<a.id)))
 AND EXISTS (SELECT 1 FROM leetgrinder_analyses an WHERE an.attempt_id=a.id AND an.status='done' AND an.code_sha256=a.input_sha256
