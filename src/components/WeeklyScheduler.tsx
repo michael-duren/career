@@ -61,8 +61,13 @@ export function WeeklyScheduler() {
   const viewedWeek = useRef(weekDate);
   const mutationPending = useRef(false);
   const reading = useRef(true);
+  // Set by a start field edit that the end-after-start rule has not seen yet. The rule runs when the
+  // field is committed (blur or submit): typing a time key by key passes through complete values,
+  // such as 11:00 on the way to 11:30, that must not move the end (issue #292).
+  const startEdited = useRef(false);
   function setDraft(value: SessionDraft | null) {
     if (mutationPending.current) return;
+    if (!value || !draft) startEdited.current = false;
     if (value && !draft) setDraftWeek(week);
     setDraftState(value);
     if (!value) {
@@ -374,6 +379,14 @@ export function WeeklyScheduler() {
       repeat: false,
       scope: 'date',
     };
+  }
+  // The draft with a pending start edit's end-after-start rule applied, shown in the editor too.
+  function commitStart(value: SessionDraft, owner: SchedulerWeek) {
+    if (!startEdited.current || mutationPending.current) return value;
+    startEdited.current = false;
+    const next = withEndAfterStart(value, owner);
+    if (next !== value) setDraft(next);
+    return next;
   }
   // at is the submit's clock reading.
   function saveDraft(value: SessionDraft, at: number) {
@@ -811,7 +824,7 @@ export function WeeklyScheduler() {
           <form
             onSubmit={e => {
               e.preventDefault();
-              saveDraft(draft, Date.now());
+              saveDraft(commitStart(draft, editorWeek), Date.now());
             }}
           >
             <h2>
@@ -945,7 +958,11 @@ export function WeeklyScheduler() {
                   type="date"
                   value={draft.date}
                   onChange={e => {
-                    setDraft(withEndAfterStart(withSchedulingDate(draft, e.target.value), editorWeek));
+                    startEdited.current = true;
+                    setDraft(withSchedulingDate(draft, e.target.value));
+                  }}
+                  onBlur={() => {
+                    commitStart(draft, editorWeek);
                   }}
                 />
               </label>
@@ -957,7 +974,11 @@ export function WeeklyScheduler() {
                   type="date"
                   value={draft.startDate ?? draft.date}
                   onChange={e => {
-                    setDraft(withEndAfterStart({ ...draft, startDate: e.target.value }, editorWeek));
+                    startEdited.current = true;
+                    setDraft({ ...draft, startDate: e.target.value });
+                  }}
+                  onBlur={() => {
+                    commitStart(draft, editorWeek);
                   }}
                 />
               </label>
@@ -970,7 +991,11 @@ export function WeeklyScheduler() {
                   step="60"
                   value={draft.start}
                   onChange={e => {
-                    setDraft(withEndAfterStart({ ...draft, start: e.target.value }, editorWeek));
+                    startEdited.current = true;
+                    setDraft({ ...draft, start: e.target.value });
+                  }}
+                  onBlur={() => {
+                    commitStart(draft, editorWeek);
                   }}
                 />
               </label>
