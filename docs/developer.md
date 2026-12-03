@@ -149,6 +149,12 @@ state whatever day the suite runs. Don't add data the server dates by today; a r
 shows the server's own date would need a `mask`. Each shot is the full page: the viewport grows to the page's height, so the
 phone tab bar sits at the bottom.
 
+Leetgrinder analyses need Claude, and the dashboard dates attempts by the server's clock, so the suite runs in two
+phases. First every page (`pages.spec.ts`) against the workspace alone; then the script loads
+`tests/visual/leetgrinder.sql` (attempts with finished analyses, at fixed past dates) and runs
+`leetgrinder-analysis.spec.ts` (`VISUAL_PHASE=analysis`), which shoots only the attempt on a problem page: the
+complexity revision form and a revised attempt. Its failures are under `test-results-visual/analysis/`.
+
 To update the baselines after an intended UI change, or after a Playwright upgrade:
 
 ```sh

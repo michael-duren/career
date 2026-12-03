@@ -3,6 +3,7 @@
 # screenshots match the committed baselines on any Linux machine:
 #   - a throwaway Postgres container, migrated and seeded from
 #     tests/visual/workspace.json (import refuses a non-empty database),
+#     then, between the two Playwright phases, tests/visual/leetgrinder.sql,
 #   - the Go server built from this checkout, serving a fresh `npm run build`,
 #   - Playwright inside the official Playwright image for the installed
 #     @playwright/test version (same Chromium, fonts and Linux rendering as CI).
@@ -21,6 +22,8 @@ root=$PWD
 
 pw_version=$(node -p "require('@playwright/test/package.json').version")
 config=${VISUAL_CONFIG:-playwright.visual.config.ts}
+# Set per phase below; one left in the caller's environment would pick the wrong tests.
+unset VISUAL_PHASE
 image=${VISUAL_PLAYWRIGHT_IMAGE:-mcr.microsoft.com/playwright:v$pw_version-noble}
 pg_port=${VISUAL_PG_PORT:-55433}
 port=${VISUAL_PORT:-18999}
@@ -88,7 +91,20 @@ for i in $(seq 1 30); do
   sleep 1
 done
 
-docker run --rm --network host --ipc host --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp -e CI -e TEST_BASE_URL -e AUTH_USERNAME -e TEST_AUTH_PASSWORD \
-  -v "$root:/work" -w /work "$image" \
-  npx playwright test -c "$config" "$@"
+playwright() {
+  docker run --rm --network host --ipc host --user "$(id -u):$(id -g)" \
+    -e HOME=/tmp -e CI -e TEST_BASE_URL -e AUTH_USERNAME -e TEST_AUTH_PASSWORD -e VISUAL_PHASE \
+    -v "$root:/work" -w /work "$image" \
+    npx playwright test -c "$config" "$@"
+}
+
+if [[ $config != playwright.visual.config.ts ]]; then
+  playwright "$@"
+  exit
+fi
+# Two phases (see playwright.visual.config.ts). A filter such as `-g napkin` may match no test in one of them.
+VISUAL_PHASE=pages playwright --pass-with-no-tests "$@"
+# Leetgrinder analyses need Claude, so the fixture's finished ones go straight into the database. They come
+# after the pages phase because the server dates the dashboard by its own clock.
+docker exec -i "$pg_name" psql -q -v ON_ERROR_STOP=1 -U career -d career <"$root/tests/visual/leetgrinder.sql" >/dev/null
+VISUAL_PHASE=analysis playwright --pass-with-no-tests "$@"

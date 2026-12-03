@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { z } from 'zod';
 import { napkinSchemas } from '../../src/lib/napkin/api.ts';
 import { THEMES } from '../../src/lib/theme.ts';
-import { preparePage, settle } from './page-helpers.ts';
+import { growToContent, preparePage, settle } from './page-helpers.ts';
 import {
   SAMPLE_DESIGN_ROUND,
   SAMPLE_GRADED_ROUND,
@@ -20,9 +20,10 @@ import {
 // answer 404 (initials), and each page waits for its data, fonts and images before the
 // shot. The server keeps its real clock (Leetgrinder's day, the scheduler's capacity and
 // missed sessions). That is stable because the fixture's schedule week ends 2026-11-22,
-// before the baselines were made, and it has no Leetgrinder attempts (the server dates
-// those itself). Keep it that way: add nothing the server dates by today, or mask it
-// with toHaveScreenshot's `mask`. Goal dates may be in the future; the browser renders
+// before the baselines were made, and this phase runs before scripts/visual-tests.sh loads
+// tests/visual/leetgrinder.sql, so it sees no Leetgrinder attempts (the server dates those
+// itself). Keep it that way: add nothing the server dates by today, or mask it with
+// toHaveScreenshot's `mask`. Goal dates may be in the future; the browser renders
 // them against NOW.
 //
 // "phone" is a 390px Desktop Chrome viewport (no touch emulation), like ui-check.
@@ -108,24 +109,6 @@ const PAGES: Shot[] = [
   { name: 'settings-modules', path: '/settings/modules' },
   { name: 'login', path: '/login', signedOut: true },
 ];
-
-// Grows the viewport to the page's full height instead of taking a full-page shot, so
-// fixed parts (the phone tab bar) sit at the bottom of the page as when scrolled there,
-// not over the content where the first screen ended.
-async function growToContent(page: Page, size: { width: number; height: number }) {
-  let height = size.height;
-  for (let i = 0; i < 3; i++) {
-    const content = await page.evaluate(() => document.documentElement.scrollHeight);
-    if (content <= height) return;
-    expect(content, 'page taller than 6000px: shots would crop it').toBeLessThanOrEqual(6000);
-    height = content;
-    await page.setViewportSize({ width: size.width, height });
-  }
-  expect(
-    await page.evaluate(() => document.documentElement.scrollHeight),
-    'page height did not settle',
-  ).toBeLessThanOrEqual(height);
-}
 
 for (const theme of THEMES) {
   for (const viewport of VIEWPORTS) {

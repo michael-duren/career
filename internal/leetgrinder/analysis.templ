@@ -177,7 +177,7 @@ templ reanalyseForm(slug string, a Attempt) {
 templ reviseForm(slug string, a Attempt, an Analysis) {
 	<details class="analysis-revise">
 		<summary>Revise your complexity</summary>
-		<form method="post" action={ templ.SafeURL(AnalysisReviseURL(slug, a.ID)) }>
+		<form class="attempt-form" method="post" action={ templ.SafeURL(AnalysisReviseURL(slug, a.ID)) }>
 			<input type="hidden" name="revision" value={ a.Revision }/>
 			<p class="small muted">Think through the assessment, then save the complexity you now hold: Claude's values if it was right, or yours if it was too strict. Your stated values and complexity-check accuracy keep your original answer. The problem leaves the review queue unless you flagged it yourself, or the solution is still judged not optimal; a revision to the problem's optimum answers that verdict too. Solving it again also clears the flag.</p>
 			<fieldset class="complexity">

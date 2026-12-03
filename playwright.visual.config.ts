@@ -10,17 +10,34 @@ import { defineConfig, devices } from '@playwright/test';
 // `npm run test:e2e` uses playwright.config.ts and never runs these.
 const fromEnv = process.env.TEST_BASE_URL;
 const baseURL = fromEnv !== undefined && fromEnv !== '' ? fromEnv : 'http://127.0.0.1:18999';
+// scripts/visual-tests.sh runs the suite in two phases: every page against the workspace fixture, then
+// (VISUAL_PHASE=analysis) the shots that need tests/visual/leetgrinder.sql, which it loads in between.
+// Those attempts would change the Leetgrinder dashboard by the server's clock, so the pages never see them.
+const ANALYSIS_SPEC = 'leetgrinder-analysis.spec.ts';
+const analysisPhase = process.env.VISUAL_PHASE === 'analysis';
 
 export default defineConfig({
   testDir: './tests/visual',
+  ...(analysisPhase ? { testMatch: ANALYSIS_SPEC } : { testIgnore: ANALYSIS_SPEC }),
   // One baseline per screenshot name, no per-platform suffix: the suite only ever
   // runs in the Linux Playwright image.
   snapshotPathTemplate: '{testDir}/__screenshots__/{arg}{ext}',
-  outputDir: './test-results-visual',
+  outputDir: analysisPhase ? './test-results-visual/analysis' : './test-results-visual',
   fullyParallel: true,
   workers: process.env.CI ? 2 : 4,
   retries: 0,
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never', outputFolder: 'playwright-report-visual' }]] : 'list',
+  reporter: process.env.CI
+    ? [
+        ['list'],
+        [
+          'html',
+          {
+            open: 'never',
+            outputFolder: analysisPhase ? 'playwright-report-visual/analysis' : 'playwright-report-visual',
+          },
+        ],
+      ]
+    : 'list',
   globalSetup: './tests/visual/global-setup.ts',
   expect: {
     // No threshold loosening: the data, clock, fonts and renderer are all pinned, so
