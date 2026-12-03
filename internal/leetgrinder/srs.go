@@ -184,8 +184,9 @@ func flagFor(a Attempt, problem Problem, analyses map[string]Analysis, loc *time
 		f.Date = f.MarkedDate
 		f.AttemptDate = Date(a.CreatedAt, loc)
 	}
-	if an, ok := analyses[a.ID]; ok && an.Done() && (isFalse(an.TimeMatches) || isFalse(an.SpaceMatches) || isFalse(an.Optimal)) {
-		f.TimeWrong, f.SpaceWrong, f.NotOptimal = isFalse(an.TimeMatches), isFalse(an.SpaceMatches), isFalse(an.Optimal)
+	if v := analysisVerdicts(a, problem, analyses); v.any() {
+		an := analyses[a.ID]
+		f.TimeWrong, f.SpaceWrong, f.NotOptimal = v.timeWrong, v.spaceWrong, v.notOptimal
 		f.ActualTime, f.ActualSpace, f.OptimalTime, f.OptimalSpace = an.ActualTime, an.ActualSpace, problem.OptimalTime, problem.OptimalSpace
 		f.AnalysisDate = Date(an.UpdatedAt, loc)
 		if f.Date.IsZero() || f.AnalysisDate.Before(f.Date) {
@@ -196,6 +197,31 @@ func flagFor(a Attempt, problem Problem, analyses map[string]Analysis, loc *time
 		return nil
 	}
 	return f
+}
+
+// verdicts are the mistakes an analysis found that flag its problem.
+type verdicts struct{ timeWrong, spaceWrong, notOptimal bool }
+
+func (v verdicts) any() bool { return v.timeWrong || v.spaceWrong || v.notOptimal }
+
+// analysisVerdicts returns the mistakes a's finished, current analysis
+// found that still flag the problem. A revision of the complexity (see
+// Attempt.Revised) answers the stated-value verdicts, and also the
+// not-optimal one when the revised time and space are the problem's known
+// optimum: the learner holds that the analysis misjudged the solution.
+func analysisVerdicts(a Attempt, problem Problem, analyses map[string]Analysis) verdicts {
+	an := analyses[a.ID]
+	if !an.FoundMistake() {
+		return verdicts{}
+	}
+	v := verdicts{isFalse(an.TimeMatches), isFalse(an.SpaceMatches), isFalse(an.Optimal)}
+	if a.Revised() {
+		v.timeWrong, v.spaceWrong = false, false
+		if CheckQuick(problem, a.RevisedTime, a.RevisedSpace).Optimal() {
+			v.notOptimal = false
+		}
+	}
+	return v
 }
 
 // QuickPartialDays is how many days after a partial quick review the

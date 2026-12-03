@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -28,8 +29,11 @@ func TestAnalysisStatedWrong(t *testing.T) {
 	yes, no := true, false
 	done := Analysis{Status: AnalysisDone, Current: true, TimeMatches: &yes, SpaceMatches: &no}
 	state := State{Analyses: map[string]Analysis{"a": done}}
-	if !state.StatedWrong("a") || state.StatedWrong("missing") {
+	if !state.StatedWrong(Attempt{ID: "a"}) || state.StatedWrong(Attempt{ID: "missing"}) {
 		t.Fatal("StatedWrong on state")
+	}
+	if state.StatedWrong(Attempt{ID: "a", RevisedTime: "O(n)", RevisedSpace: "O(1)", RevisedAt: time.Now()}) {
+		t.Fatal("StatedWrong after a revision")
 	}
 	for name, a := range map[string]Analysis{
 		"stale":     {Status: AnalysisDone, Current: false, TimeMatches: &no},

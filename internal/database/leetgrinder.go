@@ -13,7 +13,7 @@ import (
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
-const leetgrinderAttemptColumns = "id,problem_slug,outcome,minutes,assisted,notes,created_at,revision,source,is_review,time_complexity,space_complexity,code,code_language,wants_review,approach,marked_at,claim,invariant,correctness_initially,after_step,therefore,termination,mode,missed,spot_check"
+const leetgrinderAttemptColumns = "id,problem_slug,outcome,minutes,assisted,notes,created_at,revision,source,is_review,time_complexity,space_complexity,code,code_language,wants_review,approach,marked_at,claim,invariant,correctness_initially,after_step,therefore,termination,mode,missed,spot_check,revised_time,revised_space,revised_at"
 
 // DeleteLeetgrinderAttempt deletes attempt id of problem slug.
 func (s *Store) DeleteLeetgrinderAttempt(ctx context.Context, slug, id string) error {
@@ -44,7 +44,9 @@ func (s *Store) LeetgrinderAttemptCount(ctx context.Context) (int, error) {
 
 func scanLeetgrinderAttempt(row interface{ Scan(dest ...any) error }) (leetgrinder.Attempt, error) {
 	var a leetgrinder.Attempt
-	err := row.Scan(&a.ID, &a.ProblemSlug, &a.Outcome, &a.Minutes, &a.Assisted, &a.Notes, &a.CreatedAt, &a.Revision, &a.Source, &a.IsReview, &a.TimeComplexity, &a.SpaceComplexity, &a.Code, &a.CodeLanguage, &a.WantsReview, &a.Approach, &a.MarkedAt, &a.Claim, &a.Invariant, &a.Initially, &a.AfterStep, &a.Therefore, &a.Termination, &a.Mode, &a.Missed, &a.SpotCheck)
+	var revisedAt sql.NullTime
+	err := row.Scan(&a.ID, &a.ProblemSlug, &a.Outcome, &a.Minutes, &a.Assisted, &a.Notes, &a.CreatedAt, &a.Revision, &a.Source, &a.IsReview, &a.TimeComplexity, &a.SpaceComplexity, &a.Code, &a.CodeLanguage, &a.WantsReview, &a.Approach, &a.MarkedAt, &a.Claim, &a.Invariant, &a.Initially, &a.AfterStep, &a.Therefore, &a.Termination, &a.Mode, &a.Missed, &a.SpotCheck, &a.RevisedTime, &a.RevisedSpace, &revisedAt)
+	a.RevisedAt = revisedAt.Time
 	return a, err
 }
 

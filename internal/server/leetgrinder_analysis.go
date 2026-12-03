@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"net/url"
 
@@ -16,6 +17,7 @@ import (
 func (s *Server) registerLeetgrinderAnalysis(r chi.Router) {
 	r.Post("/leetgrinder/settings/analysis", s.leetgrinderSaveAnalysis)
 	r.Post("/leetgrinder/problem/{slug}/attempts/{id}/analysis", s.leetgrinderReanalyse)
+	r.Post("/leetgrinder/problem/{slug}/attempts/{id}/complexity", s.leetgrinderReviseComplexity)
 }
 
 // analysisPanel builds the settings section. It reports only whether a key
@@ -128,5 +130,56 @@ func (s *Server) leetgrinderReanalyse(w http.ResponseWriter, r *http.Request) {
 		renderLeetgrinder(w, r, http.StatusServiceUnavailable, leetgrinder.ReanalyseError(problem, id.String(), "The analysis could not be queued. Please retry."))
 	default:
 		http.Redirect(w, r, leetgrinder.ProblemURL(url.PathEscape(problem.Slug))+"#"+leetgrinder.AttemptAnchor(url.PathEscape(id.String())), http.StatusSeeOther)
+	}
+}
+
+// leetgrinderReviseComplexity stores the learner's own complexity on the
+// problem's latest attempt in answer to its assessment, so the problem need
+// not be solved again to leave the review queue. It sends nothing to the
+// model and keeps the stated values.
+func (s *Server) leetgrinderReviseComplexity(w http.ResponseWriter, r *http.Request) {
+	if !s.leetgrinderForm(w, r) {
+		return
+	}
+	slug := chi.URLParam(r, "slug")
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if !leetgrinder.ValidSlug(slug) || err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	problem, err := s.db.LeetgrinderProblem(r.Context(), slug)
+	if err != nil {
+		log.Printf("leetgrinder: revise complexity: load problem: %v", err)
+		renderLeetgrinder(w, r, http.StatusServiceUnavailable, leetgrinder.ReviseError(leetgrinder.Problem{Slug: slug}, id.String(), "The problem could not be loaded, so nothing was saved. Please retry."))
+		return
+	}
+	reject := func(status int, message string) {
+		renderLeetgrinder(w, r, status, leetgrinder.ReviseError(problem, id.String(), message))
+	}
+	timeInput := leetgrinder.ComplexityInput{Choice: r.PostForm.Get("timeComplexity"), Other: r.PostForm.Get("timeComplexityOther")}
+	spaceInput := leetgrinder.ComplexityInput{Choice: r.PostForm.Get("spaceComplexity"), Other: r.PostForm.Get("spaceComplexityOther")}
+	timeComplexity, timeErr := leetgrinder.NormalizeComplexity(timeInput.Value())
+	spaceComplexity, spaceErr := leetgrinder.NormalizeComplexity(spaceInput.Value())
+	switch {
+	case timeErr != nil || spaceErr != nil:
+		reject(http.StatusBadRequest, "Write complexity in big-O notation, such as O(m·n): start with O( and end with ), in 40 characters or fewer.")
+		return
+	case timeComplexity == "" || spaceComplexity == "":
+		reject(http.StatusBadRequest, "Choose both your time and your space complexity.")
+		return
+	}
+	_, err = s.db.ReviseLeetgrinderComplexity(r.Context(), problem.Slug, id.String(), r.PostForm.Get(keyRevision), timeComplexity, spaceComplexity)
+	switch {
+	case err == nil:
+		http.Redirect(w, r, leetgrinder.ProblemURL(url.PathEscape(problem.Slug))+"#"+leetgrinder.AttemptAnchor(url.PathEscape(id.String())), http.StatusSeeOther)
+	case errors.Is(err, database.ErrNotFound):
+		reject(http.StatusNotFound, "This attempt was not found.")
+	case errors.Is(err, database.ErrConflict):
+		reject(http.StatusConflict, "This attempt changed since you opened the page, is no longer the problem's latest attempt, or its assessment no longer flags it, so nothing was saved. Reload the problem to see its current state.")
+	case errors.Is(err, database.ErrInvalid):
+		reject(http.StatusBadRequest, "Write complexity in big-O notation, such as O(m·n): start with O( and end with ), in 40 characters or fewer.")
+	default:
+		log.Printf("leetgrinder: revise complexity: %v", err)
+		reject(http.StatusServiceUnavailable, "The revision could not be saved. Please retry.")
 	}
 }

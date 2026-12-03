@@ -1,6 +1,10 @@
 package leetgrinder
 
-import "github.com/michael-duren/career-strategy/internal/timefmt"
+import (
+	"cmp"
+
+	"github.com/michael-duren/career-strategy/internal/timefmt"
+)
 
 // analysisSettings shows whether LLM solution analysis runs and lets the
 // learner turn it off. The API key itself is never rendered.
@@ -97,6 +101,12 @@ templ analysisCard(slug string, a Attempt, state State, avail AnalysisAvailabili
 					<p class="analysis-explanation">{ an.Explanation }</p>
 				}
 				<p class="small muted">Assessed by { an.Model }. It can be wrong about subtle cases; your stated values are unchanged.</p>
+				if note := state.RevisionNote(a); note != "" {
+					<p class="small analysis-revision">{ note }</p>
+				}
+				if state.Revisable(a) {
+					@reviseForm(slug, a, an)
+				}
 				@reanalyseButton(slug, a, avail)
 			} else if ok && an.Current && an.Status == AnalysisFailed {
 				<p class="small analysis-failed">Analysis failed: { an.Error }</p>
@@ -159,6 +169,38 @@ templ reanalyseForm(slug string, a Attempt) {
 	<form method="post" action={ templ.SafeURL(AnalysisReanalyseURL(slug, a.ID)) } class="analysis-actions">
 		<button class="button" type="submit">Re-analyse<span class="visually-hidden">the attempt from { a.CreatedAt.UTC().Format("2 Jan 2006") + " " + timefmt.Time(a.CreatedAt.UTC()) + " UTC" }</span></button>
 	</form>
+}
+
+// reviseForm lets the learner give their own complexity after reading the
+// assessment, instead of solving the problem again: the analysis's values
+// when it was right, or their own when it was too strict.
+templ reviseForm(slug string, a Attempt, an Analysis) {
+	<details class="analysis-revise">
+		<summary>Revise your complexity</summary>
+		<form method="post" action={ templ.SafeURL(AnalysisReviseURL(slug, a.ID)) }>
+			<input type="hidden" name="revision" value={ a.Revision }/>
+			<p class="small muted">Think through the assessment, then save the complexity you now hold: Claude's values if it was right, or yours if it was too strict. Your stated values and complexity-check accuracy keep your original answer. The problem leaves the review queue unless you flagged it yourself, or the solution is still judged not optimal; a revision to the problem's optimum answers that verdict too. Solving it again also clears the flag.</p>
+			<fieldset class="complexity">
+				<legend>Your complexity <span class="muted">(both required)</span></legend>
+				<div class="form-row">
+					@complexityField("timeComplexity", "time", NewComplexityInput(cmp.Or(a.RevisedTime, an.ActualTime)))
+					@complexityField("spaceComplexity", "space", NewComplexityInput(cmp.Or(a.RevisedSpace, an.ActualSpace)))
+				</div>
+			</fieldset>
+			<button class="button" type="submit">Save revision</button>
+		</form>
+	</details>
+}
+
+// ReviseError explains a revision that was not saved.
+templ ReviseError(problem Problem, attemptID string, message string) {
+	@layout("Revise complexity", "") {
+		<section class="panel">
+			<h1>The revision was not saved</h1>
+			<p role="alert">{ message }</p>
+			<p><a href={ templ.SafeURL(ProblemURL(problem.Slug) + "#" + AttemptAnchor(attemptID)) }>Back to { problem.DisplayTitle() }</a></p>
+		</section>
+	}
 }
 
 // ReanalyseError explains a re-analyse request that could not be queued.

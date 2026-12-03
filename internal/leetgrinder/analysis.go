@@ -86,6 +86,12 @@ func (a Analysis) StatedWrong() bool {
 	return a.Done() && (isFalse(a.TimeMatches) || isFalse(a.SpaceMatches))
 }
 
+// FoundMistake reports whether a finished, current analysis judged a stated
+// complexity wrong or the solution not optimal.
+func (a Analysis) FoundMistake() bool {
+	return a.Done() && (isFalse(a.TimeMatches) || isFalse(a.SpaceMatches) || isFalse(a.Optimal))
+}
+
 func isFalse(b *bool) bool { return b != nil && !*b }
 
 // AnalysisFor returns the analysis stored for an attempt, if any.
@@ -94,11 +100,24 @@ func (s State) AnalysisFor(attemptID string) (Analysis, bool) {
 	return a, ok
 }
 
-// StatedWrong reports whether the attempt's current analysis judged a stated
-// complexity wrong.
-func (s State) StatedWrong(attemptID string) bool {
-	a, ok := s.Analyses[attemptID]
-	return ok && a.StatedWrong()
+// StatedWrong reports whether a's current analysis judged a stated
+// complexity wrong and the learner has not revised it since.
+func (s State) StatedWrong(a Attempt) bool {
+	an, ok := s.Analyses[a.ID]
+	return ok && an.StatedWrong() && !a.Revised()
+}
+
+// Revisable reports whether the learner can revise a's complexity: a is its
+// problem's latest attempt, a full one, and its finished, current analysis
+// judged a stated complexity wrong or the solution not optimal. Older
+// attempts no longer flag their problem, so a revision would change nothing
+// but past days.
+func (s State) Revisable(a Attempt) bool {
+	if a.Quick() || !s.Analyses[a.ID].FoundMistake() {
+		return false
+	}
+	attempts := s.ProblemAttempts(a.ProblemSlug)
+	return len(attempts) > 0 && attempts[0].ID == a.ID
 }
 
 // CleanAnalysisText keeps printable text and newlines, turns other control
@@ -185,6 +204,23 @@ func (p AnalysisPanel) LimitReached() bool { return !p.UsageError && p.Limit > 0
 // AnalysisReanalyseURL is the form action that queues an attempt again.
 func AnalysisReanalyseURL(slug, attemptID string) string {
 	return ProblemURL(slug) + "/attempts/" + attemptID + "/analysis"
+}
+
+// AnalysisReviseURL is where the learner revises an attempt's complexity.
+func AnalysisReviseURL(slug, attemptID string) string {
+	return ProblemURL(slug) + "/attempts/" + attemptID + "/complexity"
+}
+
+// RevisionNote says what a's revision changed about its problem's flag, or
+// "" when a has none.
+func (s State) RevisionNote(a Attempt) string {
+	if !a.Revised() {
+		return ""
+	}
+	if analysisVerdicts(a, s.Problem(a.ProblemSlug), s.Analyses).notOptimal {
+		return "You revised your complexity, so your stated values no longer flag this problem. The solution is still judged not optimal: solve it again, or revise to the problem's optimum if the assessment is wrong."
+	}
+	return "You revised your complexity, so this assessment no longer flags the problem."
 }
 
 // AttemptAnchor is the history page fragment for an attempt.

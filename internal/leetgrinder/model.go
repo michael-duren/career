@@ -152,6 +152,14 @@ type Attempt struct {
 	// both are "" when none was given.
 	Code         string `json:"code"`
 	CodeLanguage string `json:"codeLanguage"`
+	// RevisedTime and RevisedSpace are the learner's own complexity, given
+	// after reading an analysis that flagged the attempt (see Revised), and
+	// RevisedAt is when. They are "" and zero when there is no revision; a
+	// change to the analysed inputs, or Re-analyse, clears them. The stated
+	// values stay as first given.
+	RevisedTime  string    `json:"revisedTimeComplexity,omitempty"`
+	RevisedSpace string    `json:"revisedSpaceComplexity,omitempty"`
+	RevisedAt    time.Time `json:"revisedAt,omitzero"`
 	// WantsReview and Approach are the learner's own assessment. Approach is
 	// ApproachOptimal, ApproachSuboptimal, or "" when not stated. Either one,
 	// like a struggle, flags the problem for review (see SelfFlagged).
@@ -273,6 +281,12 @@ func Struggle(a Attempt) string {
 func (a *Attempt) SelfFlagged() bool {
 	return Struggle(*a) != "" || a.WantsReview || a.Approach == ApproachSuboptimal
 }
+
+// Revised reports whether the learner revised the attempt's complexity
+// after its current analysis, so its stated-value verdicts no longer flag
+// the problem, nor its not-optimal one when the revision is the optimum
+// (see analysisVerdicts).
+func (a *Attempt) Revised() bool { return !a.RevisedAt.IsZero() }
 
 // Approaches the learner can state.
 const (

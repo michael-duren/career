@@ -142,7 +142,8 @@ To log an attempt:
    reasoning, time and space complexity, whether you used hints, your approach, the code and notes. Save it.
 
 The problem page also shows past attempts and the optimal complexity. With an Anthropic API key set, each attempt
-can be analysed for complexity, correctness and code. The [browser extension](../extension/leetgrinder/README.md)
+can be analysed for complexity, correctness and code. If the analysis flags your complexity, you can revise it on
+the attempt instead of solving the problem again. The [browser extension](../extension/leetgrinder/README.md)
 logs submissions for you.
 
 ![Recording an attempt on a problem page](images/features/leetgrinder-attempt.png)
