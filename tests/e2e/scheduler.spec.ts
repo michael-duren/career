@@ -427,25 +427,24 @@ test('creating a non-goal entry saves it as a plain reservation', async ({ page,
   await expect(dialog).toContainText("Use for meals, breaks, appointments. Doesn't count toward goal hours.");
   await dialog.getByRole('button', { name: 'Discard draft' }).click();
 
-  await page.getByRole('button', { name: 'Add non-goal entry' }).click();
-  await dialog.getByLabel('Title', { exact: true }).fill(title);
-  await dialog.getByLabel('Scheduling date').fill(date);
-  await dialog.getByLabel('Start time').fill('15:00');
-  await dialog.getByLabel('End time').fill('16:00');
-  await dialog.getByRole('button', { name: 'Save session' }).click();
-  await expect(dialog).toBeHidden();
-  await expect(page.locator('[role="alert"]')).toHaveCount(0);
-  await expect(sessionFor(page, title)).toContainText('Non-goal');
+  try {
+    await page.getByRole('button', { name: 'Add non-goal entry' }).click();
+    await dialog.getByLabel('Title', { exact: true }).fill(title);
+    await dialog.getByLabel('Scheduling date').fill(date);
+    await dialog.getByLabel('Start time').fill('15:00');
+    await dialog.getByLabel('End time').fill('16:00');
+    await dialog.getByRole('button', { name: 'Save session' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('[role="alert"]')).toHaveCount(0);
+    await expect(sessionFor(page, title)).toContainText('Non-goal');
 
-  const state = await readWeek(request, date);
-  const session = state.sessions.find(s => s.assignment.title === title);
-  expect(session?.assignment.goalId).toBeUndefined();
-  expect(session?.plan).toBeTruthy();
-  const cleanup = await request.post('/api/scheduler/mutate', {
-    headers: { origin: defined(baseURL, 'baseURL') },
-    data: { action: 'cancel', week: date, revision: state.revision, id: defined(session).id },
-  });
-  expect(cleanup.ok(), await cleanup.text()).toBeTruthy();
+    const state = await readWeek(request, date);
+    const session = state.sessions.find(s => s.assignment.title === title);
+    expect(session?.assignment.goalId).toBeUndefined();
+    expect(session?.plan).toBeTruthy();
+  } finally {
+    await cancelSessionsWhere(request, defined(baseURL, 'baseURL'), date, s => s.assignment.title === title);
+  }
 });
 
 test('editing an existing planned session updates its time', async ({ page, request, baseURL }) => {
@@ -1985,6 +1984,9 @@ test('obsolete Google health errors cannot replace a newer successful status', a
       });
   });
   await page.reload();
+  // The first status read starts in the same effect flush that adds the focus listener; a focus
+  // sent before it is lost.
+  await expect.poll(() => reads).toBeGreaterThanOrEqual(1);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.locator('.scheduler-google summary')).toContainText('Connected');
   const obsolete = page.waitForResponse(
