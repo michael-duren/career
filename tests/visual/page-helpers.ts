@@ -56,3 +56,21 @@ export async function settle(page: Page) {
     );
   });
 }
+
+// Grows the viewport to the page's full height instead of taking a full-page shot, so
+// fixed parts (the phone tab bar) sit at the bottom of the page as when scrolled there,
+// not over the content where the first screen ended.
+export async function growToContent(page: Page, size: { width: number; height: number }) {
+  let height = size.height;
+  for (let i = 0; i < 3; i++) {
+    const content = await page.evaluate(() => document.documentElement.scrollHeight);
+    if (content <= height) return;
+    expect(content, 'page taller than 6000px: shots would crop it').toBeLessThanOrEqual(6000);
+    height = content;
+    await page.setViewportSize({ width: size.width, height });
+  }
+  expect(
+    await page.evaluate(() => document.documentElement.scrollHeight),
+    'page height did not settle',
+  ).toBeLessThanOrEqual(height);
+}

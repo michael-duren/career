@@ -30,6 +30,12 @@ export default async function globalSetup(config: FullConfig) {
   if (!settings.ok)
     throw new Error(`PATCH /api/settings failed with status ${String(settings.status)}: ${await settings.text()}`);
 
+  // The analysis phase runs after the pages phase on the same server, which already holds the set.
+  if (process.env.VISUAL_PHASE !== 'analysis') await createTodoSet(baseURL, session);
+  writeState(baseURL, session);
+}
+
+async function createTodoSet(baseURL: string, session: string) {
   const todos = await fetch(`${baseURL}/leetgrinder/todos/sets`, {
     method: 'POST',
     redirect: 'manual',
@@ -48,7 +54,9 @@ export default async function globalSetup(config: FullConfig) {
   });
   if (todos.status !== 303)
     throw new Error(`Creating the todo set failed with status ${String(todos.status)}: ${await todos.text()}`);
+}
 
+function writeState(baseURL: string, session: string) {
   fs.mkdirSync('playwright/.auth', { recursive: true });
   fs.writeFileSync(
     'playwright/.auth/visual-state.json',
