@@ -1985,6 +1985,9 @@ test('obsolete Google health errors cannot replace a newer successful status', a
       });
   });
   await page.reload();
+  // The first status read starts in the same effect flush that adds the focus listener; a focus
+  // sent before it is lost.
+  await expect.poll(() => reads).toBe(1);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.locator('.scheduler-google summary')).toContainText('Connected');
   const obsolete = page.waitForResponse(
