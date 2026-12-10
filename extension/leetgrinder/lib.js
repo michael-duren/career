@@ -768,12 +768,13 @@
 
   // freshTimer replaces an expired timer at now. An interview run within the
   // timer's maximum age carries over, since its time is wall-clock: a closed
-  // tab or a sleeping laptop does not end it. A held run stays held.
+  // tab or a sleeping laptop does not end it. A held run stays held, and a
+  // hint or solution seen during the run still marks it assisted.
   function freshTimer(stored, now) {
     const timer = newTimer(now);
     const iv = stored && stored.interview;
     if (!iv || !Number.isFinite(iv.startedAt) || now - iv.startedAt > TIMER_MAX_AGE_MS) return timer;
-    return { ...timer, paused: Number.isFinite(iv.heldAt), interview: iv };
+    return { ...timer, paused: Number.isFinite(iv.heldAt), assisted: stored.assisted === true, interview: iv };
   }
 
   // validTimerPatch accepts a timer update from a content script. An

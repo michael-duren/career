@@ -152,6 +152,8 @@ test('a running interview is kept by a second start and across expiry', () => {
   assert.equal(fresh.activeMs, 0);
   assert.equal(fresh.interview, timer.interview);
   assert.ok(!fresh.paused);
+  assert.ok(!fresh.assisted);
+  assert.ok(lib.freshTimer({ ...timer, assisted: true }, later).assisted);
   assert.equal(lib.interviewElapsed(fresh.interview, later), 60 * MIN);
   // A held run stays held, with the timer paused so play resumes it.
   const held = lib.setPaused(timer, true, t0 + MIN);
