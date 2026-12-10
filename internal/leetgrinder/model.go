@@ -141,9 +141,13 @@ type Attempt struct {
 	Notes       string    `json:"notes"`
 	CreatedAt   time.Time `json:"createdAt"`
 	Revision    string    `json:"revision"`
-	// Source is "web", "extension" or "mcp". Corrections keep Source and IsReview.
+	// Source is "web", "extension" or "mcp". Corrections keep Source, IsReview
+	// and Interview.
 	Source   string `json:"source"`
 	IsReview bool   `json:"isReview"`
+	// Interview is true for an attempt worked as a timed mock interview in
+	// the extension's interview mode.
+	Interview bool `json:"interview"`
 	// Stated complexities, "" when not stated (see NormalizeComplexity).
 	TimeComplexity  string `json:"timeComplexity"`
 	SpaceComplexity string `json:"spaceComplexity"`

@@ -38,6 +38,48 @@
     ext.storage.local.set({ theme: themeSelect.value }).catch(() => show('The theme could not be saved.', true));
   });
 
+  // Timer settings are saved on change when valid; problem pages follow them at once.
+  const timerStatus = document.getElementById('timerStatus');
+  const interviewPlan = document.getElementById('interviewPlan');
+  const showPlan = minutes => {
+    const plan = lib.planPhases(minutes * 60000);
+    interviewPlan.textContent = `Default length; you can change it when you start. Phases: ${lib.INTERVIEW_PHASES.map((p, i) => `${p.label} ${plan[i] / 60000}`).join(', ')} min.`;
+  };
+  const timerInputs = Object.keys(lib.SETTINGS).map(name => document.getElementById(name));
+  const showSettings = stored => {
+    const values = lib.cleanSettings(stored);
+    for (const input of timerInputs) input.value = String(values[input.id]);
+    showPlan(values.interviewMinutes);
+  };
+  showSettings({});
+  ext.storage.local.get(Object.keys(lib.SETTINGS)).then(showSettings, () => {
+    timerStatus.textContent = 'Could not read the timer settings.';
+    timerStatus.className = 'error';
+  });
+  for (const input of timerInputs) {
+    input.addEventListener('change', () => {
+      const range = lib.SETTINGS[input.id];
+      const value = lib.validSetting(input.id, input.value);
+      if (value === null) {
+        timerStatus.textContent = `Enter a whole number from ${range.min} to ${range.max}.`;
+        timerStatus.className = 'error';
+        return;
+      }
+      if (input.id === 'interviewMinutes') showPlan(value);
+      ext.storage.local.set({ [input.id]: value }).then(
+        () => {
+          timerStatus.textContent = 'Saved.';
+          timerStatus.className = '';
+        },
+        () => {
+          timerStatus.textContent = 'The setting could not be saved.';
+          timerStatus.className = 'error';
+        },
+      );
+    });
+  }
+  document.getElementById('timers').addEventListener('submit', event => event.preventDefault());
+
   form.addEventListener('submit', event => {
     event.preventDefault();
     const origin = lib.normalizeOrigin(originInput.value);

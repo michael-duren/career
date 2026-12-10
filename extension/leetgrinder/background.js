@@ -139,6 +139,10 @@ async function readTimer(slug, patch = {}, rawSample = null, tabId = 0) {
   if (patch.nudged === true) timer.nudged = true;
   // Applied after the sample, so pausing keeps the time up to now.
   if (typeof patch.paused === 'boolean') timer = lib.setPaused(timer, patch.paused, now);
+  // Interview runs: start (with minutes), next phase, or end without logging.
+  if (patch.interview === 'start') timer = lib.startInterview(timer, patch.minutes, now);
+  if (patch.interview === 'next') timer = lib.nextPhase(timer, now);
+  if (patch.interview === 'end') timer = { ...timer, interview: null };
   await ext.storage.session.set({ [key]: timer });
   return timer;
 }
@@ -158,6 +162,15 @@ const restartTimer = (slug, manual) =>
     await ext.storage.session.set({ [key]: timer });
     return timer;
   });
+
+// validTimerPatch accepts a timer update from a content script. An interview
+// start carries its length in minutes, within the options page's range.
+function validTimerPatch(patch) {
+  if (!patch || typeof patch !== 'object') return false;
+  if (patch.interview === undefined) return true;
+  if (patch.interview === 'start') return lib.validSetting('interviewMinutes', patch.minutes) === patch.minutes;
+  return patch.interview === 'next' || patch.interview === 'end';
+}
 
 // fromProblemSite is true for content scripts on LeetCode or NeetCode.
 function fromProblemSite(sender) {
@@ -207,7 +220,7 @@ async function handle(message, sender) {
       if (!lib.validSlug(slug)) return { ok: false, status: 0, error: 'Invalid problem.' };
       return { ok: true, status: 200, data: await getTimer(slug, message.sample, sender.tab?.id ?? 0) };
     case 'timer:update':
-      if (!lib.validSlug(slug) || !message.patch || typeof message.patch !== 'object')
+      if (!lib.validSlug(slug) || !validTimerPatch(message.patch))
         return { ok: false, status: 0, error: 'Invalid timer update.' };
       return {
         ok: true,

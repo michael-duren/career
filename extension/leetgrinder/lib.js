@@ -208,14 +208,29 @@
   // prefillFrom is the log panel's prefill from a problem timer: active
   // minutes, the outcome they suggest (or outcome when given), open
   // minutes, and whether help was opened.
-  function prefillFrom(timer, now, outcome) {
+  // An interview run prefills its own time instead, with interview set; it
+  // suggests solved when the run fit its length.
+  function prefillFrom(timer, now, outcome, nudgeMinutes = NUDGE_MINUTES) {
     const t = timer && typeof timer === 'object' ? timer : { startedAt: now, activeMs: 0 };
+    const iv = t.interview;
+    if (iv) {
+      const ms = interviewElapsed(iv, now);
+      return {
+        outcome: outcome || (ms <= iv.totalMs ? 'solved' : 'struggled'),
+        minutes: minutesFromMs(ms),
+        openMinutes: elapsedMinutes(openedAt(t), now),
+        assisted: Boolean(t.assisted),
+        interview: true,
+        interviewMinutes: Math.round(iv.totalMs / 60000),
+      };
+    }
     const minutes = activeMinutes(t, now);
     return {
-      outcome: outcome || inferOutcome(minutes),
+      outcome: outcome || inferOutcome(minutes, nudgeMinutes),
       minutes,
       openMinutes: elapsedMinutes(openedAt(t), now),
       assisted: Boolean(t.assisted),
+      interview: false,
     };
   }
 
@@ -282,7 +297,8 @@
     // Both are optional, so the payload works with servers that predate them.
     if (
       (a.wantsReview !== undefined && typeof a.wantsReview !== 'boolean') ||
-      (a.approach !== undefined && !APPROACHES.includes(a.approach))
+      (a.approach !== undefined && !APPROACHES.includes(a.approach)) ||
+      (a.interview !== undefined && typeof a.interview !== 'boolean')
     )
       return 'Invalid attempt.';
     if (typeof a.notes !== 'string' || [...a.notes].length > MAX_NOTES || a.notes.includes('\u0000'))
@@ -329,6 +345,7 @@
     // accept the attempt.
     if (fields.wantsReview) a.wantsReview = true;
     if (fields.approach) a.approach = fields.approach;
+    if (fields.interview) a.interview = true;
     for (const { name } of CORRECTNESS_FIELDS) if (fields[name]) a[name] = fields[name];
     const meta = cleanMetadata(fields.problem);
     if (meta) a.problem = meta;
@@ -502,10 +519,12 @@
   // setPaused pauses or resumes a timer from the banner's pause button.
   // Resuming moves creditedTo to now, so no tab's next sample credits time
   // from before the resume.
+  // An interview run holds while paused.
   function setPaused(timer, paused, now) {
-    if (paused) return { ...timer, paused: true };
+    const interview = timer.interview ? { interview: holdInterview(timer.interview, paused, now) } : {};
+    if (paused) return { ...timer, ...interview, paused: true };
     const creditedTo = Number.isFinite(timer.creditedTo) ? Math.max(timer.creditedTo, now) : now;
-    return { ...timer, paused: false, creditedTo };
+    return { ...timer, ...interview, paused: false, creditedTo };
   }
 
   // newTimer is a running timer that starts now with no active time.
@@ -588,8 +607,8 @@
   }
 
   // inferOutcome prefills the confirm panel after an Accepted submission.
-  function inferOutcome(minutes) {
-    return minutes <= NUDGE_MINUTES ? 'solved' : 'struggled';
+  function inferOutcome(minutes, nudgeMinutes = NUDGE_MINUTES) {
+    return minutes <= nudgeMinutes ? 'solved' : 'struggled';
   }
 
   // Open problem pages refresh lastSeenAt every 30 seconds. A timer whose
@@ -604,9 +623,224 @@
     return now - seen > TIMER_IDLE_MS || now - openedAt(timer) > TIMER_MAX_AGE_MS;
   }
 
-  function shouldNudge(timer, now) {
-    return Boolean(timer) && !timer.nudged && activeMs(timer, now) >= NUDGE_MINUTES * 60000;
+  // shouldNudge is true once the timer has nudgeMinutes of active time and
+  // has not nudged yet. An interview run has its own phases and never nudges.
+  function shouldNudge(timer, now, nudgeMinutes = NUDGE_MINUTES) {
+    return Boolean(timer) && !timer.nudged && !timer.interview && activeMs(timer, now) >= nudgeMinutes * 60000;
   }
+
+  // ---- Settings ------------------------------------------------------------
+
+  // SETTINGS are the timer settings on the options page, kept in
+  // storage.local: the nudge after this many active minutes, and the
+  // default length of an interview run.
+  const SETTINGS = {
+    nudgeMinutes: { min: 5, max: 120, fallback: NUDGE_MINUTES },
+    interviewMinutes: { min: 15, max: 90, fallback: 35 },
+  };
+
+  // validSetting is value when it is a whole number in the setting's range,
+  // else null.
+  function validSetting(name, value) {
+    const range = SETTINGS[name];
+    const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+    return range && Number.isInteger(n) && n >= range.min && n <= range.max ? n : null;
+  }
+
+  // cleanSettings reads stored settings, using each default where a value
+  // is missing or out of range.
+  function cleanSettings(stored) {
+    const out = {};
+    for (const [name, range] of Object.entries(SETTINGS))
+      out[name] = validSetting(name, stored && stored[name]) ?? range.fallback;
+    return out;
+  }
+
+  // ---- Interview mode ------------------------------------------------------
+
+  // INTERVIEW_PHASES split a mock interview's time by weight, never below a
+  // floor in minutes. At 35 minutes they are 5, 8, 12, 7 and 3.
+  const INTERVIEW_PHASES = [
+    {
+      id: 'understand',
+      label: 'Understand',
+      weight: 5,
+      floor: 2,
+      cue: 'Read the problem out loud and say exactly what you return. Ask about the constraints: size of n, duplicates, negatives, empty input, sorted? Work 2–3 inputs by hand, one of them an edge case.',
+    },
+    {
+      id: 'approach',
+      label: 'Approach',
+      weight: 8,
+      floor: 3,
+      cue: "Brute force first, then improve it. Talk through the pseudo code and state its time and space complexity. Get the interviewer's buy-in before you type.",
+    },
+    {
+      id: 'code',
+      label: 'Code',
+      weight: 12,
+      floor: 5,
+      cue: 'Code what you just said. If the plan breaks, say so out loud instead of quietly redesigning.',
+    },
+    {
+      id: 'trace',
+      label: 'Trace',
+      weight: 7,
+      floor: 3,
+      cue: 'Pick 1–2 interesting inputs: the easy case rarely finds the bug. Walk the interviewer through the CODE as written, line by line, saying what each variable holds. Not the pseudo code, not what you meant it to do.',
+    },
+    {
+      id: 'wrap',
+      label: 'Wrap up',
+      weight: 3,
+      floor: 1,
+      cue: 'Final time and space complexity. Edge cases you missed. Follow-ups: bigger input, streaming, other trade-offs.',
+    },
+  ];
+
+  // allocate splits units whole units across items by weight, giving each at
+  // least its floor (in units). Shares under their floor are fixed at the
+  // floor and the rest re-split; leftover units after rounding down go to
+  // the largest remainders, ties to the heavier item. When the floors alone
+  // exceed units, the floors are returned.
+  function allocate(units, items) {
+    const floors = items.map(item => item.floor);
+    if (units <= floors.reduce((a, b) => a + b, 0)) return floors;
+    const fixed = items.map(() => false);
+    let remaining = units;
+    for (let changed = true; changed;) {
+      changed = false;
+      const weight = items.reduce((sum, item, i) => (fixed[i] ? sum : sum + item.weight), 0);
+      for (let i = 0; i < items.length; i++) {
+        if (!fixed[i] && remaining * items[i].weight < floors[i] * weight) {
+          fixed[i] = changed = true;
+          remaining -= floors[i];
+        }
+      }
+    }
+    const free = items.map((_, i) => i).filter(i => !fixed[i]);
+    const weight = free.reduce((sum, i) => sum + items[i].weight, 0);
+    const out = floors.slice();
+    let left = remaining;
+    const rest = [];
+    for (const i of free) {
+      out[i] = Math.floor((remaining * items[i].weight) / weight);
+      left -= out[i];
+      rest.push({ i, r: (remaining * items[i].weight) % weight });
+    }
+    rest.sort((a, b) => b.r - a.r || items[b.i].weight - items[a.i].weight);
+    for (let k = 0; k < left; k++) out[rest[k].i] += 1;
+    return out;
+  }
+
+  // planPhases splits totalMs across the phases from index from on, in whole
+  // unitMs (a minute for the plan shown before a run, a second for a re-plan
+  // mid-run). It returns milliseconds per phase.
+  function planPhases(totalMs, from = 0, unitMs = 60000) {
+    const phases = INTERVIEW_PHASES.slice(from);
+    const units = Math.max(0, Math.floor(totalMs / unitMs));
+    const items = phases.map(p => ({ weight: p.weight, floor: Math.ceil((p.floor * 60000) / unitMs) }));
+    return allocate(units, items).map(u => u * unitMs);
+  }
+
+  // startInterview starts an interview run of minutes on the timer at now.
+  // Interview time is wall-clock time, since most phases are talking, and
+  // holds only while the timer is paused. starts holds the run's elapsed
+  // time when each phase reached began.
+  function startInterview(timer, minutes, now) {
+    return {
+      ...timer,
+      interview: {
+        totalMs: minutes * 60000,
+        startedAt: now,
+        heldMs: 0,
+        heldAt: timer.paused ? now : null,
+        starts: [0],
+        finishedMs: null,
+      },
+    };
+  }
+
+  // interviewElapsed is the run's time at now, leaving out paused stretches.
+  function interviewElapsed(iv, now) {
+    if (Number.isFinite(iv.finishedMs)) return iv.finishedMs;
+    const end = Number.isFinite(iv.heldAt) ? iv.heldAt : now;
+    return Math.max(0, end - iv.startedAt - iv.heldMs);
+  }
+
+  // nextPhase moves the run to its next phase, or finishes it from the last.
+  // The phases after the one entered re-split the time that is left.
+  function nextPhase(timer, now) {
+    const iv = timer.interview;
+    if (!iv || Number.isFinite(iv.finishedMs)) return timer;
+    const elapsed = interviewElapsed(iv, now);
+    if (iv.starts.length < INTERVIEW_PHASES.length)
+      return { ...timer, interview: { ...iv, starts: [...iv.starts, elapsed] } };
+    return { ...timer, interview: { ...iv, finishedMs: elapsed } };
+  }
+
+  // holdInterview pauses or resumes a run with the timer's pause button.
+  function holdInterview(iv, paused, now) {
+    if (!iv) return iv;
+    if (paused) return Number.isFinite(iv.heldAt) ? iv : { ...iv, heldAt: now };
+    if (!Number.isFinite(iv.heldAt)) return iv;
+    return { ...iv, heldMs: iv.heldMs + Math.max(0, now - iv.heldAt), heldAt: null };
+  }
+
+  // interviewView describes a run at now for the banner and the interview
+  // panel. The current phase's budget is its share of the time left when it
+  // began; segments are the phases done (as long as they took), the current
+  // one and the plan for the rest. leftMs is negative once over budget.
+  function interviewView(iv, now) {
+    if (!iv || !Array.isArray(iv.starts) || iv.starts.length === 0) return null;
+    const elapsedMs = interviewElapsed(iv, now);
+    const index = Math.min(iv.starts.length, INTERVIEW_PHASES.length) - 1;
+    const phase = INTERVIEW_PHASES[index];
+    const phaseStart = iv.starts[index];
+    const plan = planPhases(iv.totalMs - phaseStart, index, 1000);
+    const end = Number.isFinite(iv.finishedMs) ? iv.finishedMs : elapsedMs;
+    const segments = INTERVIEW_PHASES.map((p, i) => {
+      if (i < index) return { label: p.label, ms: iv.starts[i + 1] - iv.starts[i], state: 'done' };
+      if (i === index && Number.isFinite(iv.finishedMs))
+        return { label: p.label, ms: iv.finishedMs - phaseStart, state: 'done' };
+      return { label: p.label, ms: plan[i - index], state: i === index ? 'current' : 'next' };
+    });
+    return {
+      index,
+      count: INTERVIEW_PHASES.length,
+      label: phase.label,
+      cue: phase.cue,
+      budgetMs: plan[0],
+      leftMs: plan[0] - (end - phaseStart),
+      elapsedMs,
+      totalMs: iv.totalMs,
+      last: index === INTERVIEW_PHASES.length - 1,
+      finished: Number.isFinite(iv.finishedMs),
+      segments,
+    };
+  }
+
+  // formatLeft shows a phase's time left, or how far over it is.
+  function formatLeft(ms) {
+    return ms >= 0 ? `${formatClock(ms)} left` : `${formatClock(-ms + 999)} over`;
+  }
+
+  // HOW_TO_SOLVE are the prompts behind the banner's How to solve button.
+  const HOW_TO_SOLVE = [
+    "What is the unknown? Say out loud exactly what I'm returning. Work 2–3 examples by hand.",
+    'Have I seen a problem with the same unknown? Which pattern does this remind me of?',
+    'Did I use all the data? An unused constraint (sorted, the size of n, a value range) is probably the key.',
+    'Solve a simpler version. Try a smaller n, drop one constraint, or start with the brute force.',
+    'Work backwards. If I already had the answer, what would the step just before it look like?',
+  ];
+
+  // DEBUG_STEPS are the steps behind the banner's Debug button.
+  const DEBUG_STEPS = [
+    'Stop guessing. Take the smallest input that fails.',
+    'Make a table: a column for each variable and data structure, a row for each line that runs.',
+    'Go through the code as written, line by line, not what you meant it to do. For each line, write down what it executes and what is in memory after it.',
+    'The bug is on the first row where memory differs from what you expected. Fix that line, then trace the same input again.',
+  ];
 
   // normalizeOrigin accepts https origins, or plain http only on loopback,
   // so the API token never crosses the network unencrypted.
@@ -657,6 +891,7 @@
     if (a.problem !== undefined) out.problem = a.problem;
     if (a.wantsReview !== undefined && a.wantsReview !== false) out.wantsReview = a.wantsReview;
     if (a.approach !== undefined && a.approach !== '') out.approach = a.approach;
+    if (a.interview !== undefined && a.interview !== false) out.interview = a.interview;
     if (attemptProblem(out)) return null;
     if (out.problem !== undefined) out.problem = cleanMetadata(out.problem);
     out.timeComplexity = normalizeComplexity(out.timeComplexity);
@@ -1002,6 +1237,20 @@
     inferOutcome,
     shouldNudge,
     timerExpired,
+    SETTINGS,
+    validSetting,
+    cleanSettings,
+    INTERVIEW_PHASES,
+    allocate,
+    planPhases,
+    startInterview,
+    interviewElapsed,
+    nextPhase,
+    holdInterview,
+    interviewView,
+    formatLeft,
+    HOW_TO_SOLVE,
+    DEBUG_STEPS,
     normalizeOrigin,
     originPattern,
     validToken,

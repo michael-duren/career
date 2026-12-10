@@ -94,10 +94,12 @@ button.primary:hover {
   border-color: var(--ink-hover);
   background: var(--ink-hover);
 }
-#status {
+#status,
+#timerStatus {
   min-height: 1.6em;
   margin: 0;
 }
-#status.error {
+#status.error,
+#timerStatus.error {
   color: var(--accent);
 }

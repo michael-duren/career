@@ -202,6 +202,14 @@ func TestProblemHistoryShowsLatestAndBest(t *testing.T) {
 	if !strings.Contains(html, `>Latest</span>`) || strings.Contains(html, `>Best</span>`) {
 		t.Error("equal best and latest should show only the latest")
 	}
+	if strings.Contains(html, "Mock interview") {
+		t.Error("a practice attempt should not say mock interview")
+	}
+	mock := attempt("two-sum", "solved", 30, false, now)
+	mock.Interview = true
+	if html = render(State{Attempts: []Attempt{mock}}); !strings.Contains(html, "· Mock interview") {
+		t.Error("an interview attempt should say mock interview")
+	}
 }
 
 // checkFailedNewPicks checks that a failed plan says so instead of

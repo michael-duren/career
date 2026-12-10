@@ -168,6 +168,9 @@ type leetgrinderAPIAttemptInput struct {
 	// "optimal", "suboptimal", or "" (not stated).
 	WantsReview bool   `json:"wantsReview"`
 	Approach    string `json:"approach"`
+	// Interview is true when the extension timed the attempt as a mock
+	// interview.
+	Interview bool `json:"interview"`
 	// Problem is optional LeetCode metadata read by the extension.
 	Problem *leetgrinder.ProblemMetadata `json:"problem"`
 	// Mode and Missed come from the MCP tool only; the extension API logs
@@ -185,7 +188,7 @@ func newLeetgrinderAttempt(input leetgrinderAPIAttemptInput, source string) (lee
 	}
 	attempt := leetgrinder.Attempt{Correctness: input.Correctness, ID: input.ID, ProblemSlug: input.ProblemSlug, Outcome: input.Outcome, Minutes: input.Minutes, Assisted: input.Assisted, Notes: input.Notes, Source: source,
 		TimeComplexity: input.TimeComplexity, SpaceComplexity: input.SpaceComplexity, Code: input.Code, CodeLanguage: input.CodeLanguage, WantsReview: input.WantsReview, Approach: input.Approach,
-		Mode: input.Mode, Missed: input.Missed}
+		Mode: input.Mode, Missed: input.Missed, Interview: input.Interview}
 	switch err := attempt.NormalizeDetails(); {
 	case errors.Is(err, leetgrinder.ErrComplexityRequired), errors.Is(err, leetgrinder.ErrComplexityFormat):
 		return leetgrinder.Attempt{}, 422, err.Error() + "."

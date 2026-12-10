@@ -29,6 +29,19 @@
         </div>
         <p id="status" role="status"></p>
       </form>
+      <form id="timers">
+        <label>
+          <span class="field-label">Nudge after (active minutes)</span>
+          <input id="nudgeMinutes" type="number" min="5" max="120" step="1" required />
+          <span class="muted small">Offers to log the problem as unfinished. Also the line between Solved and Struggled in the prefill.</span>
+        </label>
+        <label>
+          <span class="field-label">Mock interview length (minutes)</span>
+          <input id="interviewMinutes" type="number" min="15" max="90" step="1" required />
+          <span class="muted small" id="interviewPlan"></span>
+        </label>
+        <p id="timerStatus" role="status"></p>
+      </form>
       <form id="appearance">
         <label>
           <span class="field-label">Theme</span>

@@ -13,7 +13,7 @@ import (
 	"github.com/michael-duren/career-strategy/internal/leetgrinder"
 )
 
-const leetgrinderAttemptColumns = "id,problem_slug,outcome,minutes,assisted,notes,created_at,revision,source,is_review,time_complexity,space_complexity,code,code_language,wants_review,approach,marked_at,claim,invariant,correctness_initially,after_step,therefore,termination,mode,missed,spot_check,revised_time,revised_space,revised_at"
+const leetgrinderAttemptColumns = "id,problem_slug,outcome,minutes,assisted,notes,created_at,revision,source,is_review,time_complexity,space_complexity,code,code_language,wants_review,approach,marked_at,claim,invariant,correctness_initially,after_step,therefore,termination,mode,missed,spot_check,revised_time,revised_space,revised_at,interview"
 
 // DeleteLeetgrinderAttempt deletes attempt id of problem slug.
 func (s *Store) DeleteLeetgrinderAttempt(ctx context.Context, slug, id string) error {
@@ -45,7 +45,7 @@ func (s *Store) LeetgrinderAttemptCount(ctx context.Context) (int, error) {
 func scanLeetgrinderAttempt(row interface{ Scan(dest ...any) error }) (leetgrinder.Attempt, error) {
 	var a leetgrinder.Attempt
 	var revisedAt sql.NullTime
-	err := row.Scan(&a.ID, &a.ProblemSlug, &a.Outcome, &a.Minutes, &a.Assisted, &a.Notes, &a.CreatedAt, &a.Revision, &a.Source, &a.IsReview, &a.TimeComplexity, &a.SpaceComplexity, &a.Code, &a.CodeLanguage, &a.WantsReview, &a.Approach, &a.MarkedAt, &a.Claim, &a.Invariant, &a.Initially, &a.AfterStep, &a.Therefore, &a.Termination, &a.Mode, &a.Missed, &a.SpotCheck, &a.RevisedTime, &a.RevisedSpace, &revisedAt)
+	err := row.Scan(&a.ID, &a.ProblemSlug, &a.Outcome, &a.Minutes, &a.Assisted, &a.Notes, &a.CreatedAt, &a.Revision, &a.Source, &a.IsReview, &a.TimeComplexity, &a.SpaceComplexity, &a.Code, &a.CodeLanguage, &a.WantsReview, &a.Approach, &a.MarkedAt, &a.Claim, &a.Invariant, &a.Initially, &a.AfterStep, &a.Therefore, &a.Termination, &a.Mode, &a.Missed, &a.SpotCheck, &a.RevisedTime, &a.RevisedSpace, &revisedAt, &a.Interview)
 	a.RevisedAt = revisedAt.Time
 	return a, err
 }
@@ -320,10 +320,10 @@ func (s *Store) SaveLeetgrinderAttemptWithProblem(ctx context.Context, a leetgri
 func insertLeetgrinderAttempt(ctx context.Context, tx *sql.Tx, a leetgrinder.Attempt) (leetgrinder.Attempt, error) {
 	// is_review is decided here: the problem has an attempt on an earlier
 	// local day in the settings time zone.
-	_, err := tx.ExecContext(ctx, `INSERT INTO leetgrinder_attempts(id,problem_slug,outcome,minutes,assisted,notes,revision,source,is_review,time_complexity,space_complexity,code,code_language,wants_review,approach,claim,invariant,correctness_initially,after_step,therefore,termination,mode,missed,spot_check)
+	_, err := tx.ExecContext(ctx, `INSERT INTO leetgrinder_attempts(id,problem_slug,outcome,minutes,assisted,notes,revision,source,is_review,time_complexity,space_complexity,code,code_language,wants_review,approach,claim,invariant,correctness_initially,after_step,therefore,termination,mode,missed,spot_check,interview)
 VALUES($1,$2,$3,$4,$5,$6,$7,$8,EXISTS (SELECT 1 FROM leetgrinder_attempts b, leetgrinder_settings s WHERE s.id=1 AND b.problem_slug=$2
-	AND (b.created_at AT TIME ZONE s.timezone)::date < (clock_timestamp() AT TIME ZONE s.timezone)::date),$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) ON CONFLICT(id) DO NOTHING`,
-		a.ID, a.ProblemSlug, a.Outcome, a.Minutes, a.Assisted, a.Notes, uuid.NewString(), a.Source, a.TimeComplexity, a.SpaceComplexity, a.Code, a.CodeLanguage, a.WantsReview, a.Approach, a.Claim, a.Invariant, a.Initially, a.AfterStep, a.Therefore, a.Termination, a.Mode, a.Missed, a.SpotCheck)
+	AND (b.created_at AT TIME ZONE s.timezone)::date < (clock_timestamp() AT TIME ZONE s.timezone)::date),$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) ON CONFLICT(id) DO NOTHING`,
+		a.ID, a.ProblemSlug, a.Outcome, a.Minutes, a.Assisted, a.Notes, uuid.NewString(), a.Source, a.TimeComplexity, a.SpaceComplexity, a.Code, a.CodeLanguage, a.WantsReview, a.Approach, a.Claim, a.Invariant, a.Initially, a.AfterStep, a.Therefore, a.Termination, a.Mode, a.Missed, a.SpotCheck, a.Interview)
 	if err != nil {
 		return leetgrinder.Attempt{}, err
 	}
@@ -344,7 +344,7 @@ func sameAttempt(saved, a *leetgrinder.Attempt) bool {
 	return saved.ProblemSlug == a.ProblemSlug && saved.Outcome == a.Outcome && saved.Minutes == a.Minutes && saved.Assisted == a.Assisted && saved.Notes == a.Notes && saved.Source == a.Source &&
 		saved.TimeComplexity == a.TimeComplexity && saved.SpaceComplexity == a.SpaceComplexity && saved.Code == a.Code && saved.CodeLanguage == a.CodeLanguage &&
 		saved.WantsReview == a.WantsReview && saved.Approach == a.Approach && saved.Correctness == a.Correctness &&
-		saved.Mode == a.Mode && saved.Missed == a.Missed
+		saved.Mode == a.Mode && saved.Missed == a.Missed && saved.Interview == a.Interview
 }
 
 // prepareLeetgrinderAttempt validates and normalizes an attempt to save, and

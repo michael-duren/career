@@ -172,7 +172,7 @@ func TestLeetgrinderExtensionAPI(t *testing.T) {
 	if w = api("POST", "/api/leetgrinder/attempts", plain, conflict); w.Code != 409 {
 		t.Fatalf("reused id: %d %s", w.Code, w.Body.String())
 	}
-	review := map[string]any{"id": uuid.NewString(), "problemSlug": "valid-anagram", "outcome": "unfinished", "minutes": 25, "assisted": true, "notes": "", "isReview": true, "wantsReview": true, "approach": "suboptimal"}
+	review := map[string]any{"id": uuid.NewString(), "problemSlug": "valid-anagram", "outcome": "unfinished", "minutes": 25, "assisted": true, "notes": "", "isReview": true, "wantsReview": true, "approach": "suboptimal", "interview": true}
 	if w = api("POST", "/api/leetgrinder/attempts", plain, review); w.Code != 200 {
 		t.Fatalf("review save: %d %s", w.Code, w.Body.String())
 	}
@@ -183,6 +183,17 @@ func TestLeetgrinderExtensionAPI(t *testing.T) {
 	}
 	if !state.Attempts[0].WantsReview || state.Attempts[0].Approach != leetgrinder.ApproachSuboptimal || state.Attempts[1].WantsReview || state.Attempts[1].Approach != "" {
 		t.Fatalf("self-assessment: %+v", state.Attempts)
+	}
+	if !state.Attempts[0].Interview || state.Attempts[1].Interview {
+		t.Fatalf("interview flag: %+v", state.Attempts)
+	}
+	// A retry is the same attempt only with the same interview flag.
+	if w = api("POST", "/api/leetgrinder/attempts", plain, review); w.Code != 200 {
+		t.Fatalf("interview retry: %d %s", w.Code, w.Body.String())
+	}
+	review["interview"] = false
+	if w = api("POST", "/api/leetgrinder/attempts", plain, review); w.Code != 409 {
+		t.Fatalf("interview retry changed: %d %s", w.Code, w.Body.String())
 	}
 	// An attempt on any problem is saved, with its metadata.
 	other := map[string]any{"id": uuid.NewString(), "problemSlug": "min-cost-to-connect-all-points-ii", "outcome": "unfinished", "minutes": 40, "assisted": false, "notes": "",
