@@ -74,13 +74,15 @@
   });
 
   // settings are the options page's timer settings (see lib.cleanSettings).
+  // settingsReady settles once they are read, so the first nudge and
+  // prefill use the learner's values rather than the defaults.
   let settings = lib.cleanSettings({});
-  ext.storage.local.get(Object.keys(lib.SETTINGS)).then(
+  const settingsReady = ext.storage.local.get(Object.keys(lib.SETTINGS)).then(
     stored => {
       settings = lib.cleanSettings(stored);
     },
-    () => {
-      // Without storage the defaults stay.
+    error => {
+      console.warn('Leetgrinder: timer settings could not be read; using the defaults.', error);
     },
   );
   ext.storage.onChanged.addListener((changes, area) => {
@@ -215,6 +217,7 @@
     // The site re-renders the title; put the banner back if it was removed.
     showBanner(state, found);
     const res = await heartbeat;
+    await settingsReady;
     if (
       found.status !== 'ok' ||
       !res.ok ||
@@ -245,6 +248,7 @@
     // Accepted ends the nudge window even if the panel is dismissed or the
     // app is unreachable.
     const res = await send({ type: 'timer:update', slug: state.slug, patch: { nudged: true } });
+    await settingsReady;
     if (current !== state || busy() || manualOpen()) return;
     if (found.status === 'error') {
       showError(`Accepted, but Leetgrinder could not be reached: ${found.error}`, submissionId);
@@ -278,6 +282,7 @@
     const found = await state.lookup;
     if (blocked() || found.status !== 'ok') return;
     const res = await send({ type: 'timer:get', slug: state.slug });
+    await settingsReady;
     if (blocked()) return;
     showPanel(
       state,
@@ -506,8 +511,17 @@
   }
 
   // restartClock starts the problem's timer over at 0:00, running (see
-  // lib.restartTimer). send updates the clock from the new timer.
+  // lib.restartTimer). send updates the clock from the new timer. A restart
+  // ends an interview run, so it asks first while one is going.
   async function restartClock(slug) {
+    const snap = timerSnapshot && timerSnapshot.slug === slug ? timerSnapshot.timer : null;
+    const iv = snap && snap.interview;
+    if (
+      iv &&
+      !Number.isFinite(iv.finishedMs) &&
+      !window.confirm('Restarting the timer ends this mock interview. Restart?')
+    )
+      return;
     await send({ type: 'timer:restart', slug, manual: true });
   }
 
@@ -761,7 +775,12 @@
     close.addEventListener('click', closeUI);
     end.addEventListener('click', async () => {
       if (!window.confirm('End this mock interview? Nothing is logged.')) return;
-      await send({ type: 'timer:update', slug, patch: { interview: 'end' } });
+      const res = await send({ type: 'timer:update', slug, patch: { interview: 'end' } });
+      if (!res.ok) {
+        status.className = 'status error';
+        status.textContent = res.error || 'The interview did not end.';
+        return;
+      }
       closeUI();
     });
     const view = () =>
@@ -772,7 +791,10 @@
       const before = view();
       if (!before) return closeUI();
       if (!before.finished) {
+        // One press moves one phase, however fast it is clicked.
+        next.disabled = true;
         const res = await send({ type: 'timer:update', slug, patch: { interview: 'next' } });
+        next.disabled = false;
         if (!res.ok) {
           status.className = 'status error';
           status.textContent = res.error || 'The interview did not move on.';
@@ -830,6 +852,7 @@
     const later = el('button', { type: 'button', text: 'Keep going' });
     unfinished.addEventListener('click', async () => {
       const res = await send({ type: 'timer:get', slug });
+      await settingsReady;
       showPanel(
         state,
         info,

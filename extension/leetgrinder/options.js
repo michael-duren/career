@@ -60,8 +60,9 @@
     input.addEventListener('change', () => {
       const range = lib.SETTINGS[input.id];
       const value = lib.validSetting(input.id, input.value);
+      input.setAttribute('aria-invalid', String(value === null));
       if (value === null) {
-        timerStatus.textContent = `Enter a whole number from ${range.min} to ${range.max}.`;
+        timerStatus.textContent = `Enter a whole number from ${range.min} to ${range.max}. Not saved.`;
         timerStatus.className = 'error';
         return;
       }

@@ -188,3 +188,29 @@ func checkAttemptValidation(t *testing.T, s *Store, input, corrected leetgrinder
 		t.Fatalf("unfinished without complexity: %v", err)
 	}
 }
+
+func TestLeetgrinderInterviewFlag(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	input := leetgrinder.Attempt{ID: uuid.NewString(), ProblemSlug: "two-sum", Outcome: "solved", Minutes: 31, Source: "extension", Interview: true, TimeComplexity: "O(n)", SpaceComplexity: "O(n)"}
+	saved, err := s.SaveLeetgrinderAttempt(ctx, input, "")
+	if err != nil || !saved.Interview {
+		t.Fatalf("saved %+v %v", saved, err)
+	}
+	again, err := s.SaveLeetgrinderAttempt(ctx, input, "")
+	if err != nil || again.Revision != saved.Revision {
+		t.Fatalf("retry %+v %v", again, err)
+	}
+	changed := input
+	changed.Interview = false
+	if _, err = s.SaveLeetgrinderAttempt(ctx, changed, ""); !errors.Is(err, ErrConflict) {
+		t.Fatalf("retry with another interview flag: %v", err)
+	}
+	// A web correction never carries the flag; the attempt keeps it.
+	correction := saved
+	correction.Interview, correction.Minutes = false, 35
+	corrected, err := s.SaveLeetgrinderAttempt(ctx, correction, saved.Revision)
+	if err != nil || corrected.Minutes != 35 || !corrected.Interview {
+		t.Fatalf("corrected %+v %v", corrected, err)
+	}
+}

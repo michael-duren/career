@@ -345,6 +345,8 @@
     // accept the attempt.
     if (fields.wantsReview) a.wantsReview = true;
     if (fields.approach) a.approach = fields.approach;
+    // The app must know interview (migration 044): its API refuses unknown
+    // fields, so it is sent only when set.
     if (fields.interview) a.interview = true;
     for (const { name } of CORRECTNESS_FIELDS) if (fields[name]) a[name] = fields[name];
     const meta = cleanMetadata(fields.problem);
@@ -544,8 +546,8 @@
   // restartTimer is the timer that replaces previous at now. After an attempt
   // is logged it is already nudged: the learner just finished. The banner's
   // restart button (manual) starts the same attempt over at 0:00, running
-  // and nudging again at 25 minutes, but keeps a hint or solution already
-  // seen on a live timer.
+  // and nudging again at the nudge time, but keeps a hint or solution
+  // already seen on a live timer. Either way an interview run ends.
   function restartTimer(previous, now, manual = false) {
     if (!manual) return newTimer(now, true);
     const live = !timerExpired(previous, now);
@@ -747,7 +749,10 @@
   // Interview time is wall-clock time, since most phases are talking, and
   // holds only while the timer is paused. starts holds the run's elapsed
   // time when each phase reached began.
+  // A run already going is kept, so a second tab or a double click cannot
+  // reset it.
   function startInterview(timer, minutes, now) {
+    if (timer.interview) return timer;
     return {
       ...timer,
       interview: {
@@ -759,6 +764,26 @@
         finishedMs: null,
       },
     };
+  }
+
+  // freshTimer replaces an expired timer at now. An interview run within the
+  // timer's maximum age carries over, since its time is wall-clock: a closed
+  // tab or a sleeping laptop does not end it. A held run stays held.
+  function freshTimer(stored, now) {
+    const timer = newTimer(now);
+    const iv = stored && stored.interview;
+    if (!iv || !Number.isFinite(iv.startedAt) || now - iv.startedAt > TIMER_MAX_AGE_MS) return timer;
+    return { ...timer, paused: Number.isFinite(iv.heldAt), interview: iv };
+  }
+
+  // validTimerPatch accepts a timer update from a content script. An
+  // interview start carries its length in minutes, within the options page's
+  // range.
+  function validTimerPatch(patch) {
+    if (!patch || typeof patch !== 'object') return false;
+    if (patch.interview === undefined) return true;
+    if (patch.interview === 'start') return validSetting('interviewMinutes', patch.minutes) === patch.minutes;
+    return patch.interview === 'next' || patch.interview === 'end';
   }
 
   // interviewElapsed is the run's time at now, leaving out paused stretches.
@@ -1244,6 +1269,8 @@
     allocate,
     planPhases,
     startInterview,
+    freshTimer,
+    validTimerPatch,
     interviewElapsed,
     nextPhase,
     holdInterview,
