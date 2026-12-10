@@ -117,6 +117,9 @@ test('cleanAttempt', () => {
     const plain = lib.cleanAttempt({ ...good, ...unset });
     assert.ok(!('wantsReview' in plain) && !('approach' in plain), JSON.stringify(unset));
   }
+  // The interview flag is sent only when set, for servers that predate it.
+  assert.equal(lib.cleanAttempt({ ...good, interview: true }).interview, true);
+  assert.ok(!('interview' in lib.cleanAttempt({ ...good, interview: false })));
   assert.equal(cleaned.spaceComplexity, 'O(n²)');
   assert.equal(cleaned.code, '');
   for (const bad of [
@@ -131,6 +134,7 @@ test('cleanAttempt', () => {
     { isReview: undefined },
     { wantsReview: 'yes' },
     { approach: 'brute-force' },
+    { interview: 'yes' },
     { notes: 'a'.repeat(2001) },
     { notes: 'a\u0000b' },
   ]) {
@@ -607,16 +611,29 @@ test('prefillFrom', () => {
   const now = 10_000_000;
   // Opened before the current attempt's timer started (a carried-over visit).
   const timer = { startedAt: now - 35 * 60000, openedAt: now - 40 * 60000, activeMs: 30 * 60000, assisted: true };
-  assert.deepEqual(lib.prefillFrom(timer, now), { outcome: 'struggled', minutes: 30, openMinutes: 40, assisted: true });
+  assert.deepEqual(lib.prefillFrom(timer, now), {
+    outcome: 'struggled',
+    minutes: 30,
+    openMinutes: 40,
+    assisted: true,
+    interview: false,
+  });
   assert.deepEqual(lib.prefillFrom({ ...timer, activeMs: 10 * 60000, assisted: false }, now), {
     outcome: 'solved',
     minutes: 10,
     openMinutes: 40,
     assisted: false,
+    interview: false,
   });
   assert.equal(lib.prefillFrom(timer, now, 'unfinished').outcome, 'unfinished');
   // Without a timer (the app or worker unreachable) the panel still opens.
-  assert.deepEqual(lib.prefillFrom(null, now), { outcome: 'solved', minutes: 1, openMinutes: 1, assisted: false });
+  assert.deepEqual(lib.prefillFrom(null, now), {
+    outcome: 'solved',
+    minutes: 1,
+    openMinutes: 1,
+    assisted: false,
+    interview: false,
+  });
 });
 
 test('codeSource', () => {

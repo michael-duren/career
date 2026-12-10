@@ -1,8 +1,8 @@
 // Isolated-world content script on leetcode.com and neetcode.io. It tracks
 // the open problem (by its LeetCode slug, or neetcode-{slug} for a NeetCode
 // problem with no LeetCode match, which is what the app knows),
-// keeps its timer (via the background worker), and shows the confirm panel
-// and the 25-minute nudge. It never talks to the app directly and builds all
+// keeps its timer (via the background worker), and shows the confirm panel,
+// the nudge, interview mode and the How to solve and Debug reminders. It never talks to the app directly and builds all
 // UI with DOM APIs and textContent, never HTML strings.
 (() => {
   'use strict';
@@ -22,7 +22,9 @@
   // once read; known is the metadata NeetCode's slug table has, if any.
   let current = null;
   let lastPath = '';
-  // ui is the mounted panel: {host, root, locked, panel, saved}. A locked
+  // ui is the mounted panel: {host, root, locked, panel, saved, side,
+  // refresh}. side names a reminder or interview panel, and refresh updates
+  // an open interview panel each second. A locked
   // panel holds an attempt that may already be saved and must stay until it
   // is retried. panel is how a log panel was opened ("accepted", "nudge" or
   // "manual"), unset for other panels; saved is set once its attempt is
@@ -69,6 +71,25 @@
     if (!current) return;
     const nowVisible = document.visibilityState === 'visible';
     send({ type: 'timer:get', slug: current.slug, sample: activitySample(!nowVisible) });
+  });
+
+  // settings are the options page's timer settings (see lib.cleanSettings).
+  // settingsReady settles once they are read, so the first nudge and
+  // prefill use the learner's values rather than the defaults.
+  let settings = lib.cleanSettings({});
+  const settingsReady = ext.storage.local.get(Object.keys(lib.SETTINGS)).then(
+    stored => {
+      settings = lib.cleanSettings(stored);
+    },
+    error => {
+      console.warn('Leetgrinder: timer settings could not be read; using the defaults.', error);
+    },
+  );
+  ext.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !Object.keys(lib.SETTINGS).some(name => changes[name])) return;
+    const next = {};
+    for (const name of Object.keys(lib.SETTINGS)) next[name] = changes[name] ? changes[name].newValue : settings[name];
+    settings = lib.cleanSettings(next);
   });
 
   // timerSnapshot is the open problem's timer as the background worker last
@@ -196,7 +217,15 @@
     // The site re-renders the title; put the banner back if it was removed.
     showBanner(state, found);
     const res = await heartbeat;
-    if (found.status !== 'ok' || !res.ok || !lib.shouldNudge(res.data, Date.now()) || ui || current !== state) return;
+    await settingsReady;
+    if (
+      found.status !== 'ok' ||
+      !res.ok ||
+      !lib.shouldNudge(res.data, Date.now(), settings.nudgeMinutes) ||
+      ui ||
+      current !== state
+    )
+      return;
     await send({ type: 'timer:update', slug: state.slug, patch: { nudged: true } });
     // An Accepted panel may have opened while the update was in flight.
     if (ui || current !== state) return;
@@ -219,6 +248,7 @@
     // Accepted ends the nudge window even if the panel is dismissed or the
     // app is unreachable.
     const res = await send({ type: 'timer:update', slug: state.slug, patch: { nudged: true } });
+    await settingsReady;
     if (current !== state || busy() || manualOpen()) return;
     if (found.status === 'error') {
       showError(`Accepted, but Leetgrinder could not be reached: ${found.error}`, submissionId);
@@ -227,7 +257,7 @@
     showPanel(
       state,
       found.info,
-      lib.prefillFrom(res.ok ? res.data : null, Date.now()),
+      lib.prefillFrom(res.ok ? res.data : null, Date.now(), undefined, settings.nudgeMinutes),
       captureFor(state.slug, submissionId),
       'accepted',
     );
@@ -252,11 +282,12 @@
     const found = await state.lookup;
     if (blocked() || found.status !== 'ok') return;
     const res = await send({ type: 'timer:get', slug: state.slug });
+    await settingsReady;
     if (blocked()) return;
     showPanel(
       state,
       found.info,
-      lib.prefillFrom(res.ok ? res.data : null, Date.now()),
+      lib.prefillFrom(res.ok ? res.data : null, Date.now(), undefined, settings.nudgeMinutes),
       captureFor(state.slug),
       'manual',
     );
@@ -320,6 +351,11 @@
     details { margin-bottom: 10px; }
     summary { margin-bottom: 6px; cursor: pointer; }
     textarea[name=pastedCode] { min-height: 96px; font: 12px/1.4 var(--font-mono); white-space: pre; }
+    ol { margin: 0 0 12px; padding-left: 20px; }
+    li { margin-bottom: 6px; }
+    li[aria-current] { font-weight: 500; }
+    .phase-now { margin: 0 0 4px; font: 500 13px/1.4 var(--font-mono); font-variant-numeric: tabular-nums; }
+    .over { color: var(--accent); }
   `;
 
   // themeId is the theme chosen on the options page; both shadow roots
@@ -382,9 +418,9 @@
 
   const BANNER_STYLE = `
     :host { all: initial; }
-    .bar { display: inline-flex; gap: 6px; align-items: stretch; margin: 6px 0; color: var(--ink); font: 400 12px/1.4 var(--font-sans); }
+    .bar { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: stretch; margin: 6px 0; color: var(--ink); font: 400 12px/1.4 var(--font-sans); }
     .bar.fixed { position: fixed; top: 64px; right: 20px; z-index: 2147483646; margin: 0; }
-    .pill, .log, .clock, .icon { box-sizing: border-box; min-height: 28px; margin: 0; border: 1px solid var(--ink-50); border-radius: 0;
+    .pill, .log, .clock, .icon, .phase { box-sizing: border-box; min-height: 28px; margin: 0; border: 1px solid var(--ink-50); border-radius: 0;
       background: var(--paper); color: var(--ink); }
     .pill { display: inline-flex; flex-direction: column; justify-content: center; max-width: 360px; padding: 3px 10px; cursor: pointer;
       font: inherit; text-align: left; }
@@ -395,9 +431,17 @@
       font-variant-numeric: tabular-nums; white-space: nowrap; }
     .clock.paused { color: var(--ink-60); }
     .icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; padding: 0; cursor: pointer; }
-    .pill:hover, .log:hover, .icon:hover { border-color: var(--ink); }
+    .phase { display: inline-flex; flex-direction: column; justify-content: center; gap: 4px; padding: 3px 10px; cursor: pointer;
+      font: 500 11px/1 var(--font-mono); letter-spacing: 0.16em; text-transform: uppercase; font-variant-numeric: tabular-nums;
+      white-space: nowrap; text-align: left; }
+    .phase.over .phase-text { color: var(--accent); }
+    .segs { display: flex; gap: 2px; height: 3px; }
+    .seg { background: var(--ink-30); }
+    .seg.done { background: var(--ink); }
+    .seg.current { background: var(--ink-60); }
+    .pill:hover, .log:hover, .icon:hover, .phase:hover { border-color: var(--ink); }
     :focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
-    .clock[hidden], .icon[hidden] { display: none; }
+    .clock[hidden], .icon[hidden], .segs[hidden] { display: none; }
   `;
   // banner is the mounted pill: {host, slug, text, anchored, clock, time,
   // toggle, restart}.
@@ -417,6 +461,7 @@
     const text = `${lib.formatClock(live.ms)}${live.counting ? '' : ' paused'}`;
     if (banner.time.textContent !== text) banner.time.textContent = text;
     banner.clock.classList.toggle('paused', !live.counting);
+    updatePhase(snap.timer.interview);
     const paused = Boolean(snap.timer.paused);
     const label = paused ? 'Resume the timer' : 'Pause the timer';
     if (banner.toggle.title !== label) {
@@ -425,6 +470,35 @@
       banner.toggle.setAttribute('aria-label', label);
       banner.toggle.setAttribute('aria-pressed', String(paused));
     }
+  }
+
+  // updatePhase shows the interview run in the banner's interview button:
+  // the phase, its time left and a bar of the phases, or "Interview" with no
+  // run. An open interview panel refreshes with it.
+  function updatePhase(iv) {
+    const view = lib.interviewView(iv, Date.now());
+    const text = !view
+      ? 'Interview'
+      : view.finished
+        ? `Interview done · ${lib.formatClock(view.elapsedMs)}`
+        : `${view.index + 1}/${view.count} ${view.label} · ${lib.formatLeft(view.leftMs)}`;
+    const button = banner.phase;
+    if (banner.phaseText.textContent !== text) banner.phaseText.textContent = text;
+    button.classList.toggle('over', Boolean(view && !view.finished && view.leftMs < 0));
+    const key = view ? view.segments.map(seg => `${seg.state}:${Math.round(seg.ms / 1000)}`).join('|') : '';
+    if (banner.segsKey !== key) {
+      banner.segsKey = key;
+      banner.segs.hidden = !view;
+      banner.segs.replaceChildren(
+        ...(view ? view.segments : []).map(seg => {
+          const node = el('span', { className: `seg ${seg.state}` });
+          node.style.flexGrow = String(Math.max(1, Math.round(seg.ms / 1000)));
+          return node;
+        }),
+      );
+    }
+    button.title = view ? 'Open the interview phases' : 'Start a timed mock interview';
+    if (ui && ui.refresh) ui.refresh();
   }
 
   // togglePause pauses or resumes the problem's timer. A paused timer stays
@@ -437,8 +511,17 @@
   }
 
   // restartClock starts the problem's timer over at 0:00, running (see
-  // lib.restartTimer). send updates the clock from the new timer.
+  // lib.restartTimer). send updates the clock from the new timer. A restart
+  // ends an interview run, so it asks first while one is going.
   async function restartClock(slug) {
+    const snap = timerSnapshot && timerSnapshot.slug === slug ? timerSnapshot.timer : null;
+    const iv = snap && snap.interview;
+    if (
+      iv &&
+      !Number.isFinite(iv.finishedMs) &&
+      !window.confirm('Restarting the timer ends this mock interview. Restart?')
+    )
+      return;
     await send({ type: 'timer:restart', slug, manual: true });
   }
 
@@ -518,13 +601,46 @@
     });
     restart.append(theme.icon(document, 'restart'));
     restart.addEventListener('click', () => restartClock(state.slug));
+    // Starts a mock interview run, or opens the running one's phases.
+    const phaseText = el('span', { className: 'phase-text', text: 'Interview' });
+    const segs = el('span', { className: 'segs', 'aria-hidden': 'true' });
+    segs.hidden = true;
+    const phase = el('button', { type: 'button', className: 'phase' }, [phaseText, segs]);
+    phase.addEventListener('click', () => openInterview(state));
+    const how = el('button', {
+      type: 'button',
+      className: 'log',
+      text: 'How to solve',
+      title: 'Questions to ask when you are stuck on the approach',
+    });
+    how.addEventListener('click', () => showReminders('How to solve it', lib.HOW_TO_SOLVE));
+    const debug = el('button', {
+      type: 'button',
+      className: 'log',
+      text: 'Debug',
+      title: 'How to trace a bug through your code',
+    });
+    debug.addEventListener('click', () => showReminders('Stuck on a bug', lib.DEBUG_STEPS));
     root.append(
       el('style', { text: theme.tokenCSS(':host') + BANNER_STYLE }),
-      el('div', { className: anchor ? 'bar' : 'bar fixed' }, [pill, log, clock, toggle, restart]),
+      el('div', { className: anchor ? 'bar' : 'bar fixed' }, [pill, log, clock, toggle, restart, phase, how, debug]),
     );
     if (anchor) anchor.after(host);
     else document.documentElement.append(host);
-    banner = { host, slug: state.slug, text, anchored: Boolean(anchor), clock, time, toggle, restart };
+    banner = {
+      host,
+      slug: state.slug,
+      text,
+      anchored: Boolean(anchor),
+      clock,
+      time,
+      toggle,
+      restart,
+      phase,
+      phaseText,
+      segs,
+      segsKey: '',
+    };
     updateClock();
   }
 
@@ -542,6 +658,193 @@
     return [title, where];
   }
 
+  // sideOpen reports whether a reminder or interview panel may open: never
+  // over a log panel, whose typed input it would discard.
+  const sideOpen = () => !busy() && !(ui && ui.panel && !ui.saved);
+
+  // sidePanel mounts a small dialog that Escape closes.
+  function sidePanel(label, children) {
+    const root = mount();
+    const box = el('section', { className: 'box', role: 'dialog', 'aria-label': label }, children);
+    box.addEventListener('keydown', event => {
+      if (event.key === 'Escape') closeUI();
+      event.stopPropagation();
+    });
+    root.append(box);
+    ui.side = label;
+    return box;
+  }
+
+  // showReminders lists the How to solve prompts or the Debug steps.
+  function showReminders(title, items) {
+    if (!sideOpen()) return;
+    const close = el('button', { type: 'button', className: 'primary', text: 'Close' });
+    close.addEventListener('click', closeUI);
+    sidePanel(title, [
+      el('h2', { text: title }),
+      el(
+        'ol',
+        {},
+        items.map(item => el('li', { text: item })),
+      ),
+      el('div', { className: 'actions' }, [close]),
+    ]);
+    close.focus();
+  }
+
+  // openInterview opens the running interview's phases, or the form that
+  // starts one.
+  async function openInterview(state) {
+    if (!sideOpen() || current !== state) return;
+    const res = await send({ type: 'timer:get', slug: state.slug });
+    if (!sideOpen() || current !== state) return;
+    if (res.ok && res.data && res.data.interview) showInterview(state);
+    else showInterviewStart(state);
+  }
+
+  function planItems(minutes) {
+    const plan = lib.planPhases(minutes * 60000);
+    return lib.INTERVIEW_PHASES.map((p, i) => el('li', { text: `${p.label} · ${plan[i] / 60000} min` }));
+  }
+
+  // showInterviewStart asks for the run's length, showing how it splits.
+  function showInterviewStart(state) {
+    const range = lib.SETTINGS.interviewMinutes;
+    const minutes = el('input', {
+      type: 'number',
+      name: 'interviewMinutes',
+      min: range.min,
+      max: range.max,
+      step: 1,
+      required: true,
+      value: String(settings.interviewMinutes),
+    });
+    const plan = el('ol', {}, planItems(settings.interviewMinutes));
+    const status = el('p', { className: 'status', role: 'status' });
+    minutes.addEventListener('input', () => {
+      const n = lib.validSetting('interviewMinutes', minutes.value);
+      if (n !== null) plan.replaceChildren(...planItems(n));
+    });
+    const cancel = el('button', { type: 'button', text: 'Cancel' });
+    cancel.addEventListener('click', closeUI);
+    const start = el('button', { type: 'submit', className: 'primary', text: 'Start' });
+    const form = el('form', {}, [
+      el('h2', { text: 'Mock interview' }),
+      el('p', {
+        className: 'muted',
+        text: 'Times the problem in phases. It runs on the wall clock, since most phases are talking; pause holds it. Press Next phase as you move on: the phases left share the time left.',
+      }),
+      el('label', {}, ['Length in minutes', minutes]),
+      plan,
+      el('div', { className: 'actions' }, [cancel, start]),
+      status,
+    ]);
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const n = lib.validSetting('interviewMinutes', minutes.value);
+      if (n === null) {
+        status.className = 'status error';
+        status.textContent = `Choose a length from ${range.min} to ${range.max} minutes.`;
+        return;
+      }
+      const res = await send({ type: 'timer:update', slug: state.slug, patch: { interview: 'start', minutes: n } });
+      if (!res.ok) {
+        status.className = 'status error';
+        status.textContent = res.error || 'The interview did not start.';
+        return;
+      }
+      // The learner may have closed the form, or a log panel replaced it.
+      if (ui && ui.side === 'Start a mock interview' && current === state) showInterview(state);
+    });
+    sidePanel('Start a mock interview', [form]);
+    minutes.focus();
+  }
+
+  // showInterview shows the run's current phase and cue, and every phase's
+  // budget, refreshed each second from the latest timer.
+  function showInterview(state) {
+    const slug = state.slug;
+    const total = el('p', { className: 'muted' });
+    const now = el('p', { className: 'phase-now' });
+    const cue = el('p');
+    const list = el('ol');
+    const status = el('p', { className: 'status', role: 'status' });
+    const end = el('button', { type: 'button', text: 'End' });
+    const close = el('button', { type: 'button', text: 'Close' });
+    const next = el('button', { type: 'button', className: 'primary' });
+    close.addEventListener('click', closeUI);
+    end.addEventListener('click', async () => {
+      if (!window.confirm('End this mock interview? Nothing is logged.')) return;
+      const res = await send({ type: 'timer:update', slug, patch: { interview: 'end' } });
+      if (!res.ok) {
+        status.className = 'status error';
+        status.textContent = res.error || 'The interview did not end.';
+        return;
+      }
+      closeUI();
+    });
+    const view = () =>
+      timerSnapshot && timerSnapshot.slug === slug
+        ? lib.interviewView(timerSnapshot.timer.interview, Date.now())
+        : null;
+    next.addEventListener('click', async () => {
+      const before = view();
+      if (!before) return closeUI();
+      if (!before.finished) {
+        // One press moves one phase, however fast it is clicked.
+        next.disabled = true;
+        const res = await send({ type: 'timer:update', slug, patch: { interview: 'next' } });
+        next.disabled = false;
+        if (!res.ok) {
+          status.className = 'status error';
+          status.textContent = res.error || 'The interview did not move on.';
+          return;
+        }
+        if (!before.last) return refresh();
+      }
+      logManually(state);
+    });
+    let listKey = '';
+    function refresh() {
+      const v = view();
+      if (!v) return closeUI();
+      total.textContent = v.finished
+        ? `Finished at ${lib.formatClock(v.elapsedMs)} of ${lib.formatClock(v.totalMs)}`
+        : `${lib.formatClock(v.elapsedMs)} of ${lib.formatClock(v.totalMs)}`;
+      now.textContent = v.finished
+        ? 'Done. Log the attempt.'
+        : `${v.index + 1}/${v.count} ${v.label} · ${lib.formatLeft(v.leftMs)}`;
+      now.classList.toggle('over', !v.finished && v.leftMs < 0);
+      cue.textContent = v.finished ? '' : v.cue;
+      cue.hidden = v.finished;
+      next.textContent = v.finished ? 'Log attempt' : v.last ? 'Finish and log' : 'Next phase';
+      const key = v.segments.map(seg => `${seg.state}:${Math.round(seg.ms / 1000)}`).join('|');
+      if (key !== listKey) {
+        listKey = key;
+        list.replaceChildren(
+          ...v.segments.map(seg => {
+            const what = seg.state === 'done' ? 'took' : 'plan';
+            const item = el('li', { text: `${seg.label} · ${what} ${lib.formatClock(seg.ms)}` });
+            if (seg.state === 'current') item.setAttribute('aria-current', 'step');
+            return item;
+          }),
+        );
+      }
+    }
+    sidePanel('Mock interview', [
+      el('h2', { text: 'Mock interview' }),
+      total,
+      now,
+      cue,
+      list,
+      el('div', { className: 'actions' }, [end, close, next]),
+      status,
+    ]);
+    ui.refresh = refresh;
+    refresh();
+    next.focus();
+  }
+
   function showNudge(state, info) {
     const slug = state.slug;
     const root = mount();
@@ -549,10 +852,11 @@
     const later = el('button', { type: 'button', text: 'Keep going' });
     unfinished.addEventListener('click', async () => {
       const res = await send({ type: 'timer:get', slug });
+      await settingsReady;
       showPanel(
         state,
         info,
-        lib.prefillFrom(res.ok ? res.data : null, Date.now(), 'unfinished'),
+        lib.prefillFrom(res.ok ? res.data : null, Date.now(), 'unfinished', settings.nudgeMinutes),
         captureFor(slug),
         'nudge',
       );
@@ -562,7 +866,7 @@
       el('section', { className: 'box', role: 'dialog', 'aria-label': 'Leetgrinder time check' }, [
         ...heading(state, info),
         el('p', {
-          text: `${lib.NUDGE_MINUTES} active minutes on this problem. Log it as unfinished and look at a hint, or keep going.`,
+          text: `${settings.nudgeMinutes} active minutes on this problem. Log it as unfinished and look at a hint, or keep going.`,
         }),
         el('div', { className: 'actions' }, [later, unfinished]),
       ]),
@@ -628,6 +932,7 @@
       el('option', { value: 'suboptimal', text: 'Took a simpler approach for time' }),
     ]);
     const wantsReview = el('input', { type: 'checkbox', name: 'wantsReview', checked: false });
+    const interview = el('input', { type: 'checkbox', name: 'interview', checked: Boolean(prefill.interview) });
     const notes = el('textarea', {
       name: 'notes',
       maxLength: lib.MAX_NOTES,
@@ -693,6 +998,7 @@
       approach,
       assisted,
       wantsReview,
+      interview,
       includeCode,
       pasteLang,
       pasteCode,
@@ -712,9 +1018,16 @@
     const form = el('form', { className: 'box', 'aria-label': 'Log this attempt to Leetgrinder' }, [
       ...heading(state, info),
       el('div', { className: 'row' }, [el('label', {}, ['Outcome', outcome]), el('label', {}, ['Minutes', minutes])]),
-      ...(lib.showOpenTime(prefill.minutes, prefill.openMinutes)
-        ? [el('p', { className: 'muted', text: `Active ${prefill.minutes} min (open ${prefill.openMinutes} min)` })]
-        : []),
+      ...(prefill.interview
+        ? [
+            el('p', {
+              className: 'muted',
+              text: `Mock interview: ${prefill.minutes} of ${prefill.interviewMinutes} min`,
+            }),
+          ]
+        : lib.showOpenTime(prefill.minutes, prefill.openMinutes)
+          ? [el('p', { className: 'muted', text: `Active ${prefill.minutes} min (open ${prefill.openMinutes} min)` })]
+          : []),
       correctnessSection,
       el('div', { className: 'row' }, [time.node, space.node]),
       required,
@@ -723,6 +1036,7 @@
       el('label', {}, ['Approach', approach]),
       el('label', { className: 'check' }, [assisted, 'Used a hint or solution']),
       el('label', { className: 'check' }, [wantsReview, 'Review this again soon']),
+      el('label', { className: 'check' }, [interview, 'Mock interview']),
       el('label', {}, ['Notes', notes]),
       el('div', { className: 'actions' }, [dismiss, submit]),
       status,
@@ -757,6 +1071,7 @@
             minutes: Number(minutes.value),
             assisted: assisted.checked,
             wantsReview: wantsReview.checked,
+            interview: interview.checked,
             approach: approach.value,
             notes: notes.value,
             ...Object.fromEntries(correctness.map(field => [field.name, field.input.value])),

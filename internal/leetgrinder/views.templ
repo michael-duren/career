@@ -607,6 +607,9 @@ templ ProblemHistory(problem Problem, state State, form AttemptForm, avail Analy
 							if a.WantsReview {
 								· Marked for review
 							}
+							if a.Interview {
+								· Mock interview
+							}
 						</p>
 						@correctnessAnswers(a.Correctness)
 						@statedComplexity(a)
