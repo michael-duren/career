@@ -891,6 +891,12 @@ abbr[title] {
   font-family: var(--font-mono);
   font-size: 14px;
 }
+.review-removal {
+  margin: 0 0 14px;
+}
+td .review-removal {
+  margin: 0;
+}
 .tab-list {
   display: inline-flex;
   flex-wrap: wrap;

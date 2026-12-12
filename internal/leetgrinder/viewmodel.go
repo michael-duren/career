@@ -204,6 +204,15 @@ type SettingsPage struct {
 	Analysis AnalysisPanel
 }
 
+// ReviewRemovalURL is where a form posts to take slug out of the review
+// queue, or with restore to put it back.
+func ReviewRemovalURL(slug string, restore bool) string {
+	if restore {
+		return ProblemURL(slug) + "/review/restore"
+	}
+	return ProblemURL(slug) + "/review/remove"
+}
+
 // ReviewKey is the IDs key of slug's review form.
 func ReviewKey(slug string) string { return "review-" + slug }
 

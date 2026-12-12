@@ -59,6 +59,10 @@ type Card struct {
 	// Struggled reports that some attempt so far was a struggle (see
 	// Struggle), even one a later attempt the same day replaced.
 	Struggled bool
+	// RemovedAt is when the learner took the problem out of the review
+	// queue, or zero. Removed reports that the removal still holds.
+	RemovedAt time.Time
+	Removed   bool
 	fsrs      fsrs.Card
 	loc       *time.Location
 }
@@ -96,10 +100,16 @@ func (f Flag) RequiresFull() bool { return f.Quick == QuickForgot }
 func (c Card) Flagged() bool { return c.Flag != nil }
 
 // Reviewable reports whether the card is in the review queue: only problems
-// you struggled with, or that carry a flag, are scheduled for review. A
-// pending spot check is left out until it is due (see DueBefore), so it is
-// not seen before then.
-func (c Card) Reviewable() bool { return c.Reviews > 0 && (c.Struggled || c.Flagged()) }
+// you struggled with, or that carry a flag, are scheduled for review, and
+// not once removed from it. A pending spot check is left out until it is due
+// (see DueBefore), so it is not seen before then.
+func (c Card) Reviewable() bool {
+	return c.Reviews > 0 && !c.Removed && (c.Struggled || c.Flagged())
+}
+
+// Removable reports whether the card can be taken out of the review queue:
+// it is in the queue, or holds a spot check.
+func (c Card) Removable() bool { return c.Reviewable() || c.SpotCheck() }
 
 // DueBefore reports whether the card is in the review queue, or a spot
 // check, and due before t.
@@ -111,7 +121,7 @@ func (c Card) DueBefore(t time.Time) bool {
 // for a spot check: the next review must be a full re-solve. Callers show
 // it only once the card is due.
 func (c Card) SpotCheck() bool {
-	return c.Reviews > 0 && c.Last.Quick() && c.Last.Outcome == QuickRecalled && c.Last.SpotCheck
+	return c.Reviews > 0 && !c.Removed && c.Last.Quick() && c.Last.Outcome == QuickRecalled && c.Last.SpotCheck
 }
 
 // RequiresFull reports that the last attempt was a forgotten quick review,
@@ -427,19 +437,33 @@ func withFlag(card Card, analyses map[string]Analysis, loc *time.Location) Card 
 	return card
 }
 
-// cardsFrom turns replays into flagged cards ordered by due time.
+// cardsFrom turns replays into flagged cards ordered by due time, marking
+// the ones removed from review.
 func cardsFrom(replays map[string]*slugReplay, state State, loc *time.Location) []Card {
 	cards := make([]Card, 0)
-	for _, r := range replays {
+	for slug, r := range replays {
 		if r.final.Reviews == 0 {
 			continue
 		}
-		cards = append(cards, withFlag(r.final, state.Analyses, loc))
+		card := withFlag(r.final, state.Analyses, loc)
+		if at, ok := state.Removals[slug]; ok {
+			card.RemovedAt = at
+			card.Removed = !flaggedSince(r, at, state.Analyses, loc)
+		}
+		cards = append(cards, card)
 	}
 	slices.SortFunc(cards, func(a, b Card) int {
 		return cmp.Or(a.Due.Compare(b.Due), cmp.Compare(a.Problem.Slug, b.Problem.Slug))
 	})
 	return cards
+}
+
+// flaggedSince reports whether an attempt logged after t flagged the
+// problem, which ends a removal from review made at t.
+func flaggedSince(r *slugReplay, t time.Time, analyses map[string]Analysis, loc *time.Location) bool {
+	return slices.ContainsFunc(r.list, func(a Attempt) bool {
+		return a.CreatedAt.After(t) && flagFor(a, r.problem, analyses, loc) != nil
+	})
 }
 
 // BuildCards replays state's attempts through FSRS, one card per attempted
@@ -461,8 +485,8 @@ type Replay struct {
 }
 
 // ReplayAttempts replays state's attempts in loc. The replay holds for any
-// state with the same attempts, problems and analyses; goals and plans may
-// change.
+// state with the same attempts, problems, analyses and removals; goals and
+// plans may change.
 func ReplayAttempts(state State, loc *time.Location) Replay {
 	replays := replayAll(state, loc)
 	return Replay{zone: loc.String(), replays: replays, cards: cardsFrom(replays, state, loc)}
