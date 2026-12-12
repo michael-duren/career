@@ -36,7 +36,7 @@ export async function preparePage(
   }, theme);
 }
 
-/** Waits for the page's data, fonts and images. */
+/** Waits for the page's data, fonts and images, then for the result to be painted. */
 export async function settle(page: Page) {
   await page.waitForLoadState('networkidle');
   await expect(page.locator('body')).not.toContainText(/Loading[\w ]*…/);
@@ -55,6 +55,9 @@ export async function settle(page: Page) {
         ),
     );
   });
+  // Two frames, so a relayout from a viewport resize (growToContent) or a click is painted before the shot;
+  // without them the leetgrinder-revise shot was sometimes taken a frame early in CI.
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
 
 // Grows the viewport to the page's full height instead of taking a full-page shot, so
