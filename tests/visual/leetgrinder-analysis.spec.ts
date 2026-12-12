@@ -46,10 +46,6 @@ for (const theme of THEMES) {
           // Keeps the phone's fixed tab bar below the attempt instead of over it.
           await growToContent(page, viewport.size);
           await settle(page);
-          console.log('BOX', theme, viewport.name, shot.name, JSON.stringify(await attempt.boundingBox()), JSON.stringify(await page.evaluate(() => {
-            const main = document.querySelector('h1')?.parentElement;
-            return { scroll: window.scrollY, vh: window.innerHeight, kids: main ? [...main.children].slice(0, 8).map(e => e.tagName + '.' + e.className + ':' + e.getBoundingClientRect().top + '/' + e.getBoundingClientRect().height) : [], fonts: [...document.fonts].map(f => f.family + ':' + f.status).join(','), text: document.querySelector('.review-state')?.textContent };
-          })));
           await expect(attempt).toHaveScreenshot(`${shot.name}-${viewport.name}-${theme}.png`);
         });
       }

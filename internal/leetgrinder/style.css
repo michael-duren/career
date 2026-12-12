@@ -891,11 +891,7 @@ abbr[title] {
   font-family: var(--font-mono);
   font-size: 14px;
 }
-/* Flex, so the form is exactly the button's height: an inline button on a
-   text line adds a fractional descender gap that shifts everything below
-   off whole pixels. */
 .review-removal {
-  display: flex;
   margin: 0 0 14px;
 }
 td .review-removal {
