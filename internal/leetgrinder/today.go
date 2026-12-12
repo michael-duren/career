@@ -185,6 +185,21 @@ func (t Today) ReviewCards() []Card {
 	return out
 }
 
+// RemovedCards are the cards the learner took out of the review queue,
+// most recently removed first.
+func (t Today) RemovedCards() []Card {
+	var out []Card
+	for _, c := range t.Cards {
+		if c.Removed {
+			out = append(out, c)
+		}
+	}
+	slices.SortFunc(out, func(a, b Card) int {
+		return cmp.Or(b.RemovedAt.Compare(a.RemovedAt), cmp.Compare(a.Problem.Slug, b.Problem.Slug))
+	})
+	return out
+}
+
 // FlaggedCards are the review cards that carry a flag: problems whose
 // latest attempt or analysis says they need work.
 func (t Today) FlaggedCards() []Card {

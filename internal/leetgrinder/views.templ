@@ -560,9 +560,10 @@ templ ProblemHistory(problem Problem, state State, form AttemptForm, avail Analy
 					<dd>Not scheduled</dd>
 				}
 			</dl>
-			if review.FlagReason != "" {
+			if review.FlagReason != "" && !review.Card.Removed {
 				<p class="flag" role="status">{ review.FlagReason }</p>
 			}
+			@reviewRemoval(review.Card, review.Location, "")
 		}
 		{{ attempts := state.ProblemAttempts(problem.Slug) }}
 		<div class="tabs" data-tabs={ HistoryTab(form, len(attempts) > 0) }>
@@ -833,6 +834,61 @@ templ Reviews(page ReviewsPage) {
 				@reviewTable(page, cards, false)
 			}
 		</section>
+		if cards := page.Today.RemovedCards(); len(cards) > 0 {
+			<section class="queue" aria-labelledby="removed-title">
+				<h2 id="removed-title">Removed from review</h2>
+				<p class="muted">Problems you took out of the queue. They stay out until you restore them or a new attempt flags them again.</p>
+				<div class="table-scroll">
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">Problem</th>
+								<th scope="col">Last counted attempt</th>
+								<th scope="col">Removed</th>
+								<th scope="col"><span class="visually-hidden">Restore</span></th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, card := range cards {
+								<tr>
+									<td><a href={ templ.SafeURL(ProblemURL(card.Problem.Slug)) }>{ card.Problem.DisplayTitle() }</a></td>
+									<td>{ AttemptLabel(card.Last) } · { DateLabel(Date(card.Last.CreatedAt, page.Today.Settings.Location())) }</td>
+									<td>{ DateLabel(Date(card.RemovedAt, page.Today.Settings.Location())) }</td>
+									<td>
+										<form class="review-removal" method="post" action={ templ.SafeURL(ReviewRemovalURL(card.Problem.Slug, true)) }>
+											<input type="hidden" name="return" value="reviews"/>
+											<button class="button small" type="submit" aria-label={ "Restore " + card.Problem.DisplayTitle() + " to review" }>Restore</button>
+										</form>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</section>
+		}
+	}
+}
+
+// reviewRemoval takes a card out of the review queue, or for a removed one
+// says so and puts it back. ret is "reviews" to come back to the reviews
+// page, or "" for the problem's page.
+templ reviewRemoval(card Card, loc *time.Location, ret string) {
+	if card.Removed {
+		<p class="small muted" role="status">Removed from review on { DateLabel(Date(card.RemovedAt, loc)) }. A new attempt that flags it puts it back.</p>
+		<form class="review-removal" method="post" action={ templ.SafeURL(ReviewRemovalURL(card.Problem.Slug, true)) }>
+			<input type="hidden" name="return" value={ ret }/>
+			<button class="button small" type="submit">Restore to review</button>
+		</form>
+	} else if card.Removable() {
+		<form class="review-removal" method="post" action={ templ.SafeURL(ReviewRemovalURL(card.Problem.Slug, false)) }>
+			<input type="hidden" name="return" value={ ret }/>
+			if ret == "" {
+				<button class="button small" type="submit">Remove from review</button>
+			} else {
+				<button class="button small" type="submit" aria-label={ "Remove " + card.Problem.DisplayTitle() + " from review" }>Remove</button>
+			}
+		</form>
 	}
 }
 
@@ -865,6 +921,7 @@ templ reviewTable(page ReviewsPage, cards []Card, flagged bool) {
 						<th scope="col">Flag</th>
 					}
 					<th scope="col">Review</th>
+					<th scope="col"><span class="visually-hidden">Remove</span></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -889,6 +946,9 @@ templ reviewTable(page ReviewsPage, cards []Card, flagged bool) {
 						}
 						<td>
 							@reviewMode(page.Today, card)
+						</td>
+						<td>
+							@reviewRemoval(card, page.Today.Settings.Location(), "reviews")
 						</td>
 					</tr>
 				}

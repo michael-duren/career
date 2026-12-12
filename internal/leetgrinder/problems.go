@@ -111,7 +111,7 @@ func (f ProblemFilter) match(r ProblemRow) bool {
 	case keyDue:
 		return r.Due
 	case "flagged":
-		return r.Card.Flagged()
+		return r.Card.Flagged() && !r.Card.Removed
 	case outcomeSolved:
 		return isSolve(r.Best)
 	case "solved-last":

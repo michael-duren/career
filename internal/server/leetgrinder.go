@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -48,6 +49,8 @@ func (s *Server) registerLeetgrinder(r chi.Router) {
 		r.Get("/leetgrinder/problem/{slug}/compare", s.leetgrinderCompareCode)
 		r.Post("/leetgrinder/problem/{slug}/attempts", s.leetgrinderAttempt)
 		r.Post("/leetgrinder/problem/{slug}/attempts/{id}/delete", s.leetgrinderDeleteAttempt)
+		r.Post("/leetgrinder/problem/{slug}/review/remove", s.leetgrinderRemoveReview)
+		r.Post("/leetgrinder/problem/{slug}/review/restore", s.leetgrinderRestoreReview)
 		r.Get("/leetgrinder/problems", s.leetgrinderProblems)
 		r.Get("/leetgrinder/todos", s.leetgrinderTodos)
 		r.Get("/leetgrinder/todos/add", s.leetgrinderTodoAddProblem)
@@ -236,6 +239,56 @@ func (s *Server) leetgrinderDeleteAttempt(w http.ResponseWriter, r *http.Request
 	http.Redirect(w, r, leetgrinder.ProblemURL(url.PathEscape(slug)), http.StatusSeeOther)
 }
 
+// returnReviews is a form's return value that sends it back to the reviews
+// page.
+const returnReviews = "reviews"
+
+// leetgrinderRemoveReview takes a problem out of the review queue. Only a
+// problem in the queue, or already removed, can be removed: any other is
+// ErrNotFound, so it never shows as removed without having been queued.
+func (s *Server) leetgrinderRemoveReview(w http.ResponseWriter, r *http.Request) {
+	s.leetgrinderReviewRemoval(w, r, func(ctx context.Context, slug string) error {
+		now := s.clock()
+		today, err := s.db.LeetgrinderToday(ctx, now)
+		if err != nil {
+			return err
+		}
+		if card, ok := today.Card(slug); !ok || !card.Removable() && !card.Removed {
+			return database.ErrNotFound
+		}
+		return s.db.RemoveLeetgrinderReview(ctx, slug, now)
+	})
+}
+
+// leetgrinderRestoreReview puts a removed problem back in the review queue.
+func (s *Server) leetgrinderRestoreReview(w http.ResponseWriter, r *http.Request) {
+	s.leetgrinderReviewRemoval(w, r, s.db.RestoreLeetgrinderReview)
+}
+
+// leetgrinderReviewRemoval applies change to the route's problem and goes
+// back to the reviews page when the form's return is returnReviews,
+// otherwise to the problem's page.
+func (s *Server) leetgrinderReviewRemoval(w http.ResponseWriter, r *http.Request, change func(ctx context.Context, slug string) error) {
+	if !s.leetgrinderForm(w, r) {
+		return
+	}
+	slug := chi.URLParam(r, "slug")
+	err := change(r.Context(), slug)
+	if errors.Is(err, database.ErrInvalid) || errors.Is(err, database.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		renderLeetgrinder(w, r, http.StatusServiceUnavailable, leetgrinder.Unavailable("Your review queue could not be changed. Please retry."))
+		return
+	}
+	target := leetgrinder.ProblemURL(url.PathEscape(slug))
+	if r.PostForm.Get("return") == returnReviews {
+		target = "/leetgrinder/reviews"
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
 // leetgrinderCompareCode shows a line diff between two attempts' code on one
 // problem, chosen by the from and to query parameters (attempt IDs).
 func (s *Server) leetgrinderCompareCode(w http.ResponseWriter, r *http.Request) {
@@ -355,7 +408,7 @@ func (s *Server) leetgrinderAttempt(w http.ResponseWriter, r *http.Request) {
 		form.Code, form.CodeLanguage = strings.ReplaceAll(r.PostForm.Get(keyCode), "\r\n", "\n"), r.PostForm.Get("codeLanguage")
 	}
 	switch ret := r.PostForm.Get("return"); ret {
-	case "overview", "reviews":
+	case "overview", returnReviews:
 		form.Return = ret
 	}
 	reject := func(status int, message string) { s.rejectAttempt(w, r, problem, form, status, message) }
@@ -398,7 +451,7 @@ func (s *Server) leetgrinderAttempt(w http.ResponseWriter, r *http.Request) {
 	switch form.Return {
 	case "overview":
 		target = "/leetgrinder#" + anchor
-	case "reviews":
+	case returnReviews:
 		target = "/leetgrinder/reviews#" + anchor
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)

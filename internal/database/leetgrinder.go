@@ -163,6 +163,9 @@ func loadLeetgrinderState(ctx context.Context, tx queryer, withCode bool) (leetg
 	if state.Goals, err = loadLeetgrinderGoals(ctx, tx); err != nil {
 		return state, err
 	}
+	if state.Removals, err = loadLeetgrinderRemovals(ctx, tx); err != nil {
+		return state, err
+	}
 	state.NewPlans, err = loadLeetgrinderNewPlans(ctx, tx)
 	return state, err
 }

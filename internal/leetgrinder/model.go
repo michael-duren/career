@@ -331,6 +331,9 @@ type State struct {
 	// NewPlans are the frozen new-problem picks drawn from todos, by local
 	// date, in slot order.
 	NewPlans map[time.Time][]NewPick
+	// Removals maps the slugs the learner took out of the review queue to
+	// when (see Card.Removed).
+	Removals map[string]time.Time
 }
 
 // Problem returns the catalog row for slug, or a bare problem when the slug
