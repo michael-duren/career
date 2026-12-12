@@ -243,10 +243,20 @@ func (s *Server) leetgrinderDeleteAttempt(w http.ResponseWriter, r *http.Request
 // page.
 const returnReviews = "reviews"
 
-// leetgrinderRemoveReview takes a problem out of the review queue.
+// leetgrinderRemoveReview takes a problem out of the review queue. Only a
+// problem in the queue, or already removed, can be removed: any other is
+// ErrNotFound, so it never shows as removed without having been queued.
 func (s *Server) leetgrinderRemoveReview(w http.ResponseWriter, r *http.Request) {
 	s.leetgrinderReviewRemoval(w, r, func(ctx context.Context, slug string) error {
-		return s.db.RemoveLeetgrinderReview(ctx, slug, s.clock())
+		now := s.clock()
+		today, err := s.db.LeetgrinderToday(ctx, now)
+		if err != nil {
+			return err
+		}
+		if card, ok := today.Card(slug); !ok || !card.Removable() && !card.Removed {
+			return database.ErrNotFound
+		}
+		return s.db.RemoveLeetgrinderReview(ctx, slug, now)
 	})
 }
 

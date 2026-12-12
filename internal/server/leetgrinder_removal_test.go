@@ -32,6 +32,10 @@ func TestLeetgrinderRemoveFromReview(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A clean first solve never enters the queue, so it cannot be removed.
+	if _, err := db.SaveLeetgrinderAttempt(ctx, leetgrinder.Attempt{ID: uuid.NewString(), ProblemSlug: "ransom-note", Outcome: "solved", Minutes: 10, TimeComplexity: "O(n)", SpaceComplexity: "O(1)"}, ""); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.DB.Exec("UPDATE leetgrinder_attempts SET created_at=$1", now.AddDate(0, 0, -20)); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +58,7 @@ func TestLeetgrinderRemoveFromReview(t *testing.T) {
 	if !strings.Contains(page, `action="/leetgrinder/problem/`+removed+`/review/remove"`) || !strings.Contains(page, "Remove from review") {
 		t.Fatal("problem page has no remove control")
 	}
-	for _, bad := range []string{"/leetgrinder/problem/never-attempted/review/remove", "/leetgrinder/problem/Bad%20Slug/review/remove", "/leetgrinder/problem/two-sum/review/restore"} {
+	for _, bad := range []string{"/leetgrinder/problem/never-attempted/review/remove", "/leetgrinder/problem/Bad%20Slug/review/remove", "/leetgrinder/problem/two-sum/review/restore", "/leetgrinder/problem/ransom-note/review/remove"} {
 		if w := request("POST", bad, url.Values{}); w.Code != 404 {
 			t.Fatalf("%s: %d", bad, w.Code)
 		}

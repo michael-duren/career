@@ -77,3 +77,15 @@ func TestRemovalHidesSpotCheck(t *testing.T) {
 		t.Fatal("removed spot check still due")
 	}
 }
+
+func TestRemovedProblemLeavesFlaggedFilter(t *testing.T) {
+	loc := time.UTC
+	start := time.Date(2026, 10, 1, 9, 0, 0, 0, loc)
+	attempts := []Attempt{attempt("two-sum", "struggled", 30, false, start), attempt("binary-search", "struggled", 30, false, start)}
+	state := State{Attempts: attempts, Problems: testProblems, Removals: map[string]time.Time{"two-sum": start.Add(time.Hour)}}
+	rows := ProblemRows(state, BuildCards(state, loc), start.AddDate(0, 0, 1), loc)
+	got := FilterProblems(rows, ProblemFilter{Status: "flagged"})
+	if len(got) != 1 || got[0].Problem.Slug != "binary-search" {
+		t.Fatalf("flagged: %+v", got)
+	}
+}
