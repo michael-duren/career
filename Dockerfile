@@ -1,4 +1,4 @@
-FROM node:22.23.5-bookworm-slim AS frontend
+FROM node:22.24.0-bookworm-slim AS frontend
 WORKDIR /build
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -9,7 +9,7 @@ COPY public ./public
 COPY internal/shell/tab-icons.json ./internal/shell/tab-icons.json
 RUN npm run build
 
-FROM golang:1.27.4-bookworm AS backend
+FROM golang:1.27.5-bookworm AS backend
 WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download
