@@ -2,7 +2,7 @@
 // Run them with `go tool -modfile=tools/go.mod <tool>` (the Makefile does).
 module github.com/michael-duren/career-strategy/tools
 
-go 1.27.4
+go 1.27.5
 
 tool github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 
