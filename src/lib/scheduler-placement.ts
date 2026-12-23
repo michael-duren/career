@@ -109,6 +109,8 @@ export function proposePlacement(input: PlacementInput, week: SchedulerWeek, now
       mode,
       repeat: false,
       scope: 'date',
+      notes: session?.notes,
+      originalNotes: session?.notes,
     };
     const conflictIds =
       mode === 'actual'

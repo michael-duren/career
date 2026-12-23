@@ -87,6 +87,7 @@ type Session struct {
 	Attention      string     `json:"attention,omitempty"`
 	ConflictIDs    []string   `json:"conflictIds,omitempty"`
 	Exception      bool       `json:"exception"`
+	Notes          string     `json:"notes,omitempty"`
 }
 
 // Rule is a weekly recurring session between effective dates.
@@ -190,6 +191,11 @@ type Mutation struct {
 	// NewStep creates a subgoal on the assignment's goal in the same
 	// transaction as the save, and assigns the session or rule to it.
 	NewStep *NewStep `json:"newStep,omitempty"`
+	// Notes replaces the session's notes on "session", "actual" and
+	// "clearActual"; on "rule" it sets those of the first occurrence only. Nil
+	// keeps the saved notes and an empty string clears them. Notes inside
+	// Session are ignored, so a client that does not know them cannot erase them.
+	Notes *string `json:"notes,omitempty"`
 }
 
 // NewStep is a subgoal to create along with a mutation.

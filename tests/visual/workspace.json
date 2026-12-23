@@ -1235,7 +1235,8 @@
     },
     "actual": null,
     "state": "accepted",
-    "exception": false
+    "exception": false,
+    "notes": "Graphs only: number of islands, then clone graph.\nExplain the complexity out loud."
    },
    "62bf7ea8-410a-5ab4-9800-f8374b176b3e": {
     "id": "62bf7ea8-410a-5ab4-9800-f8374b176b3e",

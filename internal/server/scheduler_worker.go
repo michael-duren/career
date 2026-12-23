@@ -281,6 +281,9 @@ func (s *Server) googleWriteJob(ctx context.Context, st googleSync, id string, s
 	if session.Assignment.StepID != "" {
 		event.Summary = session.Assignment.GoalTitle + ": " + session.Assignment.Title
 	}
+	if session.Notes != "" {
+		event.Description = session.Notes + "\n\n" + event.Description
+	}
 	event.ExtendedProperties.Private = map[string]string{"careerSchedulerSession": id}
 	if previous.EventID != "" {
 		event.ID = previous.EventID

@@ -31,6 +31,7 @@ Day strip (7 buttons, today underlined in accent, selected filled) above a singl
 - The grid stays at 1px per minute (5 AM to 8:30 PM by default), so it is taller than the 800px reference frame; drag and resize snap to 15 minutes.
 - Goal patterns follow each goal's position in the week's goal list, which the API sorts by title and which includes goals that appear only through past sessions. A goal keeps its pattern while that list stays the same; the fourth and later goals get an outline.
 - Plan is recorded plus still-scheduled hours; Δ is Plan − Req. The row also shows hours done and still scheduled; subgoals, a missing estimate and dependencies sit under the row.
+- A session with notes has a small note icon before its title; the notes are read and edited in the session editor.
 - Canceled sessions are not drawn (unchanged behavior), so the dashed "canceled" style is not used.
 - Below 1024px goal hours and warnings move under the grid; below 768px the day strip (toggle buttons, today marked `aria-current="date"`) picks the one day shown.
 - Google errors and a needed reconnect open the Google panel by themselves, so its alerts are never hidden.

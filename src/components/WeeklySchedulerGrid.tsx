@@ -17,6 +17,7 @@ import { formatTime, formatTimeRange, formatWeekdayDate } from '../lib/format';
 import { blockState, dayParts } from '../lib/schedule-view';
 import type { GoalPatternName } from '../lib/ui';
 import { Button, GoalPattern, NowLine } from './ui';
+import { NoteIcon } from './ui/icons';
 import { proposePlacement, type PlacementResult } from '../lib/scheduler-placement';
 
 type DragItem =
@@ -516,7 +517,11 @@ export const WeeklySchedulerGrid = forwardRef<SchedulerGridHandle, Props>(functi
                             if (!handle.consumeClick()) edit(session);
                           }}
                         >
-                          <strong>{session.assignment.title}</strong>
+                          <strong>
+                            {session.notes && <NoteIcon size={10} className="scheduler-note-icon" />}
+                            {session.assignment.title}
+                            {session.notes && <span className="ui-sr-only"> · Has notes</span>}
+                          </strong>
                           {session.assignment.goalTitle &&
                             session.assignment.goalTitle !== session.assignment.title && (
                               <small>{session.assignment.goalTitle}</small>

@@ -123,6 +123,7 @@ export const sessionSchema = z.object({
   attention: z.string().optional(),
   conflictIds: list(z.string()),
   exception: z.boolean(),
+  notes: z.string().optional(),
 });
 const ruleSchema = z.object({
   id: z.string(),
@@ -191,7 +192,7 @@ export type SchedulerWeek = z.infer<typeof weekSchema>;
 export type SchedulerSession = z.infer<typeof sessionSchema>;
 export type Settings = z.infer<typeof settingsSchema>;
 export type Assignment = z.infer<typeof assignmentSchema>;
-export type Mutation = { revision: string; week: string; newStep?: { title: string } } & (
+export type Mutation = { revision: string; week: string; newStep?: { title: string }; notes?: string } & (
   | { action: 'settings'; settings: Settings }
   | { action: 'rule'; id?: string | undefined; rule: z.infer<typeof ruleSchema>; effectiveFrom?: string }
   | { action: 'session'; id?: string | undefined; session: SchedulerSession }
@@ -215,6 +216,16 @@ export interface SessionDraft {
   originalStart?: string;
   originalEnd?: string;
   explanation?: string;
+  notes?: string | undefined;
+  /** The notes the saved session had when the draft opened; a save sends notes only when they differ. */
+  originalNotes?: string | undefined;
+}
+/** The longest session notes the server accepts. */
+export const NOTES_MAX_LENGTH = 5000;
+/** The notes field of a mutation: absent while the draft's notes are unchanged, so the server keeps its own. */
+export function notesChange(draft: SessionDraft): { notes?: string } {
+  const notes = draft.notes ?? '';
+  return notes === (draft.originalNotes ?? '') ? {} : { notes };
 }
 /** The instant for a draft's local date and time, keeping the original instant while they are unchanged. */
 function draftInstant(date: string, time: string, timezone: string, original?: string): string {
@@ -280,6 +291,7 @@ export function draftMutation(draft: SessionDraft, week: SchedulerWeek): Mutatio
     revision: week.revision,
     week: week.week,
     ...(newStepTitle !== undefined ? { newStep: { title: newStepTitle.trim() } } : {}),
+    ...notesChange(draft),
   };
   const session: SchedulerSession = {
     id: draft.id ?? '',
@@ -518,18 +530,20 @@ export function quickAddSlot(
 export interface CopiedSessionItem {
   assignment: Assignment;
   durationMinutes: number;
+  notes?: string | undefined;
 }
 export function copySessionItem(session: SchedulerSession, week: SchedulerWeek): CopiedSessionItem {
   const interval = session.actual && session.actual.status !== 'skipped' ? session.actual : session.plan;
   const durationMinutes = interval
     ? (Date.parse(interval.end) - Date.parse(interval.start)) / 60000
     : (week.rules.find(rule => rule.id === session.ruleId)?.durationMinutes ?? 60);
-  return { assignment: { ...session.assignment }, durationMinutes };
+  return { assignment: { ...session.assignment }, durationMinutes, ...(session.notes ? { notes: session.notes } : {}) };
 }
 export function pasteSessionItem(item: CopiedSessionItem, week: SchedulerWeek, date: string, now: Date): SessionDraft {
   const slot = quickAddSlot(week, date, now, item.durationMinutes);
   const base: SessionDraft = {
     assignment: { ...item.assignment },
+    notes: item.notes,
     date,
     startDate: date,
     start: '',
