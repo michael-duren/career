@@ -143,6 +143,8 @@ The pages are made deterministic rather than compared loosely: the browser clock
 frozen at Wednesday 2026-11-18 10:30 in America/Chicago (the fixture's dates are relative
 to that day), requests that leave the app are blocked, company logos answer 404 (so they
 show initials), and each shot waits for data, fonts and images with motion reduced. The
+server's own HTTPS requests are blocked too (the script gives it a dead `HTTPS_PROXY`), or it
+would add LeetCode's topic tags to a problem page partway through a run. The
 server keeps its real clock: the fixture's schedule week and history are in the past and
 it has no Leetgrinder attempts (the server dates those itself), so the server sees the same
 state whatever day the suite runs. Don't add data the server dates by today; a region that

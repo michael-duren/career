@@ -55,8 +55,7 @@ export async function settle(page: Page) {
         ),
     );
   });
-  // Two frames, so a relayout from a viewport resize (growToContent) or a click is painted before the shot;
-  // without them the leetgrinder-revise shot was sometimes taken a frame early in CI.
+  // Two frames, so a relayout from a viewport resize (growToContent) or a click is painted before the shot.
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
 
