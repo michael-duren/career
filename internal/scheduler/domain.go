@@ -5,12 +5,18 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
 
 const dateLayout = "2006-01-02"
+
+// maxNotesLength is the longest session notes in characters. It leaves room
+// in a Google event description, which holds 8192.
+const maxNotesLength = 5000
 
 // Goal statuses that stop scheduling.
 const (
@@ -82,6 +88,8 @@ var (
 	errNothingToClear      = errors.New("session has no recorded work to clear")
 	errUnplannedClear      = errors.New("unplanned work has no plan to restore; remove the session instead")
 	errExplicitClear       = errors.New("recorded work times can't be cleared; edit the session in the scheduler")
+	errNotesLength         = errors.New("notes must be at most 5000 characters")
+	errNotesOccurrence     = errors.New("notes need a first occurrence of the recurring plan")
 	errUnknownAction       = errors.New("unknown scheduler action")
 	errSavedLastDate       = errors.New("invalid scheduler last date")
 	errSavedGoal           = errors.New("invalid saved goal policy")
@@ -614,7 +622,7 @@ func (d *Document) generateOccurrence(r Rule, date string, loc *time.Location, n
 	if e != nil {
 		return Session{}, false
 	}
-	s := Session{ID: sid, RuleID: r.ID, OccurrenceDate: date, Date: date, Assignment: a, State: stateAccepted, ConflictIDs: []string{}}
+	s := Session{ID: sid, RuleID: r.ID, OccurrenceDate: date, Date: date, Assignment: a, State: stateAccepted, ConflictIDs: []string{}, Notes: old.Notes}
 	start, e := d.occurrenceStart(date, r.LocalStart, loc)
 	switch {
 	case e != nil:
@@ -686,11 +694,18 @@ func (d *Document) Apply(m Mutation, now time.Time, busy []Busy) error {
 	if err := checkMutationWeek(m); err != nil {
 		return err
 	}
+	if m.Notes != nil {
+		notes := strings.TrimSpace(strings.ReplaceAll(*m.Notes, "\r\n", "\n"))
+		if utf8.RuneCountInString(notes) > maxNotesLength {
+			return errNotesLength
+		}
+		m.Notes = &notes
+	}
 	switch m.Action {
 	case "settings":
 		return d.applySettings(m)
 	case "rule":
-		return d.applyRule(m, now)
+		return d.applyRule(m, now, busy)
 	case "session":
 		return d.applySession(m, now, busy)
 	case "cancel":
@@ -741,7 +756,7 @@ func (d *Document) applySettings(m Mutation) error {
 
 // applyRule adds a recurring rule. With m.ID it replaces that rule from
 // m.EffectiveFrom on, keeping earlier occurrences and recorded work.
-func (d *Document) applyRule(m Mutation, now time.Time) error {
+func (d *Document) applyRule(m Mutation, now time.Time, busy []Busy) error {
 	if m.Rule == nil {
 		return errRuleRequired
 	}
@@ -752,8 +767,10 @@ func (d *Document) applyRule(m Mutation, now time.Time) error {
 	if _, e := minutes(r.LocalStart); e != nil {
 		return e
 	}
+	var notes map[string]string
 	if m.ID != "" {
-		if err := d.splitRule(m, &r, now); err != nil {
+		var err error
+		if notes, err = d.splitRule(m, &r, now); err != nil {
 			return err
 		}
 	}
@@ -775,23 +792,73 @@ func (d *Document) applyRule(m Mutation, now time.Time) error {
 		}
 	}
 	d.Rules[r.ID] = r
+	return d.applyRuleNotes(r, notes, m.Notes, now, busy)
+}
+
+// applyRuleNotes gives the occurrences of a new rule r the notes carried over
+// from the rule it replaces, keyed by their old dates, and sets first, when
+// not nil, on its first occurrence.
+func (d *Document) applyRuleNotes(r Rule, carried map[string]string, first *string, now time.Time, busy []Busy) error {
+	for date, text := range carried {
+		// An occurrence the new rule no longer has takes its notes with it.
+		d.noteOccurrence(r, weekdayIn(date, r.Weekday), text, now, busy)
+	}
+	if first == nil {
+		return nil
+	}
+	date := weekdayIn(r.EffectiveFrom, r.Weekday)
+	if date < r.EffectiveFrom {
+		date = DateAdd(date, 7)
+	}
+	if !d.noteOccurrence(r, date, *first, now, busy) && *first != "" {
+		return errNotesOccurrence
+	}
 	return nil
+}
+
+// weekdayIn is the date of weekday (1 is Monday) in the week of date.
+func weekdayIn(date string, weekday int) string {
+	return DateAdd(Monday(date), weekday-1)
+}
+
+// noteOccurrence sets the notes of the occurrence of r on date, creating it
+// ahead of Generate when needed. It reports false when there is none.
+func (d *Document) noteOccurrence(r Rule, date, notes string, now time.Time, busy []Busy) bool {
+	if date < r.EffectiveFrom || r.EffectiveTo != "" && date > r.EffectiveTo {
+		return false
+	}
+	for id, s := range d.Sessions {
+		if s.RuleID == r.ID && occurrence(s) == date {
+			s.Notes = notes
+			d.Sessions[id] = s
+			return true
+		}
+	}
+	loc, _ := time.LoadLocation(d.Settings.TimeZone)
+	s, ok := d.generateOccurrence(r, date, loc, now, busy, time.Time{})
+	if !ok {
+		return false
+	}
+	s.Notes = notes
+	d.Sessions[s.ID] = s
+	return true
 }
 
 // splitRule ends rule m.ID the day before m.EffectiveFrom and starts r then.
 // Its future occurrences are removed, except those with recorded work, which
-// become exceptions.
-func (d *Document) splitRule(m Mutation, r *Rule, now time.Time) error {
+// become exceptions. It returns the notes of the removed ones by date.
+func (d *Document) splitRule(m Mutation, r *Rule, now time.Time) (map[string]string, error) {
 	old, ok := d.Rules[m.ID]
 	if !ok {
-		return errRuleNotFound
+		return nil, errRuleNotFound
 	}
 	if !ValidDate(m.EffectiveFrom) {
-		return errRuleChangeFrom
+		return nil, errRuleChangeFrom
 	}
 	old.EffectiveTo = DateAdd(m.EffectiveFrom, -1)
 	d.Rules[m.ID] = old
 	r.EffectiveFrom = m.EffectiveFrom
+	notes := map[string]string{}
 	for id, s := range d.Sessions {
 		if s.RuleID == m.ID && s.Date >= m.EffectiveFrom && s.Plan != nil && s.Plan.Start.After(now) && !s.Exception {
 			if s.Actual != nil {
@@ -799,10 +866,13 @@ func (d *Document) splitRule(m Mutation, r *Rule, now time.Time) error {
 				d.Sessions[id] = s
 				continue
 			}
+			if s.Notes != "" {
+				notes[occurrence(s)] = s.Notes
+			}
 			delete(d.Sessions, id)
 		}
 	}
-	return nil
+	return notes, nil
 }
 
 // checkRuleStart fails when a rule would start before today, or today at a
@@ -849,9 +919,12 @@ func (d *Document) applySession(m Mutation, now time.Time, busy []Busy) error {
 	}
 	// A checked-off or skipped session keeps that outcome when its plan moves.
 	var kept *Actual
-	if old, ok := d.Sessions[s.ID]; ok {
+	old, exists := d.Sessions[s.ID]
+	if exists {
 		kept = old.Actual
 	}
+	s.Notes = old.Notes
+	setNotes(&s, m)
 	if s.Plan == nil {
 		return errPlanRequired
 	}
@@ -860,6 +933,10 @@ func (d *Document) applySession(m Mutation, now time.Time, busy []Busy) error {
 		return e
 	}
 	s.Assignment = a
+	if exists && m.Notes != nil && samePlan(s, old) {
+		// Only the notes changed, so the occurrence keeps following its rule.
+		s.Exception = old.Exception
+	}
 	s.Actual = nil
 	s.State = stateAccepted
 	s.Attention = ""
@@ -883,6 +960,18 @@ func (d *Document) applySession(m Mutation, now time.Time, busy []Busy) error {
 	}
 	d.Sessions[s.ID] = s
 	return nil
+}
+
+// setNotes replaces the notes of s when m carries notes.
+func setNotes(s *Session, m Mutation) {
+	if m.Notes != nil {
+		s.Notes = *m.Notes
+	}
+}
+
+// samePlan reports whether a and b have the same date, assignment and planned interval.
+func samePlan(a, b Session) bool {
+	return a.Date == b.Date && a.Assignment == b.Assignment && a.Plan != nil && b.Plan != nil && a.Plan.Start.Equal(b.Plan.Start) && a.Plan.End.Equal(b.Plan.End)
 }
 
 // sessionIdentity sets the recurring identity of s from the saved session it
@@ -995,6 +1084,7 @@ func (d *Document) applyActual(m Mutation, now time.Time) error {
 	g := d.Goals[s.Assignment.GoalID]
 	a.OutsideTimeline = !Eligible(g, a.Date)
 	s.Actual = &a
+	setNotes(&s, m)
 	if s.Plan != nil && s.Plan.Start.After(now) && a.Status != actualAssumed {
 		s.State = stateAttention
 		s.Attention = replacedPlan
@@ -1077,6 +1167,7 @@ func (d *Document) applyClearActual(m Mutation, now time.Time, busy []Busy) erro
 		return errExplicitClear
 	}
 	s.Actual = nil
+	setNotes(&s, m)
 	if s.State == stateAttention && s.Attention == replacedPlan {
 		s.State = stateAccepted
 		s.Attention = ""
@@ -1472,6 +1563,9 @@ func (d *Document) validateSavedSession(id string, s Session) error {
 	}
 	if s.State != stateAccepted && s.State != stateAttention && s.State != stateCanceled {
 		return errSavedSessionState
+	}
+	if utf8.RuneCountInString(s.Notes) > maxNotesLength {
+		return errNotesLength
 	}
 	if s.RuleID != "" {
 		if _, ok := d.Rules[s.RuleID]; !ok {

@@ -471,6 +471,49 @@ test('editing an existing planned session updates its time', async ({ page, requ
   expect(localTimeOf(planOf(session).start)).toBe('07:00');
 });
 
+test('session notes save on one occurrence, show an icon and survive an unrelated edit', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const goal = await createGoal(request, defined(baseURL, 'baseURL'));
+  const date = await goToNextWeek(page);
+  const dialog = page.locator('.scheduler-editor-dialog');
+  const notesOn = async (week: string) =>
+    (await readWeek(request, week)).sessions.find(s => s.assignment.goalId === goal.id)?.notes;
+
+  await page.locator(`#scheduler-goal-${goal.id} .scheduler-goal-title`).click();
+  await dialog.getByLabel('Scheduling date').fill(date);
+  await dialog.getByLabel('Start time').fill('08:00');
+  await dialog.getByLabel('End time').fill('09:00');
+  await dialog.getByLabel('Repeat weekly from this date').check();
+  await dialog.getByLabel('Notes').fill('Bring laptop\nRoom 4');
+  await dialog.getByRole('button', { name: 'Save session' }).click();
+  await expect(dialog).toBeHidden();
+  const block = sessionFor(page, goal.title);
+  await expect(block.locator('.scheduler-note-icon')).toBeVisible();
+  expect(await notesOn(date)).toBe('Bring laptop\nRoom 4');
+
+  // An edit that leaves the notes alone keeps them.
+  await block.locator('.scheduler-block-main').click();
+  await expect(dialog.getByLabel('Notes')).toHaveValue('Bring laptop\nRoom 4');
+  await dialog.getByLabel('End time').fill('09:30');
+  await dialog.getByRole('button', { name: 'Save session' }).click();
+  await expect(dialog).toBeHidden();
+  expect(await notesOn(date)).toBe('Bring laptop\nRoom 4');
+
+  await block.locator('.scheduler-block-main').click();
+  await dialog.getByLabel('Notes').fill('');
+  await dialog.getByRole('button', { name: 'Save session' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(block.locator('.scheduler-note-icon')).toHaveCount(0);
+  expect(await notesOn(date)).toBeUndefined();
+
+  const laterWeek = await goToNextWeek(page);
+  await expect(sessionFor(page, goal.title)).toHaveCount(1);
+  expect(await notesOn(laterWeek)).toBeUndefined();
+});
+
 test('a start past the end moves the end an hour later or up to the next session', async ({
   page,
   request,

@@ -882,9 +882,10 @@ void test('copying a recurring item snapshots activity and duration without its 
     state: 'accepted',
     conflictIds: [],
     exception: false,
+    notes: 'chapter 3',
   };
   const copied = copySessionItem(source, week);
-  assert.deepEqual(copied, { assignment: source.assignment, durationMinutes: 75 });
+  assert.deepEqual(copied, { assignment: source.assignment, durationMinutes: 75, notes: 'chapter 3' });
   source.assignment.title = 'Changed';
   assert.equal(copied.assignment.title, 'Study');
   const draft = pasteSessionItem(copied, week, '2026-10-01', new Date('2026-09-28T00:00Z'));
@@ -896,6 +897,7 @@ void test('copying a recurring item snapshots activity and duration without its 
   assert.equal(mutation.session.ruleId, undefined);
   assert.equal(mutation.session.actual, null);
   assert.equal(mutation.session.assignment.stepId, 'step');
+  assert.equal(mutation.notes, 'chapter 3');
   draft.assignment.title = 'Independent';
   assert.equal(copied.assignment.title, 'Study');
   week.busy = [{ id: 'busy', title: 'Meeting', start: '2026-10-01T05:30:00Z', end: '2026-10-01T06:00:00Z' }];
@@ -1101,4 +1103,23 @@ void test('a new scheduling date keeps the end on the same day offset from the s
     ['2026-10-07', '2026-10-07', '22:00', '2026-10-08', '01:00'],
   );
   assert.equal(withSchedulingDate(overnight, '').endDate, '');
+});
+
+void test('a mutation carries notes only when the draft changed them', async () => {
+  const { notesChange } = await import('../src/lib/scheduler.ts');
+  const draft = {
+    assignment: { title: 'Lunch' },
+    date: '2026-10-01',
+    start: '12:00',
+    endDate: '2026-10-01',
+    end: '13:00',
+    mode: 'plan' as const,
+    repeat: false,
+    scope: 'date' as const,
+  };
+  assert.deepEqual(notesChange(draft), {});
+  assert.deepEqual(notesChange({ ...draft, notes: '' }), {});
+  assert.deepEqual(notesChange({ ...draft, notes: 'same', originalNotes: 'same' }), {});
+  assert.deepEqual(notesChange({ ...draft, notes: 'new' }), { notes: 'new' });
+  assert.deepEqual(notesChange({ ...draft, notes: '', originalNotes: 'old' }), { notes: '' });
 });

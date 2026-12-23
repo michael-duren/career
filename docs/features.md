@@ -110,7 +110,7 @@ needs the Timeline module.
 
 1. Click **Add session**, or the **+** on a day, to plan time for a goal.
 2. Drag a block to move it in 15-minute steps, or open it to edit it, record the work you actually did, mark it
-   skipped or remove it.
+   skipped, add notes or remove it. Notes belong to that one session; a note icon marks sessions that have them.
 3. **Rules** sets up recurring sessions.
 4. The **Goal hours** panel compares each goal's required hours with what is planned and done. **Add non-goal
    entry** blocks time for something else, and **Log unplanned work** records work you did not plan.

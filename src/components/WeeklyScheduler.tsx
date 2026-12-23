@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   copySessionItem,
+  notesChange,
+  NOTES_MAX_LENGTH,
   pasteSessionItem,
   type CopiedSessionItem,
   quickAddSlot,
@@ -260,6 +262,8 @@ export function WeeklyScheduler() {
         id: session.id,
         ruleId: session.ruleId,
         start: rule?.localStart ?? '09:00',
+        notes: session.notes,
+        originalNotes: session.notes,
       });
       return;
     }
@@ -279,6 +283,8 @@ export function WeeklyScheduler() {
       mode,
       repeat: false,
       scope: 'date',
+      notes: session.notes,
+      originalNotes: session.notes,
     });
   }
   function copySession(session: SchedulerSession) {
@@ -1036,6 +1042,21 @@ export function WeeklyScheduler() {
                 }
               })()}
             </p>
+            <label>
+              Notes
+              <textarea
+                disabled={busy}
+                rows={3}
+                maxLength={NOTES_MAX_LENGTH}
+                value={draft.notes ?? ''}
+                onChange={e => {
+                  setDraft({ ...draft, notes: e.target.value });
+                }}
+              />
+              {(draft.repeat || draft.ruleId) && (
+                <small className="scheduler-muted">Saved on this date only, not on other occurrences.</small>
+              )}
+            </label>
             {draft.mode === 'plan' &&
               (draft.ruleId
                 ? !planStarted && (
@@ -1123,6 +1144,7 @@ export function WeeklyScheduler() {
                           revision: editorWeek.revision,
                           week: editorWeek.week,
                           action: 'clearActual',
+                          ...notesChange(draft),
                           id: draft.id,
                         });
                     }}
@@ -1142,6 +1164,7 @@ export function WeeklyScheduler() {
                             action: 'actual',
                             id: draft.id,
                             actual: { ...activeSession.plan, date: activeSession.date, status: 'assumed' },
+                            ...notesChange(draft),
                           });
                       }}
                     >
@@ -1157,6 +1180,7 @@ export function WeeklyScheduler() {
                             action: 'actual',
                             id: draft.id,
                             actual: { ...activeSession.plan, date: activeSession.date, status: 'skipped' },
+                            ...notesChange(draft),
                           });
                       }}
                     >
@@ -1194,6 +1218,7 @@ export function WeeklyScheduler() {
                           action: 'actual',
                           id: draft.id,
                           actual: { ...activeSession.plan, date: activeSession.date, status: 'skipped' },
+                          ...notesChange(draft),
                         });
                     }}
                   >
@@ -1210,6 +1235,7 @@ export function WeeklyScheduler() {
                           action: 'actual',
                           id: draft.id,
                           actual: { ...activeSession.plan, date: activeSession.date, status: 'assumed' },
+                          ...notesChange(draft),
                         });
                     }}
                   >

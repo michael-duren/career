@@ -750,3 +750,31 @@ func TestSchedulerGooglePersistentFirstFailureCannotStarveLaterWork(t *testing.T
 		t.Fatalf("recovered outbox=%d %v", gen, err)
 	}
 }
+
+func TestSchedulerGoogleEventCarriesNotes(t *testing.T) {
+	f := newGoogleFixture(t, 2)
+	f.sync(t, false)
+	id := scheduler.GoogleEventID("account", "session-000")
+	plain := f.events[id].Description
+	if !strings.HasPrefix(plain, "Managed by Career") {
+		t.Fatalf("description without notes: %q", plain)
+	}
+	doc, err := f.s.db.SchedulerDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := doc.Sessions["session-000"]
+	session.Notes = "bring laptop\nroom 4"
+	doc.Sessions[session.ID] = session
+	f.save(t, doc)
+	before := len(f.writes)
+	f.sync(t, false)
+	if got := f.events[id].Description; got != "bring laptop\nroom 4\n\n"+plain {
+		t.Fatalf("description with notes: %q", got)
+	}
+	for _, write := range f.writes[before:] {
+		if write != id {
+			t.Fatalf("unchanged event %s was written again", write)
+		}
+	}
+}

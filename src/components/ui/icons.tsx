@@ -48,6 +48,10 @@ export const DeleteIcon = icon(
   'Delete',
   <path d="M2.5 4 H13.5 M6 4 V2.5 H10 V4 M4 4 L4.8 13.5 H11.2 L12 4 M6.5 6.5 V11 M9.5 6.5 V11" />,
 );
+export const NoteIcon = icon(
+  'Note',
+  <path d="M3 2.5 H13 V10 L9.5 13.5 H3 Z M13 10 H9.5 V13.5 M5.5 5.5 H10.5 M5.5 8 H8.5" />,
+);
 export const CheckIcon = icon('Check', <path d="M2.5 8.5 L6.5 12 L13.5 3.5" />);
 export const ChevronLeftIcon = icon('ChevronLeft', <path d="M10 3 L5 8 L10 13" />);
 export const ChevronRightIcon = icon('ChevronRight', <path d="M6 3 L11 8 L6 13" />);

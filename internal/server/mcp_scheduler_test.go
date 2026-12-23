@@ -51,13 +51,27 @@ func TestMCPWeeklyScheduleCRUD(t *testing.T) {
 		t.Fatal("read-only token saved a session", out)
 	}
 
+	noted := func(week map[string]any, id, want string) {
+		t.Helper()
+		for _, s := range sessions(week) {
+			if s["id"] == id {
+				if got, _ := s["notes"].(string); got != want {
+					t.Fatalf("notes %q, want %q", got, want)
+				}
+				return
+			}
+		}
+		t.Fatal("session missing", id, week)
+	}
+
 	// Create, then edit, a one-off goal session; local times use the schedule zone.
-	created, failed := call("save_schedule_session", map[string]any{"revision": week["revision"], "date": mon, "start": mon + "T10:00", "end": mon + "T11:00", "goalId": goalID})
+	created, failed := call("save_schedule_session", map[string]any{"revision": week["revision"], "date": mon, "start": mon + "T10:00", "end": mon + "T11:00", "goalId": goalID, "notes": "outline first"})
 	if failed || len(sessions(created)) != 1 {
 		t.Fatal(created)
 	}
 	session := sessions(created)[0]
 	sessionID := as[string](t, session["id"])
+	noted(created, sessionID, "outline first")
 	if as[map[string]any](t, session["assignment"])["title"] != "Ship" || as[map[string]any](t, session["plan"])["start"] != mon+"T10:00:00Z" {
 		t.Fatal("session", session)
 	}
@@ -68,6 +82,7 @@ func TestMCPWeeklyScheduleCRUD(t *testing.T) {
 	if failed || len(sessions(edited)) != 1 {
 		t.Fatal(edited)
 	}
+	noted(edited, sessionID, "outline first") // omitted notes are kept
 	if got := sessions(edited)[0]; got["id"] != sessionID || as[map[string]any](t, got["plan"])["start"] != mon+"T12:00:00Z" || as[map[string]any](t, got["assignment"])["title"] != "Review" {
 		t.Fatal("edited session", got)
 	}
@@ -156,10 +171,11 @@ func TestMCPWeeklyScheduleCRUD(t *testing.T) {
 	}
 
 	// Actual work: skip a plan, and log unplanned past work.
-	skipped, failed := call("record_schedule_actual", map[string]any{"revision": ended["revision"], "sessionId": sessionID, "status": "skipped"})
+	skipped, failed := call("record_schedule_actual", map[string]any{"revision": ended["revision"], "sessionId": sessionID, "status": "skipped", "notes": ""})
 	if failed || skipped["week"] != mon {
 		t.Fatal(skipped)
 	}
+	noted(skipped, sessionID, "") // an empty string clears them
 	for _, s := range sessions(skipped) {
 		if s["id"] == sessionID && as[map[string]any](t, s["actual"])["status"] != "skipped" {
 			t.Fatal("not skipped", s)

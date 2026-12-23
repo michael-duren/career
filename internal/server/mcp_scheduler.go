@@ -32,6 +32,8 @@ type saveScheduleSessionInput struct {
 	Date     string `json:"date" jsonschema:"scheduling date YYYY-MM-DD; overnight work belongs to the date it started on"`
 	Start    string `json:"start" jsonschema:"start as RFC 3339 (2026-10-12T09:00:00-05:00) or local YYYY-MM-DDTHH:MM in the schedule time zone"`
 	End      string `json:"end" jsonschema:"end as RFC 3339 or local YYYY-MM-DDTHH:MM in the schedule time zone"`
+
+	Notes *string `json:"notes,omitempty" jsonschema:"plain-text notes for this session, up to 5000 characters; omit to keep the saved notes, empty string to clear them"`
 }
 
 type removeScheduleSessionInput struct {
@@ -66,6 +68,8 @@ type recordScheduleActualInput struct {
 	End       string `json:"end,omitempty" jsonschema:"explicit work end as RFC 3339 or local YYYY-MM-DDTHH:MM, not in the future"`
 	GoalID    string `json:"goalId,omitempty" jsonschema:"goal for unplanned work"`
 	StepID    string `json:"stepId,omitempty" jsonschema:"optional subgoal for unplanned work"`
+
+	Notes *string `json:"notes,omitempty" jsonschema:"plain-text notes for this session, up to 5000 characters; omit to keep the saved notes, empty string to clear them"`
 }
 
 type scheduleDayInput struct {
@@ -96,11 +100,11 @@ func scheduleIntervals(in map[string]scheduleDayInput) map[string]scheduler.DayI
 
 func (s *Server) addSchedulerTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
-		Name: "get_weekly_schedule", Description: "Read one week (Monday to Sunday) of the weekly schedule: settings and time zone, day windows, planned and recorded sessions, recurring weekly rules, goal hour summaries, Google busy time, warnings, and the revision every schedule write needs. Times are RFC 3339 instants; weekday 1 is Monday.",
+		Name: "get_weekly_schedule", Description: "Read one week (Monday to Sunday) of the weekly schedule: settings and time zone, day windows, planned and recorded sessions with their notes, recurring weekly rules, goal hour summaries, Google busy time, warnings, and the revision every schedule write needs. Times are RFC 3339 instants; weekday 1 is Monday.",
 		Annotations: readOnly,
 	}, s.getWeeklyScheduleTool)
 	mcp.AddTool(server, &mcp.Tool{
-		Name: "save_schedule_session", Description: "Create a one-off planned session that starts in the future, or edit an existing session's plan at any time, past ones included (a checked-off or skipped session keeps that outcome at its new time unless moved to a later day or off a goal; sessions with explicit recorded times are edited with record_schedule_actual). Assign it to a goal (optionally a subgoal, or a new subgoal via newStepTitle) or give a title for a fixed commitment. Editing an occurrence of a recurring rule changes that date only; use save_schedule_rule for the rule. Rejected when it overlaps other plans or busy time, or falls outside the day window. Requires edit access.",
+		Name: "save_schedule_session", Description: "Create a one-off planned session that starts in the future, or edit an existing session's plan at any time, past ones included (a checked-off or skipped session keeps that outcome at its new time unless moved to a later day or off a goal; sessions with explicit recorded times are edited with record_schedule_actual). Assign it to a goal (optionally a subgoal, or a new subgoal via newStepTitle) or give a title for a fixed commitment. notes holds free text for this session and is included in its Google Calendar event. Editing an occurrence of a recurring rule changes that date only; use save_schedule_rule for the rule. Rejected when it overlaps other plans or busy time, or falls outside the day window. Requires edit access.",
 		Annotations: &mcp.ToolAnnotations{Title: "Save schedule session", DestructiveHint: new(bool), OpenWorldHint: new(bool)},
 	}, s.saveScheduleSessionTool)
 	mcp.AddTool(server, &mcp.Tool{
@@ -108,7 +112,7 @@ func (s *Server) addSchedulerTools(server *mcp.Server) {
 		Annotations: &mcp.ToolAnnotations{Title: "Remove schedule session", DestructiveHint: &deleteIsDestructive, OpenWorldHint: new(bool)},
 	}, s.removeScheduleSessionTool)
 	mcp.AddTool(server, &mcp.Tool{
-		Name: "save_schedule_rule", Description: "Create or change a recurring weekly rule (for example every Monday 09:00 for 90 minutes). Changing a rule ends it the day before effectiveFrom and starts a replacement with a new ID, so earlier history is kept. New occurrences are generated automatically; the save is rejected and names the dates when an occurrence would overlap other plans. Requires edit access.",
+		Name: "save_schedule_rule", Description: "Create or change a recurring weekly rule (for example every Monday 09:00 for 90 minutes). Changing a rule ends it the day before effectiveFrom and starts a replacement with a new ID, so earlier history is kept. New occurrences are generated automatically; the save is rejected and names the dates when an occurrence would overlap other plans. Rules have no notes of their own; add notes to an occurrence with save_schedule_session. Requires edit access.",
 		Annotations: &mcp.ToolAnnotations{Title: "Save schedule rule", DestructiveHint: new(bool), OpenWorldHint: new(bool)},
 	}, s.saveScheduleRuleTool)
 	mcp.AddTool(server, &mcp.Tool{
@@ -116,7 +120,7 @@ func (s *Server) addSchedulerTools(server *mcp.Server) {
 		Annotations: &mcp.ToolAnnotations{Title: "End schedule rule", DestructiveHint: &deleteIsDestructive, IdempotentHint: true, OpenWorldHint: new(bool)},
 	}, s.endScheduleRuleTool)
 	mcp.AddTool(server, &mcp.Tool{
-		Name: "record_schedule_actual", Description: "Record work against the schedule. With sessionId: explicit saves the actual start and end, assumed checks the session off as done as planned (on or after its scheduled date), skipped marks it not done. Without sessionId: logs unplanned explicit work for goalId. Actual work must be on a goal and cannot end in the future. Requires edit access.",
+		Name: "record_schedule_actual", Description: "Record work against the schedule. With sessionId: explicit saves the actual start and end, assumed checks the session off as done as planned (on or after its scheduled date), skipped marks it not done. Without sessionId: logs unplanned explicit work for goalId. Optional notes are saved on the session. Actual work must be on a goal and cannot end in the future. Requires edit access.",
 		Annotations: &mcp.ToolAnnotations{Title: "Record schedule actual work", DestructiveHint: new(bool), OpenWorldHint: new(bool)},
 	}, s.recordScheduleActualTool)
 	mcp.AddTool(server, &mcp.Tool{
@@ -163,7 +167,7 @@ func (s *Server) saveScheduleSessionTool(ctx context.Context, req *mcp.CallToolR
 		return nil, nil, err
 	}
 	m := scheduler.Mutation{Action: "session", Revision: in.Revision, Week: scheduler.Monday(in.Date), ID: in.ID,
-		Session: &scheduler.Session{Date: in.Date, Assignment: in.assignment(), Plan: &scheduler.Plan{Start: start, End: end}}, NewStep: in.newStep()}
+		Session: &scheduler.Session{Date: in.Date, Assignment: in.assignment(), Plan: &scheduler.Plan{Start: start, End: end}}, NewStep: in.newStep(), Notes: in.Notes}
 	return s.scheduleMutate(ctx, m)
 }
 
@@ -219,7 +223,7 @@ func (s *Server) recordScheduleActualTool(ctx context.Context, req *mcp.CallTool
 	if !canWrite(req) {
 		return nil, nil, errNeedsWrite
 	}
-	m := scheduler.Mutation{Action: "actual", Revision: in.Revision, ID: in.SessionID, Actual: &scheduler.Actual{Status: in.Status}}
+	m := scheduler.Mutation{Action: "actual", Revision: in.Revision, ID: in.SessionID, Actual: &scheduler.Actual{Status: in.Status}, Notes: in.Notes}
 	switch in.Status {
 	case "explicit":
 		loc, err := s.scheduleLocation(ctx)

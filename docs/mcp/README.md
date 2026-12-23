@@ -223,6 +223,10 @@ Write tools (need **Allow read and edit**):
     Editing a recurring occurrence changes that date only. A checked-off or skipped
     session keeps that outcome at its new time, unless it moves to a later day or off a
     goal; explicit recorded times are edited with `record_schedule_actual`.
+    Optional `notes` is plain text for that session (up to 5,000 characters, also shown
+    in its Google Calendar event): leave it out to keep the saved notes, send an empty
+    string to clear them. `record_schedule_actual` takes `notes` the same way. Rules have
+    no notes; add them per occurrence.
   - `remove_schedule_session`: cancel a session, past or future. It stays listed with
     `state: canceled` and any check-off or skip is cleared. `scope: "future"` also ends
     its rule from that occurrence (from today for a past one, keeping the occurrences in
