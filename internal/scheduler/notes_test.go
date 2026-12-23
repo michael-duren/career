@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -140,5 +141,80 @@ func TestRuleNotesGoToFirstOccurrence(t *testing.T) {
 	r.EffectiveTo = "2026-10-01"
 	if err := d.Apply(Mutation{Action: "rule", Rule: &r, Notes: new("lost")}, now, nil); !errors.Is(err, errNotesOccurrence) {
 		t.Fatalf("notes without an occurrence: %v", err)
+	}
+}
+
+func TestNotesOnlySaveLeavesPlanAlone(t *testing.T) {
+	now := instant("2026-09-28T00:00:00Z")
+	plan := &Plan{Start: instant("2026-09-29T09:00:00Z"), End: instant("2026-09-29T10:00:00Z")}
+	base := Session{ID: "s", Date: "2026-09-29", Assignment: Assignment{GoalID: "goal", StepID: "step", Title: "Old title"}, State: stateAccepted, Plan: plan}
+	cases := map[string]func(*Document, *Session){
+		"skipped ahead": func(_ *Document, s *Session) {
+			s.Actual = &Actual{Status: actualSkipped, Date: s.Date, Start: plan.Start, End: plan.End}
+		},
+		"completed subgoal": func(d *Document, _ *Session) {
+			g := d.Goals["goal"]
+			g.Steps = []Step{{ID: "step", Title: "Step", Completed: true}}
+			d.Goals["goal"] = g
+		},
+		"finished goal": func(d *Document, _ *Session) {
+			g := d.Goals["goal"]
+			g.Status = goalDone
+			d.Goals["goal"] = g
+		},
+		"conflict": func(d *Document, s *Session) {
+			s.State, s.Attention, s.ConflictIDs = stateAttention, "overlaps", []string{"other"}
+			d.Sessions["other"] = Session{ID: "other", Date: s.Date, Assignment: Assignment{Title: "Lunch"}, State: stateAccepted, Plan: plan}
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			d := testDocument()
+			want := base
+			setup(&d, &want)
+			d.Sessions["s"] = want
+			sent := base
+			sent.Assignment.Title = "New title"
+			mustApply(t, &d, Mutation{Action: "session", ID: "s", Session: &sent, Notes: new("why")}, now)
+			want.Notes = "why"
+			if got := d.Sessions["s"]; !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestRuleChangeNotesWithoutOccurrenceOrAlreadyNoted(t *testing.T) {
+	now := instant("2026-09-28T00:00:00Z")
+	d := notesDocument(now)
+	r := d.Rules["r"]
+	r.Weekday = 5
+	mustApply(t, &d, Mutation{Action: "rule", Rule: &r, Notes: new("friday")}, now)
+	var id string
+	for ruleID := range d.Rules {
+		if ruleID != "r" {
+			id = ruleID
+		}
+	}
+	// Friday moves to Monday from Wednesday on: that week has no occurrence left.
+	r.Weekday, r.LocalStart = 1, "10:00"
+	mustApply(t, &d, Mutation{Action: "rule", ID: id, EffectiveFrom: "2026-09-30", Rule: &r}, now)
+	d.Generate("2026-09-28", "2026-10-19", now, nil, time.Time{})
+	for _, s := range d.Sessions {
+		if s.Notes != "" {
+			t.Fatalf("notes landed on another week: %+v", s)
+		}
+	}
+
+	d = notesDocument(now)
+	r = d.Rules["r"]
+	own := d.Sessions["r:2026-10-05"]
+	own.Exception, own.Notes = true, "own"
+	d.Sessions[own.ID] = own
+	if err := d.applyRuleNotes(r, map[string]string{"2026-10-07": "carried"}, nil, now, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Sessions[own.ID].Notes; got != "own" {
+		t.Fatalf("carried notes replaced %q", got)
 	}
 }

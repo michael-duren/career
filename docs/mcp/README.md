@@ -104,7 +104,7 @@ login blocks the connector.
 
 - `get_weekly_schedule`: one week (Monday to Sunday) of the weekly scheduler for any
   `date` in it (default: the current week in the schedule time zone). Returns settings,
-  day windows, sessions (plans, recorded actual work, canceled dates), recurring rules,
+  day windows, sessions (plans, recorded actual work, notes, canceled dates), recurring rules,
   goal hour summaries, Google busy time, warnings and the `revision` every schedule write
   needs. Times are RFC 3339 instants; weekday 1 is Monday.
 
@@ -225,8 +225,10 @@ Write tools (need **Allow read and edit**):
     goal; explicit recorded times are edited with `record_schedule_actual`.
     Optional `notes` is plain text for that session (up to 5,000 characters, also shown
     in its Google Calendar event): leave it out to keep the saved notes, send an empty
-    string to clear them. `record_schedule_actual` takes `notes` the same way. Rules have
-    no notes; add them per occurrence.
+    string to clear them. To change only the notes, resend the session's date, times and
+    assignment unchanged; nothing else about it changes. `record_schedule_actual` takes `notes` the same way. Rules have
+    no notes; add them per occurrence. Changing a rule moves notes to the new occurrence
+    in the same week, and removes them when that week has none.
   - `remove_schedule_session`: cancel a session, past or future. It stays listed with
     `state: canceled` and any check-off or skip is cleared. `scope: "future"` also ends
     its rule from that occurrence (from today for a past one, keeping the occurrences in

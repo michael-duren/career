@@ -800,8 +800,12 @@ func (d *Document) applyRule(m Mutation, now time.Time, busy []Busy) error {
 // not nil, on its first occurrence.
 func (d *Document) applyRuleNotes(r Rule, carried map[string]string, first *string, now time.Time, busy []Busy) error {
 	for date, text := range carried {
-		// An occurrence the new rule no longer has takes its notes with it.
-		d.noteOccurrence(r, weekdayIn(date, r.Weekday), text, now, busy)
+		// An occurrence the new rule no longer has takes its notes with it, and
+		// notes already on the new date win.
+		date = weekdayIn(date, r.Weekday)
+		if !d.noted(r.ID, date) {
+			d.noteOccurrence(r, date, text, now, busy)
+		}
 	}
 	if first == nil {
 		return nil
@@ -819,6 +823,16 @@ func (d *Document) applyRuleNotes(r Rule, carried map[string]string, first *stri
 // weekdayIn is the date of weekday (1 is Monday) in the week of date.
 func weekdayIn(date string, weekday int) string {
 	return DateAdd(Monday(date), weekday-1)
+}
+
+// noted reports whether the rule's occurrence on date already has notes.
+func (d *Document) noted(ruleID, date string) bool {
+	for _, s := range d.Sessions {
+		if s.RuleID == ruleID && occurrence(s) == date && s.Notes != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // noteOccurrence sets the notes of the occurrence of r on date, creating it
@@ -923,6 +937,14 @@ func (d *Document) applySession(m Mutation, now time.Time, busy []Busy) error {
 	if exists {
 		kept = old.Actual
 	}
+	if exists && m.Notes != nil && old.State != stateCanceled && samePlan(s, old) {
+		// Only the notes changed: the plan is not checked again, so notes save on
+		// a finished goal or a conflicting session, and a skip or check-off and
+		// the link to a recurring rule stay as they are.
+		old.Notes = *m.Notes
+		d.Sessions[s.ID] = old
+		return nil
+	}
 	s.Notes = old.Notes
 	setNotes(&s, m)
 	if s.Plan == nil {
@@ -933,10 +955,6 @@ func (d *Document) applySession(m Mutation, now time.Time, busy []Busy) error {
 		return e
 	}
 	s.Assignment = a
-	if exists && m.Notes != nil && samePlan(s, old) {
-		// Only the notes changed, so the occurrence keeps following its rule.
-		s.Exception = old.Exception
-	}
 	s.Actual = nil
 	s.State = stateAccepted
 	s.Attention = ""
@@ -969,9 +987,15 @@ func setNotes(s *Session, m Mutation) {
 	}
 }
 
-// samePlan reports whether a and b have the same date, assignment and planned interval.
+// samePlan reports whether a and b have the same date, assignment and planned
+// interval. A goal's title and color are copies that may be out of date, so
+// only a fixed commitment is compared by title.
 func samePlan(a, b Session) bool {
-	return a.Date == b.Date && a.Assignment == b.Assignment && a.Plan != nil && b.Plan != nil && a.Plan.Start.Equal(b.Plan.Start) && a.Plan.End.Equal(b.Plan.End)
+	x, y := a.Assignment, b.Assignment
+	if x.GoalID != y.GoalID || x.StepID != y.StepID || x.GoalID == "" && x.Title != y.Title {
+		return false
+	}
+	return a.Date == b.Date && a.Plan != nil && b.Plan != nil && a.Plan.Start.Equal(b.Plan.Start) && a.Plan.End.Equal(b.Plan.End)
 }
 
 // sessionIdentity sets the recurring identity of s from the saved session it

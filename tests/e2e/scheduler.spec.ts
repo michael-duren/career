@@ -512,6 +512,39 @@ test('session notes save on one occurrence, show an icon and survive an unrelate
   const laterWeek = await goToNextWeek(page);
   await expect(sessionFor(page, goal.title)).toHaveCount(1);
   expect(await notesOn(laterWeek)).toBeUndefined();
+
+  // Saving only notes keeps the occurrence on its rule.
+  await block.locator('.scheduler-block-main').click();
+  await dialog.getByLabel('Notes').fill('Second week');
+  await dialog.getByRole('button', { name: 'Save session' }).click();
+  await expect(dialog).toBeHidden();
+  const noted = (await readWeek(request, laterWeek)).sessions.find(s => s.assignment.goalId === goal.id);
+  expect(noted).toMatchObject({ notes: 'Second week', exception: false });
+
+  // Typed notes are saved with a skip and with its undo.
+  await block.locator('.scheduler-block-main').click();
+  await dialog.getByLabel('Notes').fill('Traveling');
+  await dialog.getByRole('button', { name: 'Mark skipped' }).click();
+  await expect(dialog).toBeHidden();
+  expect(await notesOn(laterWeek)).toBe('Traveling');
+  await block.locator('.scheduler-block-main').click();
+  await dialog.getByLabel('Notes').fill('Trip canceled');
+  await dialog.getByRole('button', { name: 'Undo skip' }).click();
+  await expect(dialog).toBeHidden();
+  expect(await notesOn(laterWeek)).toBe('Trip canceled');
+
+  // A change to this and future occurrences puts the notes on this date only.
+  await block.locator('.scheduler-block-main').click();
+  await dialog.getByLabel('Start time').fill('10:00');
+  await dialog.getByLabel('End time').fill('11:00');
+  await dialog.getByLabel('Notes').fill('New time');
+  await dialog.getByLabel('Apply change to').selectOption('future');
+  await dialog.getByRole('button', { name: 'Save session' }).click();
+  await expect(dialog).toBeHidden();
+  expect(await notesOn(laterWeek)).toBe('New time');
+  const thirdWeek = await goToNextWeek(page);
+  await expect(sessionFor(page, goal.title)).toHaveCount(1);
+  expect(await notesOn(thirdWeek)).toBeUndefined();
 });
 
 test('a start past the end moves the end an hour later or up to the next session', async ({
