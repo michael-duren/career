@@ -145,9 +145,11 @@ func TestRuleNotesGoToFirstOccurrence(t *testing.T) {
 }
 
 func TestNotesOnlySaveLeavesPlanAlone(t *testing.T) {
-	now := instant("2026-09-28T00:00:00Z")
+	ahead, started := instant("2026-09-28T00:00:00Z"), instant("2026-09-29T09:30:00Z")
 	plan := &Plan{Start: instant("2026-09-29T09:00:00Z"), End: instant("2026-09-29T10:00:00Z")}
 	base := Session{ID: "s", Date: "2026-09-29", Assignment: Assignment{GoalID: "goal", StepID: "step", Title: "Old title"}, State: stateAccepted, Plan: plan}
+	// Reconcile cancels future sessions of a finished goal or subgoal, so those cases have started.
+	times := map[string]time.Time{"skipped ahead": ahead, "completed subgoal": started, "finished goal": started, "conflict": ahead}
 	cases := map[string]func(*Document, *Session){
 		"skipped ahead": func(_ *Document, s *Session) {
 			s.Actual = &Actual{Status: actualSkipped, Date: s.Date, Start: plan.Start, End: plan.End}
@@ -175,7 +177,7 @@ func TestNotesOnlySaveLeavesPlanAlone(t *testing.T) {
 			d.Sessions["s"] = want
 			sent := base
 			sent.Assignment.Title = "New title"
-			mustApply(t, &d, Mutation{Action: "session", ID: "s", Session: &sent, Notes: new("why")}, now)
+			mustApply(t, &d, Mutation{Action: "session", ID: "s", Session: &sent, Notes: new("why")}, times[name])
 			want.Notes = "why"
 			if got := d.Sessions["s"]; !reflect.DeepEqual(got, want) {
 				t.Fatalf("got %+v, want %+v", got, want)
