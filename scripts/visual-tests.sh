@@ -82,7 +82,9 @@ done
 # so run it from the scratch directory.
 (cd "$work" && ./career migrate >/dev/null && ./career seed --file "$root/tests/visual/workspace.json" --source-store visual-fixture >/dev/null)
 
-(cd "$work" && exec ./career serve >"$work/server.log" 2>&1) &
+# Nothing listens on port 9, so the server's own HTTPS requests fail. Otherwise its metadata worker, which runs once a
+# minute, gets the attempted problems' topic tags from the real LeetCode, and they move the page partway through a run.
+(cd "$work" && exec env -u NO_PROXY -u no_proxy HTTPS_PROXY=http://127.0.0.1:9 ./career serve >"$work/server.log" 2>&1) &
 server_pid=$!
 for i in $(seq 1 30); do
   kill -0 "$server_pid" 2>/dev/null || { echo "server exited" >&2; exit 1; }
